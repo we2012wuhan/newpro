@@ -199,6 +199,23 @@ input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--
   box-shadow:0 12px 30px -16px rgba(0,0,0,.6)}
 .status.show{opacity:1;transform:translate(-50%,0)}
 .status.err{background:#8f2f3b}
+.mode-tabs{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.mode-tab{min-height:36px;padding:0 16px;border:1px solid var(--line);border-radius:999px;
+  background:var(--card);color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
+.mode-tab:hover{border-color:var(--acc-line);color:var(--acc)}
+.mode-tab.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);font-weight:650}
+.wave-bg-preview{margin-top:10px;border:1px solid var(--line);border-radius:12px;
+  background:var(--field);padding:8px;display:flex;gap:10px;align-items:center}
+.wave-bg-preview img{width:132px;height:78px;object-fit:cover;border-radius:8px;flex:none;
+  background:var(--soft);border:1px solid var(--line)}
+.wave-bg-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;
+  font-size:11px;color:var(--muted);line-height:1.6}
+[data-seg="waveGradient"] .seg-btn{display:inline-flex;align-items:center;gap:6px}
+[data-seg="waveGradient"] .seg-btn::before{content:"";width:16px;height:10px;border-radius:3px;
+  flex:none;background:linear-gradient(135deg,#0b1220,#1e3a5f)}
+[data-seg="waveGradient"] .seg-btn[data-val="forest"]::before{background:linear-gradient(135deg,#0b1f1a,#134e4a)}
+[data-seg="waveGradient"] .seg-btn[data-val="warm"]::before{background:linear-gradient(135deg,#1b120c,#3b2a1a)}
+[data-seg="waveGradient"] .seg-btn[data-val="slate"]::before{background:linear-gradient(135deg,#0f172a,#334155)}
 @media(max-width:1180px){
   .studio{--side-w:290px;
     grid-template-columns:minmax(0,var(--side-w)) minmax(0,1fr) minmax(240px,262px)}
@@ -238,7 +255,7 @@ input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--
     <div class="mark" aria-hidden="true">影</div>
     <div class="brand-text">
       <div class="ttl">视频小工具</div>
-      <div class="sub">上传一次 · 截取 · 转 GIF · 提取音频 · 抽帧 · 压缩</div>
+      <div class="sub">上传一次 · 截取 · GIF · 音频 · 音频配图 · 抽帧 · 压缩</div>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -248,7 +265,14 @@ input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--
 </header>
 
 <main class="wrap">
-  <div class="studio">
+  <div class="mode-tabs" role="tablist" aria-label="工具模式">
+    <button class="mode-tab on" type="button" data-mode="video" role="tab"
+      aria-selected="true">🎬 视频处理</button>
+    <button class="mode-tab" type="button" data-mode="wave" role="tab"
+      aria-selected="false">🎧 音频配图</button>
+  </div>
+
+  <div class="studio" id="videoStudio">
     <aside class="panel" aria-label="视频素材">
       <div id="banner" class="banner" hidden></div>
       <div class="panel-head">
@@ -408,6 +432,144 @@ input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--
       </div>
       <div class="history-list" id="jobList">
         <div class="history-empty">还没有处理记录</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="studio" id="waveStudio" hidden>
+    <aside class="panel" aria-label="音频素材">
+      <div id="waveBanner" class="banner" hidden></div>
+      <div class="panel-head">
+        <b>音频素材</b>
+        <span id="audioCount">0 / 3</span>
+      </div>
+      <div class="drop" id="audioDrop" tabindex="0" role="button" aria-label="上传音频">
+        <div class="drop-ico" aria-hidden="true">＋</div>
+        <div class="drop-t">点击或拖入音频</div>
+        <div class="drop-s" id="audioDropHint">MP3 / M4A / WAV / FLAC，最长 10 分钟</div>
+        <input type="file" id="audioInput"
+          accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac" hidden>
+      </div>
+      <div class="up-progress" id="audioUpProgress" hidden>
+        <span class="bar"><i id="audioUpBar"></i></span>
+        <span id="audioUpText">上传中…</span>
+      </div>
+      <div class="upload-list" id="audioList">
+        <div class="empty-soft">还没有音频，先传一段播客。</div>
+      </div>
+      <p class="privacy">音频和视频共用素材名额，按账号隔离；2 天后自动清理。
+        音频、背景合成全部在这台服务器上完成。</p>
+    </aside>
+
+    <section class="viewer" aria-label="音频配图">
+      <div class="viewer-head">
+        <b id="waveTitle">先选一段音频</b>
+        <span id="waveSub">上传音频 · 配背景 · 出视频</span>
+      </div>
+
+      <div class="asset-info" id="waveInfo" hidden>
+        <span><b id="waveInfoDuration">—</b></span>
+        <span><b id="waveInfoSize">—</b></span>
+        <span><b id="waveInfoCodec">—</b></span>
+        <span><b id="waveInfoLimit">—</b></span>
+      </div>
+
+      <div class="viewer-body">
+        <div id="waveForm" hidden>
+          <div class="field-label">画幅</div>
+          <div class="seg" data-seg="waveRatio">
+            <button class="seg-btn on" type="button" data-val="16:9">16:9 横屏</button>
+            <button class="seg-btn" type="button" data-val="1:1">1:1 方形</button>
+            <button class="seg-btn" type="button" data-val="9:16">9:16 竖屏</button>
+          </div>
+
+          <div class="field-label">背景</div>
+          <div class="seg" data-seg="waveTheme">
+            <button class="seg-btn on" type="button" data-val="ai">AI 生成图片</button>
+            <button class="seg-btn" type="button" data-val="gradient">纯色渐变</button>
+          </div>
+
+          <div id="waveAiBox">
+            <div class="field-label">背景画面<small>调用生图 API，生成后可预览</small></div>
+            <input type="text" id="wavePrompt" maxlength="400" autocomplete="off"
+              value="深夜电台主播台，暖色台灯，窗外城市灯光虚化，安静氛围">
+            <div class="grid2" style="margin-top:8px">
+              <div>
+                <div class="field-label">风格</div>
+                <select id="waveBgStyle">
+                  <option value="illustration">插画</option>
+                  <option value="photo">摄影</option>
+                  <option value="3d">3D 渲染</option>
+                  <option value="watercolor">水彩</option>
+                  <option value="minimal">极简</option>
+                </select>
+              </div>
+              <div>
+                <div class="field-label">操作</div>
+                <div class="seg">
+                  <button class="btn" id="waveBgBtn" type="button">生成背景图</button>
+                  <label class="btn" for="waveBgFile">上传本地图</label>
+                  <input type="file" id="waveBgFile"
+                    accept="image/jpeg,image/png,image/webp" hidden>
+                </div>
+              </div>
+            </div>
+            <div class="up-progress" id="waveBgProgress" hidden>
+              <span class="bar"><i id="waveBgBar"></i></span>
+              <span id="waveBgText">生成中…</span>
+            </div>
+            <div class="wave-bg-preview" id="waveBgPreview" hidden>
+              <img id="waveBgImg" alt="背景图预览">
+              <div class="wave-bg-meta">
+                <span id="waveBgMeta"></span>
+                <div class="seg">
+                  <button class="btn" id="waveBgAgain" type="button">换一张</button>
+                </div>
+              </div>
+            </div>
+            <p class="hint">背景图会按画幅裁切铺满；不想用 AI 就切到「纯色渐变」，
+              不消耗生图额度。</p>
+          </div>
+
+          <div id="waveGradientBox" hidden>
+            <div class="field-label">渐变预设</div>
+            <div class="seg" data-seg="waveGradient">
+              <button class="seg-btn on" type="button" data-val="night">深夜蓝</button>
+              <button class="seg-btn" type="button" data-val="forest">森林绿</button>
+              <button class="seg-btn" type="button" data-val="warm">暖褐</button>
+              <button class="seg-btn" type="button" data-val="slate">石板灰</button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button class="btn primary wide" id="waveRunBtn" type="button">生成配图视频</button>
+          </div>
+          <p class="hint" id="waveRunHint" hidden></p>
+        </div>
+
+        <div class="progress" id="waveProgress" hidden>
+          <span class="bar"><i id="waveProgressBar"></i></span>
+          <span id="waveProgressText">排队中…</span>
+        </div>
+        <div class="job-error" id="waveError" hidden></div>
+
+        <div class="result" id="waveResult">
+          <div class="result-empty">
+            <div class="ico" aria-hidden="true">🎧</div>
+            <b>配图视频会出现在这里</b>
+            <span>传一段几分钟的播客音频，再配一张背景。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="history-card" aria-label="配图任务">
+      <div class="panel-head">
+        <b>配图任务</b>
+        <span id="waveJobCount"></span>
+      </div>
+      <div class="history-list" id="waveJobList">
+        <div class="history-empty">还没有配图任务</div>
       </div>
     </aside>
   </div>

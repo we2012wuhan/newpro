@@ -59,7 +59,7 @@ export function createViewer(host) {
     currentBounds = null;
   }
 
-  function setGeometry(geometry, color) {
+  function setGeometry(geometry, color, { edges = true, shadows = true } = {}) {
     disposeModel();
     if (!geometry.boundingBox) geometry.computeBoundingBox();
 
@@ -70,18 +70,23 @@ export function createViewer(host) {
       side: THREE.DoubleSide
     });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-
-    const edgeMaterial = new THREE.LineBasicMaterial({
-      color: isDark() ? 0xd8fff9 : 0x1f4b47,
-      transparent: true,
-      opacity: 0.19
-    });
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 28), edgeMaterial);
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
 
     modelGroup = new THREE.Group();
-    modelGroup.add(mesh, edges);
+    modelGroup.add(mesh);
+
+    // 导入的高面数模型不生成边线：EdgesGeometry 会为每条边建线段，很容易卡死浏览器。
+    if (edges) {
+      const edgeMaterial = new THREE.LineBasicMaterial({
+        color: isDark() ? 0xd8fff9 : 0x1f4b47,
+        transparent: true,
+        opacity: 0.19
+      });
+      const edgeLines = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 28), edgeMaterial);
+      modelGroup.add(edgeLines);
+    }
+
     scene.add(modelGroup);
     currentBounds = geometry.boundingBox.clone();
 

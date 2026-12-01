@@ -69,6 +69,42 @@ h1{margin:0;font-size:25px;line-height:1.35;color:var(--ink)}
 .tpl:hover{border-color:var(--acc-line);color:var(--acc)}
 .tpl.on{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc)}
 .tpl.on b{color:var(--acc)}
+.tpl.ai{grid-column:1 / -1;border-style:dashed;background:linear-gradient(135deg,var(--acc-l),var(--field))}
+.tpl.ai b{color:var(--acc)}
+.ai-card{border:1px solid var(--acc-line);background:linear-gradient(180deg,var(--acc-l),var(--field));
+  border-radius:12px;padding:11px;margin-bottom:4px}
+.ai-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:720;color:var(--ink);margin-bottom:5px}
+.ai-head span{font-size:10px;font-weight:500;color:var(--acc);border:1px solid var(--acc-line);
+  border-radius:999px;padding:1px 7px}
+.ai-card p{margin:0 0 8px;font-size:11px;line-height:1.6;color:var(--text)}
+.ai-card p b{color:var(--ink)}
+.ai-links{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
+.ai-links a{display:inline-flex;align-items:center;min-height:30px;padding:0 9px;border-radius:8px;
+  border:1px solid var(--acc-line);background:var(--card);color:var(--acc);font-size:10.5px;
+  font-weight:650;text-decoration:none}
+.ai-links a:hover{background:var(--acc);color:#fff}
+.ai-drop{border:1px dashed var(--acc-line);border-radius:10px;background:var(--card);
+  padding:14px 10px;text-align:center;cursor:pointer;transition:background .15s,border-color .15s}
+.ai-drop:hover,.ai-drop.drag{border-color:var(--acc);background:var(--acc-l)}
+.ai-drop.busy{opacity:.55;pointer-events:none}
+.ai-drop b{display:block;color:var(--ink);font-size:12px}
+.ai-drop span{display:block;color:var(--muted);font-size:10.5px;margin-top:2px}
+.ai-note{margin-top:8px;font-size:10px;line-height:1.55;color:var(--muted)}
+.ai-meta{margin-top:10px;padding:8px;border-radius:8px;background:var(--card);border:1px solid var(--line);
+  font-size:10.5px;line-height:1.6;color:var(--text);white-space:pre-line;overflow-wrap:anywhere}
+.ai-label{display:block;margin:9px 0 5px;font-size:10.5px;color:var(--muted)}
+.ai-row{display:flex;gap:6px}
+.ai-row input{min-width:0;flex:1 1 auto;min-height:36px;border:1px solid var(--line);border-radius:8px;
+  background:var(--field);color:var(--ink);padding:4px 8px;font-size:12px;outline:none}
+.ai-row input:focus{border-color:var(--acc-line);box-shadow:0 0 0 2px rgba(15,159,143,.12)}
+.ai-row button{flex:0 0 auto;min-height:36px;border-radius:8px;border:1px solid var(--acc-line);
+  background:var(--acc-l);color:var(--acc);font-size:11px;font-weight:650;cursor:pointer;padding:0 10px}
+.ai-actions{display:flex;gap:6px;margin-top:7px}
+.ai-actions button{flex:1;min-height:36px;border-radius:8px;border:1px solid var(--acc-line);
+  background:var(--acc-l);color:var(--acc);font-size:10.5px;font-weight:650;cursor:pointer;padding:0 6px}
+.ai-actions button:last-child{background:var(--field);border-color:var(--line);color:var(--muted)}
+.ai-actions button:last-child:hover{color:var(--err);border-color:var(--err-line);background:var(--err-l)}
+.save-box[hidden],#aiLoaded[hidden]{display:none}
 .model-copy{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 11px;margin-bottom:14px}
 .model-copy b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
 .model-copy span{display:block;color:var(--muted);font-size:11.5px;line-height:1.55}
@@ -268,7 +304,7 @@ h1{margin:0;font-size:25px;line-height:1.35;color:var(--ink)}
     <div class="mark" aria-hidden="true">3D</div>
     <div class="brand-text">
       <div class="ttl">3D 小作品实验室</div>
-      <div class="sub">改尺寸，立即生成能打印的小物件</div>
+      <div class="sub">模板、草图，或导入 AI 生成的模型</div>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -280,20 +316,21 @@ h1{margin:0;font-size:25px;line-height:1.35;color:var(--ink)}
 <main class="wrap">
   <section class="hero">
     <div>
-      <h1>用模板起步，也可以自己画。</h1>
-      <p>调整现成尺寸，或用毫米网格绘制外轮廓、多边形孔、圆孔、圆弧和圆角，再拉伸成 3D 小作品。</p>
+      <h1>用模板起步，自己画，或导入 AI 模型。</h1>
+      <p>调整现成尺寸，或用毫米网格绘制外轮廓和孔，再拉伸成 3D 小作品；也可以在 Hi3D 生成模型，把 GLB / STL 拖进本页预览和导出。</p>
     </div>
-    <span class="hero-badge">毫米单位 · 离线生成</span>
+    <span class="hero-badge">参数化 · 本地导入</span>
   </section>
 
   <div class="studio">
     <aside class="panel">
-      <div class="panel-title">作品模板</div>
+      <div class="panel-title">起步方式</div>
       <div class="templates" id="templates">
         <button class="tpl on" type="button" data-template="tray"><b>收纳盒</b><span>桌面分类</span></button>
         <button class="tpl" type="button" data-template="stand"><b>手机支架</b><span>充电留孔</span></button>
         <button class="tpl" type="button" data-template="hook"><b>洞洞挂钩</b><span>螺丝固定</span></button>
         <button class="tpl" type="button" data-template="custom"><b>自由绘制</b><span>轮廓 + 圆孔</span></button>
+        <button class="tpl ai" type="button" data-template="ai"><b>AI 生模型</b><span>导入 Hi3D 导出的 GLB / STL</span></button>
       </div>
 
       <div class="model-copy">

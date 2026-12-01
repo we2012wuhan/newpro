@@ -515,7 +515,43 @@
   }
 
   /* ---------- 错题库 / 收藏 ---------- */
-  .collect { margin: 26px 0; }
+  .collect-tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 26px 0 10px;
+  }
+  .collect-filter { display: flex; align-items: center; gap: 8px; }
+  .collect-filter > span { font-size: 13px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+  .collect-filter select {
+    appearance: none;
+    -webkit-appearance: none;
+    max-width: min(440px, 72vw);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--field);
+    color: var(--ink);
+    padding: 8px 34px 8px 11px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .collect-filter select:hover:not(:disabled) { border-color: var(--accent); }
+  .collect-filter select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(158, 59, 46, .12);
+  }
+  .collect-filter select:disabled { color: var(--muted); cursor: default; opacity: .7; }
+  .collect-summary { font-size: 12.5px; color: var(--muted); }
+  .collect { margin: 0 0 26px; }
   .collect.sheet { padding: 8px 24px; }
   .collect-item {
     display: grid;
@@ -897,10 +933,24 @@
   </div>
 
   <div class="tab-panel" id="tabWrong" role="tabpanel" aria-labelledby="tabBtnWrong" hidden>
+    <div class="collect-tools">
+      <label class="collect-filter" for="wrongFilter">
+        <span>按试卷筛选</span>
+        <select id="wrongFilter" disabled></select>
+      </label>
+      <span class="collect-summary" id="wrongSummary"></span>
+    </div>
     <div class="sheet collect" id="wrongList"></div>
   </div>
 
   <div class="tab-panel" id="tabFav" role="tabpanel" aria-labelledby="tabBtnFav" hidden>
+    <div class="collect-tools">
+      <label class="collect-filter" for="favFilter">
+        <span>按试卷筛选</span>
+        <select id="favFilter" disabled></select>
+      </label>
+      <span class="collect-summary" id="favSummary"></span>
+    </div>
     <div class="sheet collect" id="favList"></div>
   </div>
 </main>

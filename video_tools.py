@@ -4,6 +4,8 @@
 ==========================
 上传一次视频，然后复用服务器已有的 ffmpeg 做：
 截取片段、转 GIF、提取音频、抽帧 / 九宫格、压缩瘦身。
+另外可以上传一段音频，配上 AI 生成的背景图（或纯渐变），
+合成一条静态画面的音频视频。
 
 - ffmpeg 来自 imageio-ffmpeg（播客已经在用），不新增任何依赖，镜像体积不变。
 - 用户输入只变成白名单里的数字和枚举，再拼进 argv 列表，绝不经过 shell。
@@ -55,6 +57,24 @@ UPLOAD_TYPES = {
     '.3gp': 'video/3gpp',
 }
 
+AUDIO_TYPES = {
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.oga': 'audio/ogg',
+    '.opus': 'audio/ogg',
+    '.flac': 'audio/flac',
+}
+
+IMAGE_TYPES = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+}
+
 KINDS = {
     'clip': '截取片段',
     'gif': '转 GIF',
@@ -62,6 +82,7 @@ KINDS = {
     'frames': '抽帧',
     'contact': '九宫格',
     'compress': '压缩瘦身',
+    'wave': '音频配图',
 }
 
 KIND_LIST = [
@@ -78,6 +99,18 @@ _GIF_MAX_SPAN = 10.0
 _FRAMES_MAX = 9
 _CONTACT_MAX_SOURCE = 1800.0
 _COMPRESS_MAX_SOURCE = 600.0
+
+# 音频配图：画幅和渐变预设都在白名单里，前端只传 key。
+_WAVE_SIZES = {'16:9': (1280, 720), '1:1': (1080, 1080), '9:16': (1080, 1920)}
+_WAVE_GRADIENTS = {
+    'night': ('0x0b1220', '0x1e3a5f'),
+    'forest': ('0x0b1f1a', '0x134e4a'),
+    'warm': ('0x1b120c', '0x3b2a1a'),
+    'slate': ('0x0f172a', '0x334155'),
+}
+_BG_NAME_RE = re.compile(r'^[0-9a-f]{32}\.(?:jpe?g|png|webp)$')
+_CAP_BG = 12 * 1024 * 1024
+_MAX_BACKGROUNDS = 20
 
 _CAP_VIDEO = 512 * 1024 * 1024
 _CAP_AUDIO = 300 * 1024 * 1024
@@ -122,6 +155,10 @@ def _max_uploads() -> int:
     return _env_int('VIDEO_MAX_UPLOADS', 3, 1, 10)
 
 
+def _wave_max_seconds() -> int:
+    return _env_int('VIDEO_WAVE_MAX_SECONDS', 600, 60, 1800)
+
+
 def _video_root() -> Path:
     raw = (os.environ.get('VIDEO_DIR') or '').strip()
     if raw:
@@ -145,6 +182,18 @@ def _job_dir(user: str, job_id: str):
     if not _JOB_ID_RE.match(str(job_id or '')):
         return None
     return _user_root(user) / 'jobs' / str(job_id)
+
+
+def _backgrounds_dir(user: str) -> Path:
+    return _user_root(user) / 'backgrounds'
+
+
+def _background_path(user: str, name) -> Path | None:
+    """背景图只认服务端生成的随机文件名，防止路径穿越。"""
+    text = str(name or '')
+    if not _BG_NAME_RE.match(text):
+        return None
+    return _backgrounds_dir(user) / text
 
 
 def _source_path(upload: dict) -> Path:
@@ -304,22 +353,25 @@ def _parse_probe_stderr(text: str) -> dict:
     }
 
 
-def _probe(path: Path) -> dict:
-    """用 ffmpeg -i 读时长/分辨率/编码；ffprobe 不在镜像里。"""
+def _probe_text(path: Path, what: str = '视频') -> str:
+    """用 ffmpeg -i 读元信息；ffprobe 不在镜像里。"""
     ffmpeg = _ffmpeg_exe()
     if not ffmpeg:
-        raise VideoError('服务器缺少 ffmpeg，无法读取视频信息。')
-    text = ''
+        raise VideoError('服务器缺少 ffmpeg，无法读取%s信息。' % what)
     try:
         proc = subprocess.run(
             [ffmpeg, '-hide_banner', '-nostdin', '-i', str(path)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, check=False)
-        text = (proc.stderr or b'').decode('utf-8', 'replace')
+        return (proc.stderr or b'').decode('utf-8', 'replace')
     except subprocess.TimeoutExpired as exc:
-        raise VideoError('读取视频信息超时，请换一个文件或先压缩。') from exc
+        raise VideoError('读取%s信息超时，请换一个文件。' % what) from exc
     except OSError as exc:
         raise VideoError('无法启动 ffmpeg：%s' % str(exc)[:160]) from exc
 
+
+def _probe(path: Path) -> dict:
+    """读取视频时长/分辨率/编码。"""
+    text = _probe_text(path, '视频')
     info = _parse_probe_stderr(text)
 
     if not info['video_codec'] or info['width'] <= 0 or info['height'] <= 0:
@@ -365,6 +417,45 @@ def _probe(path: Path) -> dict:
         'audio_codec': info['audio_codec'],
         'has_audio': info['has_audio'],
         'mime': mime,
+        'media': 'video',
+    }
+
+
+def _probe_audio(path: Path) -> dict:
+    """音频只需要音轨和时长，不要求有画面。"""
+    info = _parse_probe_stderr(_probe_text(path, '音频'))
+    if not info['has_audio']:
+        raise VideoError('没有识别到音轨，请换一个 MP3 / M4A / WAV / FLAC 文件。')
+    if info['duration'] <= 0:
+        raise VideoError('无法读取音频时长，请换一个文件。')
+    return {
+        'duration': round(info['duration'], 3),
+        'width': 0,
+        'height': 0,
+        'fps': 0,
+        'video_codec': '',
+        'audio_codec': info['audio_codec'],
+        'has_audio': True,
+        'mime': AUDIO_TYPES.get(path.suffix.lower(), 'audio/mpeg'),
+        'media': 'audio',
+    }
+
+
+def _probe_image(path: Path) -> dict:
+    """背景图：ffmpeg 能解出宽高就当图片用。"""
+    info = _parse_probe_stderr(_probe_text(path, '图片'))
+    if info['width'] <= 0 or info['height'] <= 0:
+        raise VideoError('没有识别到图片内容，请换一张 JPG / PNG / WebP。')
+    return {
+        'duration': 0,
+        'width': info['width'],
+        'height': info['height'],
+        'fps': 0,
+        'video_codec': info['video_codec'],
+        'audio_codec': '',
+        'has_audio': False,
+        'mime': IMAGE_TYPES.get(path.suffix.lower(), 'image/jpeg'),
+        'media': 'image',
     }
 
 
@@ -390,6 +481,32 @@ def _looks_like_video(head: bytes) -> bool:
     return False
 
 
+def _looks_like_image(head: bytes) -> bool:
+    if len(head) < 12:
+        return False
+    if head[:2] == b'\xff\xd8':                # JPEG
+        return True
+    if head[:8] == b'\x89PNG\r\n\x1a\n':       # PNG
+        return True
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return True
+    return False
+
+
+def _upload_media(upload: dict) -> str:
+    """老素材的 probe 里没有 media，就按 mime 认。"""
+    probe = upload.get('probe') if isinstance(upload.get('probe'), dict) else {}
+    media = str(probe.get('media') or upload.get('media') or '').lower()
+    if media in ('video', 'audio', 'image'):
+        return media
+    mime = str(upload.get('mime') or '')
+    if mime.startswith('audio/'):
+        return 'audio'
+    if mime.startswith('image/'):
+        return 'image'
+    return 'video'
+
+
 # ---------------------------------------------------------------
 # 参数校验
 # ---------------------------------------------------------------
@@ -410,6 +527,38 @@ def _need_num(raw: dict, key: str, default=None) -> float:
 def _clean_params(kind: str, raw, upload: dict) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     duration = float(upload.get('duration') or 0)
+    media = _upload_media(upload)
+
+    if kind == 'wave':
+        if media != 'audio':
+            raise ValueError('音频配图需要先上传音频文件。')
+        if duration <= 0:
+            raise ValueError('无法读取音频时长，请换一个文件。')
+        cap_seconds = _wave_max_seconds()
+        if duration > cap_seconds:
+            raise ValueError('音频最多 %d 分钟，请先剪短再上传。'
+                             % int(cap_seconds // 60))
+        ratio = str(raw.get('ratio') or '16:9')
+        if ratio not in _WAVE_SIZES:
+            raise ValueError('画幅只能选 16:9、1:1 或 9:16。')
+        theme = str(raw.get('theme') or 'gradient')
+        if theme not in ('ai', 'gradient'):
+            raise ValueError('背景来源只能选 AI 图片或纯色渐变。')
+        background = ''
+        gradient = str(raw.get('gradient') or 'night')
+        if theme == 'ai':
+            background = str(raw.get('background') or '')
+            if not _BG_NAME_RE.match(background):
+                raise ValueError('请先生成或上传一张背景图。')
+        elif gradient not in _WAVE_GRADIENTS:
+            raise ValueError('渐变预设不在可选范围内。')
+        return {
+            'ratio': ratio, 'theme': theme,
+            'gradient': gradient, 'background': background,
+        }
+
+    if media != 'video':
+        raise ValueError('这项操作需要视频素材。')
 
     if kind == 'clip':
         start = round(_need_num(raw, 'start', 0), 3)
@@ -663,6 +812,45 @@ def _run_contact(src: Path, out_dir: Path, params: dict, upload: dict):
     return [_output(1, out.name, '九宫格总览', out, 'image/jpeg')], ''
 
 
+def _run_wave(src: Path, out_dir: Path, params: dict, upload: dict):
+    """背景图/渐变 + 原声，合成一条静态画面的音频视频。"""
+    width, height = _WAVE_SIZES[params['ratio']]
+    duration = float(upload.get('duration') or 0)
+    if duration <= 0:
+        raise VideoError('无法读取音频时长，生成不了视频。')
+    seconds = '%.3f' % duration
+
+    cmd = _base_cmd()
+    if params['theme'] == 'ai':
+        bg_path = Path(str(params.get('backgroundPath') or ''))
+        if not bg_path.is_file():
+            raise VideoError('背景图已过期，请重新生成或上传。')
+        cmd += ['-loop', '1', '-framerate', '25', '-i', str(bg_path)]
+        bg_chain = (
+            'scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,'
+            'scale=out_range=tv,setsar=1,format=yuv420p'
+            % (width, height, width, height))
+    else:
+        c0, c1 = _WAVE_GRADIENTS[params['gradient']]
+        graph = ('gradients=s=%dx%d:rate=25:c0=%s:c1=%s:nb_colors=2:'
+                 'type=linear:speed=0.01' % (width, height, c0, c1))
+        cmd += ['-f', 'lavfi', '-i', graph]
+        bg_chain = 'scale=%d:%d,setsar=1,format=yuv420p' % (width, height)
+
+    cmd += ['-i', str(src)]
+    vf = '[0:v]' + bg_chain + '[v]'
+    out = out_dir / 'audio-video.mp4'
+    cmd += [
+        '-filter_complex', vf, '-map', '[v]', '-map', '1:a', '-t', seconds,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt',
+        'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-threads', '2',
+        '-movflags', '+faststart', str(out),
+    ]
+    _run(cmd, timeout=1800)
+    _check_cap(out, _CAP_VIDEO)
+    return [_output(1, out.name, '音频配图视频', out, 'video/mp4')], ''
+
+
 def _run_compress(src: Path, out_dir: Path, params: dict, upload: dict):
     out = out_dir / 'compressed.mp4'
     crf = {'small': '30', 'balanced': '24', 'clear': '20'}[params['quality']]
@@ -692,6 +880,7 @@ _RUNNERS = {
     'frames': _run_frames,
     'contact': _run_contact,
     'compress': _run_compress,
+    'wave': _run_wave,
 }
 
 
@@ -811,8 +1000,15 @@ def _process_job(job: dict) -> None:
     if not runner:
         raise VideoError('不支持的操作类型。')
 
+    params = dict(job.get('params') or {})
+    if kind == 'wave' and params.get('theme') == 'ai':
+        bg = _background_path(job['user'], params.get('background'))
+        if not bg or not bg.is_file():
+            raise VideoError('背景图已过期，请重新生成或上传。')
+        params['backgroundPath'] = str(bg)
+
     storage.video_job_update(job['id'], {'stage': 'transcoding', 'progress': 10})
-    outputs, note = runner(src, out_dir, job.get('params') or {}, upload)
+    outputs, note = runner(src, out_dir, params, upload)
     for out in outputs:
         path = out_dir / str(out.get('name') or '')
         if not path.is_file() or not path.resolve().is_relative_to(out_dir.resolve()):
@@ -856,8 +1052,34 @@ def _cleanup_temp(user: str) -> None:
             continue
 
 
+def _cleanup_backgrounds(user: str) -> None:
+    """背景图临时放着，过 TTL 或数量超限就删最旧的。"""
+    folder = _backgrounds_dir(user)
+    if not folder.is_dir():
+        return
+    cutoff = time.time() - _ttl_days() * 86400
+    try:
+        children = sorted(folder.iterdir(),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return
+    kept = 0
+    for child in children:
+        if not child.is_file():
+            continue
+        try:
+            mtime = child.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < cutoff or kept >= _MAX_BACKGROUNDS:
+            child.unlink(missing_ok=True)
+        else:
+            kept += 1
+
+
 def _cleanup_user(user: str) -> None:
     _cleanup_temp(user)
+    _cleanup_backgrounds(user)
     cutoff = _cutoff(_ttl_days())
     try:
         jobs = storage.video_job_expired(user, cutoff)
@@ -890,9 +1112,11 @@ def _cleanup_user(user: str) -> None:
 # 对外 JSON
 # ---------------------------------------------------------------
 def _public_upload(upload: dict) -> dict:
+    media = _upload_media(upload)
     return {
         'id': int(upload['id']),
-        'name': upload.get('original_name') or '未命名视频',
+        'name': upload.get('original_name') or '未命名素材',
+        'media': media,
         'size': int(upload.get('size') or 0),
         'duration': round(float(upload.get('duration') or 0), 3),
         'width': int(upload.get('width') or 0),
@@ -901,7 +1125,8 @@ def _public_upload(upload: dict) -> dict:
         'videoCodec': upload.get('video_codec') or '',
         'audioCodec': upload.get('audio_codec') or '',
         'hasAudio': bool(upload.get('has_audio')),
-        'mime': upload.get('mime') or 'video/mp4',
+        'mime': upload.get('mime') or (
+            'audio/mpeg' if media == 'audio' else 'video/mp4'),
         'createdAt': upload.get('created_at') or '',
         'lastUsedAt': upload.get('last_used_at') or '',
     }
@@ -996,6 +1221,18 @@ async def video_status(request: Request):
         'maxActive': _max_active(),
         'maxUploads': _max_uploads(),
         'kinds': KIND_LIST,
+        'waveMaxSeconds': _wave_max_seconds(),
+        'waveSizes': [
+            {'key': '16:9', 'label': '16:9 横屏'},
+            {'key': '1:1', 'label': '1:1 方形'},
+            {'key': '9:16', 'label': '9:16 竖屏'},
+        ],
+        'waveGradients': [
+            {'key': 'night', 'label': '深夜蓝'},
+            {'key': 'forest', 'label': '森林绿'},
+            {'key': 'warm', 'label': '暖褐'},
+            {'key': 'slate', 'label': '石板灰'},
+        ],
         'storageError': storage_error,
     })
 
@@ -1003,14 +1240,21 @@ async def video_status(request: Request):
 @router.post('/video-tools/api/uploads')
 async def upload_video(request: Request, file: UploadFile = File(...)):
     user = _user(request)
-    original = Path(file.filename or 'video').name
+    original = Path(file.filename or 'media').name
     extension = Path(original).suffix.lower()
-    if extension not in UPLOAD_TYPES:
+    if extension in UPLOAD_TYPES:
+        media = 'video'
+    elif extension in AUDIO_TYPES:
+        media = 'audio'
+    else:
         await file.close()
+        all_types = dict(UPLOAD_TYPES)
+        all_types.update(AUDIO_TYPES)
         return JSONResponse({
             'ok': False,
             'message': '支持 ' + '、'.join(sorted(ext.lstrip('.').upper()
-                                                for ext in UPLOAD_TYPES)) + ' 等视频格式。',
+                                                for ext in all_types))
+                       + ' 等视频或音频格式。',
         }, status_code=400)
 
     cap = _max_bytes()
@@ -1021,7 +1265,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
     if declared and declared > cap + 8 * 1024 * 1024:
         await file.close()
         return JSONResponse({
-            'ok': False, 'message': '视频超过 %d MB 上限。' % (cap // 1048576),
+            'ok': False, 'message': '文件超过 %d MB 上限。' % (cap // 1048576),
         }, status_code=413)
 
     try:
@@ -1038,7 +1282,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
         }, status_code=409)
 
     head = await file.read(32)
-    if not _looks_like_video(head):
+    if media == 'video' and not _looks_like_video(head):
         await file.close()
         return JSONResponse({'ok': False, 'message': '文件内容不像视频。'},
                             status_code=400)
@@ -1058,7 +1302,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
                     break
                 size += len(chunk)
                 if size > cap:
-                    raise ValueError('视频超过 %d MB 上限。' % (cap // 1048576))
+                    raise ValueError('文件超过 %d MB 上限。' % (cap // 1048576))
                 await run_in_threadpool(output.write, chunk)
         part.replace(target)
     except ValueError as exc:
@@ -1068,7 +1312,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
     except Exception as exc:
         _remove_dir(staging)
         await file.close()
-        return JSONResponse({'ok': False, 'message': '保存视频失败：' + str(exc)[:160]},
+        return JSONResponse({'ok': False, 'message': '保存文件失败：' + str(exc)[:160]},
                             status_code=500)
     finally:
         try:
@@ -1077,7 +1321,8 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
             pass
 
     try:
-        probe = await run_in_threadpool(_probe, target)
+        probe_fn = _probe if media == 'video' else _probe_audio
+        probe = await run_in_threadpool(probe_fn, target)
     except VideoError as exc:
         _remove_dir(staging)
         return JSONResponse({'ok': False, 'message': str(exc)}, status_code=400)
@@ -1104,10 +1349,85 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
             storage.video_upload_delete(user, row['id'])
         except storage.StorageUnavailable:
             pass
-        return JSONResponse({'ok': False, 'message': '保存视频目录失败：' + str(exc)[:160]},
+        return JSONResponse({'ok': False, 'message': '保存素材目录失败：' + str(exc)[:160]},
                             status_code=500)
 
     return JSONResponse({'ok': True, 'upload': _public_upload(row)}, status_code=201)
+
+
+@router.post('/video-tools/api/backgrounds')
+async def upload_background(request: Request, file: UploadFile = File(...)):
+    """前端把 AI 生图或本地图片转成表单传过来，只认服务端随机文件名。"""
+    user = _user(request)
+    info = _ready_info()
+    if not info['ready']:
+        await file.close()
+        return JSONResponse({'ok': False, 'message': info['missing']},
+                            status_code=503)
+
+    extension = Path(Path(file.filename or 'background').name).suffix.lower()
+    if extension not in IMAGE_TYPES:
+        await file.close()
+        return JSONResponse({'ok': False, 'message': '背景图只支持 JPG、PNG、WebP。'},
+                            status_code=400)
+
+    try:
+        await run_in_threadpool(_cleanup_backgrounds, user)
+    except OSError:
+        pass
+
+    folder = _backgrounds_dir(user)
+    name = uuid.uuid4().hex + extension
+    part = folder / (name + _PART_SUFFIX)
+    target = folder / name
+    size = 0
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        checked = False
+        with part.open('wb') as output:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                if not checked:
+                    if not _looks_like_image(chunk[:32]):
+                        raise ValueError('文件内容不像图片。')
+                    checked = True
+                size += len(chunk)
+                if size > _CAP_BG:
+                    raise ValueError('背景图超过 %d MB 上限。' % (_CAP_BG // 1048576))
+                await run_in_threadpool(output.write, chunk)
+        if size <= 0:
+            raise ValueError('上传的图片是空的。')
+        part.replace(target)
+    except ValueError as exc:
+        part.unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
+        code = 413 if size > _CAP_BG else 400
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=code)
+    except Exception as exc:
+        part.unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
+        return JSONResponse({'ok': False, 'message': '保存背景图失败：' + str(exc)[:160]},
+                            status_code=500)
+    finally:
+        try:
+            await file.close()
+        except Exception:
+            pass
+
+    try:
+        probe = await run_in_threadpool(_probe_image, target)
+    except VideoError as exc:
+        target.unlink(missing_ok=True)
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=400)
+
+    return JSONResponse({'ok': True, 'background': {
+        'name': name,
+        'width': int(probe['width']),
+        'height': int(probe['height']),
+        'size': int(size),
+    }}, status_code=201)
 
 
 @router.get('/video-tools/api/uploads')
@@ -1178,6 +1498,13 @@ async def create_job(request: Request):
     except ValueError as exc:
         return JSONResponse({'ok': False, 'message': str(exc)}, status_code=400)
 
+    if kind == 'wave' and params.get('theme') == 'ai':
+        bg = _background_path(user, params.get('background'))
+        if not bg or not bg.is_file():
+            return JSONResponse({
+                'ok': False, 'message': '背景图已过期，请重新生成或上传。',
+            }, status_code=400)
+
     info = _ready_info()
     if not info['ready']:
         return JSONResponse({'ok': False, 'message': info['missing']}, status_code=503)
@@ -1214,9 +1541,13 @@ async def create_job(request: Request):
 async def list_jobs(request: Request):
     user = _user(request)
     _ensure_worker()
+    kind = (request.query_params.get('kind') or '').strip()
     try:
         await run_in_threadpool(_cleanup_user, user)
-        rows = await run_in_threadpool(storage.video_job_list, user, 20)
+        rows = await run_in_threadpool(storage.video_job_list, user,
+                                       60 if kind else 20)
+        if kind:
+            rows = [row for row in rows if (row.get('kind') or '') == kind][:20]
         items = await run_in_threadpool(_public_jobs, user, rows)
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)

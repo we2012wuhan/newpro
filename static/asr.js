@@ -4,6 +4,11 @@
    点一下麦克风开始录，再点一下结束；录到的声音转成文字，填进你正在打字的
    那个输入框里（不自动发送 —— 识别错一个字，改比删重打便宜）。
 
+   live: true 的页面是「边说边出字」：不再等整段录完，而是在浏览器里用
+   WebAudio 收 16k 前的原始波形，每说完一句（停顿约 0.8 秒）就切出这一小段
+   送去识别，文字立刻填进输入框；一口气不停时最多 8 秒切一刀。结束按钮只
+   负责把最后半句补上，不用再等整段转写。
+
    声音在两处加工，都不花钱：
      1. 浏览器录的是 webm/opus（体积小），用 WebAudio 解回原始波形，
         重采样成 16k 单声道，再自己编成 wav —— 语音识别就吃这个格式；
@@ -17,7 +22,8 @@
        var mic = TBASR.bind(document.getElementById('micBtn'), {
          input: document.getElementById('say'),   // 文字填这儿，也可以不给
          onError: function (msg) { toast(msg); },  // 出错时的唯一出口
-         maxSeconds: 60                            // 保险丝：录太久自动停
+         maxSeconds: 60,                           // 保险丝：录太久自动停
+         live: true                                // 边说边出字（不加就是录完再转）
        });
 
    对外 API：
@@ -42,6 +48,15 @@
   var MIN_BYTES = 800;              // 比这还短的录音，基本是没说话
   var MIMES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
 
+  /* 边说边出字的切句参数（秒 / 音量阈值）：
+     frame 每 20ms 算一次音量；speechOn 超过它算开口；
+     silence 连续安静这么久就认为一句说完；pre/tail 切句时前后各留一点，
+     免得把句首句尾的半个字切掉；maxSeg 一口气不停时最长的分段。 */
+  var LIVE = {
+    tick: 150, frame: 0.02, speechOn: 0.015,
+    silence: 0.8, pre: 0.3, tail: 0.2, maxSeg: 8, minSeg: 0.35
+  };
+
   var micBtn = null;
   var stream = null;
   var recorder = null;
@@ -51,6 +66,16 @@
   var timer = 0;
   var startedAt = 0;
   var cancelled = false;            // 这次是被用户取消的，别弹「没录到声音」
+
+  /* 边说边出字（live）用的状态 */
+  var liveCtx = null, liveSource = null, liveProc = null, liveSink = null;
+  var liveRate = 0;                 // 录音采样率（通常是 44.1k / 48k）
+  var liveBuf = null, liveLen = 0;  // 整段原始波形 + 已有采样数
+  var liveScan = 0, liveSegStart = -1, liveLastSpeech = 0, liveFloor = 0;
+  var liveTimer = 0, liveQueue = [], livePumping = false, liveStopping = false;
+  var liveSeq = 0;                  // 每次开录 +1，取消后旧请求的结果直接丢掉
+  var liveText = false, liveErrors = 0, liveLastError = '', liveTried = 0;
+  var liveWarned = false;           // 识别失败已经在现场提示过，结束时别再弹一遍
 
   function $el(x) { return typeof x === 'function' ? x() : x; }
 
@@ -90,8 +115,11 @@
     micBtn.classList.toggle('rec', state === 'rec');
     micBtn.classList.toggle('busy', state === 'busy');
     micBtn.setAttribute('aria-pressed', state === 'rec' ? 'true' : 'false');
-    micBtn.title = state === 'rec' ? '正在录…点一下结束'
-      : (state === 'busy' ? '正在转成文字…' : '语音输入（点一下开始，再点一下结束）');
+    var idleHint = opts.live ? '语音输入（点一下开始，边说边出字）'
+      : '语音输入（点一下开始，再点一下结束）';
+    micBtn.title = state === 'rec'
+      ? (opts.live ? '正在录…说完一句就出字，点一下结束' : '正在录…点一下结束')
+      : (state === 'busy' ? '正在转成文字…' : idleHint);
     if (typeof opts.onState === 'function') {
       try { opts.onState(state); } catch (e) {}
     }
@@ -104,6 +132,7 @@
     var why = reason();
     if (why) { fire(why); return; }
     if (state !== 'idle') { return; }
+    if (opts.live) { startLive(); return; }
     global.navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
     }).then(function (s) {
@@ -141,6 +170,7 @@
 
   function cleanup() {
     if (timer) { global.clearInterval(timer); timer = 0; }
+    teardownLive();
     if (stream) {
       try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
       stream = null;
@@ -151,7 +181,9 @@
 
   /* 停止录音并开始转文字 */
   function stop() {
-    if (state !== 'rec' || !recorder) { return; }
+    if (state !== 'rec') { return; }
+    if (opts.live) { stopLive(); return; }
+    if (!recorder) { return; }
     if (timer) { global.clearInterval(timer); timer = 0; }
     try { recorder.stop(); } catch (e) { cleanup(); }
   }
@@ -160,7 +192,310 @@
   function cancel() {
     if (state !== 'rec') { return; }
     cancelled = true;
+    if (opts.live) { cancelLive(); return; }
     try { recorder.stop(); } catch (e) { cleanup(); }
+  }
+
+  /* ---------- 边说边出字（live） ---------- */
+  function micErrorText(err) {
+    var name = (err && err.name) || '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return '麦克风权限被拒绝了：点浏览器地址栏左边那个图标，把麦克风改成「允许」再试';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return '没找到麦克风设备，插一个或者检查一下系统设置';
+    }
+    if (name === 'NotReadableError') {
+      return '麦克风被别的程序占着，关掉（会议 / 录音软件）再试';
+    }
+    return '打不开麦克风：' + (err && err.message ? err.message : name);
+  }
+
+  function resetLive() {
+    liveBuffers();
+    liveText = false;
+    liveErrors = 0;
+    liveLastError = '';
+    liveTried = 0;
+    liveWarned = false;
+  }
+
+  function liveBuffers() {
+    liveRate = 0;
+    liveBuf = null;
+    liveLen = liveScan = 0;
+    liveSegStart = -1;
+    liveLastSpeech = 0;
+    liveFloor = 0;
+    liveQueue = [];
+    livePumping = false;
+    liveStopping = false;
+  }
+
+  /* 关掉采集链路（波形、麦克风、音频上下文），但不碰待识别队列 */
+  function teardownLive() {
+    if (liveTimer) { global.clearInterval(liveTimer); liveTimer = 0; }
+    if (liveProc) {
+      try { liveProc.onaudioprocess = null; liveProc.disconnect(); } catch (e) {}
+      liveProc = null;
+    }
+    if (liveSource) { try { liveSource.disconnect(); } catch (e) {} liveSource = null; }
+    if (liveSink) { try { liveSink.disconnect(); } catch (e) {} liveSink = null; }
+    if (liveCtx) { try { liveCtx.close(); } catch (e) {} liveCtx = null; }
+    if (stream) {
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      stream = null;
+    }
+    liveRate = 0;
+    liveBuf = null;
+    liveLen = liveScan = 0;
+    liveSegStart = -1;
+    liveLastSpeech = 0;
+    liveFloor = 0;
+  }
+
+  function startLive() {
+    var Ctx = global.AudioContext || global.webkitAudioContext;
+    if (!Ctx) { fire('这个浏览器不支持音频处理，换个浏览器试试'); return; }
+    var ctx;
+    try { ctx = new Ctx(); } catch (e) {
+      fire('打不开音频处理：' + (e && e.message ? e.message : e));
+      return;
+    }
+    try { if (ctx.resume) { ctx.resume(); } } catch (e) {}
+    var token = ++liveSeq;
+    cancelled = false;
+    resetLive();
+    global.navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+    }).then(function (s) {
+      if (token !== liveSeq) {
+        try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        try { ctx.close(); } catch (e) {}
+        return;
+      }
+      stream = s;
+      liveCtx = ctx;
+      liveRate = ctx.sampleRate || 48000;
+      liveBuf = new Float32Array(Math.round(liveRate * 10));
+      liveSource = ctx.createMediaStreamSource(s);
+      liveProc = ctx.createScriptProcessor(4096, 1, 1);
+      liveProc.onaudioprocess = function (ev) {
+        liveAppend(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      };
+      liveSink = ctx.createGain();
+      liveSink.gain.value = 0;                    // 只借它让处理节点跑起来，别把麦克风放出来
+      liveSource.connect(liveProc);
+      liveProc.connect(liveSink);
+      liveSink.connect(ctx.destination);
+      liveTimer = global.setInterval(liveTick, LIVE.tick);
+      startedAt = Date.now();
+      setState('rec');
+      var limit = opts.maxSeconds || MAX_SECONDS;
+      timer = global.setInterval(function () {
+        if ((Date.now() - startedAt) / 1000 >= limit) {
+          fire('录满 ' + limit + ' 秒了，自动停');
+          stop();
+        }
+      }, 500);
+    })['catch'](function (err) {
+      if (token !== liveSeq) { return; }
+      try { ctx.close(); } catch (e) {}
+      fire(micErrorText(err));
+      cleanup();
+    });
+  }
+
+  function liveAppend(data) {
+    if (!liveBuf) { return; }
+    var need = liveLen + data.length;
+    if (need > liveBuf.length) {
+      var next = new Float32Array(Math.max(liveBuf.length * 2, need));
+      next.set(liveBuf.subarray(0, liveLen));
+      liveBuf = next;
+    }
+    liveBuf.set(data, liveLen);
+    liveLen = need;
+  }
+
+  function liveRms(from, to) {
+    var sum = 0;
+    for (var i = from; i < to; i++) {
+      var v = liveBuf[i];
+      sum += v * v;
+    }
+    return Math.sqrt(sum / Math.max(1, to - from));
+  }
+
+  /* 每 150ms 扫一遍新进来的波形：开口就记下起点，静下来就切一句出去 */
+  function liveTick() {
+    if (!liveRate || !liveBuf) { return; }
+    var step = Math.max(1, Math.round(liveRate * LIVE.frame));
+    var pre = Math.round(liveRate * LIVE.pre);
+    var tail = Math.round(liveRate * LIVE.tail);
+    var quiet = Math.round(liveRate * LIVE.silence);
+    var cap = Math.round(liveRate * LIVE.maxSeg);
+    while (liveLen - liveScan >= step) {
+      var start = liveScan;
+      var end = start + step;
+      liveScan = end;
+      if (liveRms(start, end) >= LIVE.speechOn) {
+        if (liveSegStart < 0) {
+          liveSegStart = Math.max(liveFloor, Math.max(0, start - pre));
+        }
+        liveLastSpeech = end;
+      } else if (liveSegStart >= 0 && end - liveLastSpeech >= quiet) {
+        liveCut(liveSegStart, Math.min(liveLen, liveLastSpeech + tail));
+        liveSegStart = -1;
+      }
+      if (liveSegStart >= 0 && liveScan - liveSegStart >= cap) {
+        // 一口气说太久，在最近 1.5 秒里找最安静的一点切，少把一个词切两半；
+        // 切完把扫描指针退回切口，后半句下一轮继续收。
+        var cut = liveQuietCut(liveSegStart + Math.round(cap * 0.5), liveScan);
+        liveCut(liveSegStart, cut);
+        liveSegStart = -1;
+        liveScan = Math.max(liveFloor, cut);
+        break;
+      }
+    }
+  }
+
+  function liveQuietCut(from, to) {
+    var step = Math.max(1, Math.round(liveRate * LIVE.frame));
+    var start = Math.max(from, to - Math.round(liveRate * 1.5));
+    var best = to, bestRms = Infinity;
+    for (var i = start; i + step <= to; i += step) {
+      var r = liveRms(i, i + step);
+      if (r < bestRms) { bestRms = r; best = i + step; }
+    }
+    return best;
+  }
+
+  function liveCut(from, to) {
+    if (!liveRate || to <= from) { return; }
+    if (to - from < liveRate * LIVE.minSeg) {
+      if (to > liveFloor) { liveFloor = to; }
+      return;
+    }
+    var seg = new Float32Array(to - from);
+    seg.set(liveBuf.subarray(from, to));
+    liveFloor = to;
+    liveTried += 1;
+    liveQueue.push(resampleLive(seg, liveRate));
+    pumpLive();
+  }
+
+  /* OfflineAudioContext 不可用时的兜底：线性插值重采样到 16k（识别接口按 16k 收） */
+  function resampleLinear(samples, rate) {
+    if (!rate || Math.abs(rate - TARGET_RATE) < 1) { return samples; }
+    var n = Math.max(1, Math.round(samples.length * TARGET_RATE / rate));
+    var out = new Float32Array(n);
+    var ratio = rate / TARGET_RATE;
+    for (var i = 0; i < n; i++) {
+      var pos = i * ratio;
+      var i0 = Math.floor(pos);
+      var frac = pos - i0;
+      var a = samples[i0] || 0;
+      var b = samples[Math.min(samples.length - 1, i0 + 1)] || 0;
+      out[i] = a + (b - a) * frac;
+    }
+    return out;
+  }
+
+  function resampleLive(samples, rate) {
+    var Off = global.OfflineAudioContext || global.webkitOfflineAudioContext;
+    if (!Off) { return Promise.resolve(encodeWav(resampleLinear(samples, rate), TARGET_RATE)); }
+    var frames = Math.max(1, Math.ceil(samples.length * TARGET_RATE / rate));
+    var off;
+    try { off = new Off(1, frames, TARGET_RATE); } catch (e) {
+      return Promise.resolve(encodeWav(resampleLinear(samples, rate), TARGET_RATE));
+    }
+    var buf = off.createBuffer(1, samples.length, rate);
+    try { buf.copyToChannel(samples, 0); } catch (e) { buf.getChannelData(0).set(samples); }
+    var src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start(0);
+    return new Promise(function (resolve, reject) {
+      off.oncomplete = function (ev) {
+        try { resolve(encodeWav(ev.renderedBuffer.getChannelData(0), TARGET_RATE)); }
+        catch (err) { reject(err); }
+      };
+      try { off.startRendering(); } catch (err) { reject(err); }
+    });
+  }
+
+  /* 一句一句按顺序识别，识别完立刻填字，不打断正在录的采集 */
+  function pumpLive() {
+    if (livePumping) { return; }
+    if (!liveQueue.length) { maybeLiveDone(); return; }
+    var token = liveSeq;
+    livePumping = true;
+    Promise.resolve(liveQueue.shift()).then(function (wav) {
+      return send(wav);
+    }).then(function (info) {
+      if (token !== liveSeq) { return; }
+      livePumping = false;
+      var text = (info && info.text ? String(info.text) : '').trim();
+      if (text) {
+        liveText = true;
+        if (typeof opts.onText === 'function') {
+          try { opts.onText(text, info); } catch (e) {}
+        } else {
+          insert(text);
+        }
+      }
+      pumpLive();
+    })['catch'](function (err) {
+      if (token !== liveSeq) { return; }
+      livePumping = false;
+      liveErrors += 1;
+      liveLastError = (err && err.message) ? err.message : '语音识别失败了';
+      if (!liveWarned) {                           // 边说边录时也要让人知道没认出字
+        liveWarned = true;
+        fire(liveLastError);
+      }
+      pumpLive();                                  // 这一句失败，下一句照样认
+    });
+  }
+
+  function maybeLiveDone() {
+    if (!liveStopping || livePumping || liveQueue.length) { return; }
+    var got = liveText, errors = liveErrors, lastError = liveLastError;
+    var tried = liveTried, warned = liveWarned;
+    teardownLive();
+    resetLive();
+    setState('idle');
+    if (got) { return; }
+    if (errors) {
+      if (!warned) { fire(lastError || '语音识别失败了'); }
+      return;
+    }
+    if (!tried) { fire('没录到声音，凑近一点再说一遍'); return; }
+    fire('这段没听出字来，再说一遍试试');
+  }
+
+  function stopLive() {
+    if (state !== 'rec' || !liveCtx) { return; }
+    if (timer) { global.clearInterval(timer); timer = 0; }
+    if (liveTimer) { global.clearInterval(liveTimer); liveTimer = 0; }
+    if (liveSegStart >= 0) {                       // 把最后没等到停顿的半句补上
+      liveCut(liveSegStart, liveLen);
+      liveSegStart = -1;
+    } else if (!liveTried && liveLen >= liveRate * LIVE.minSeg) {
+      liveCut(0, liveLen);                         // 太短、还没切成句：整段送一次
+    }
+    teardownLive();                                // 采集先停，队列继续认
+    setState('busy');
+    liveStopping = true;
+    pumpLive();
+  }
+
+  function cancelLive() {
+    liveSeq += 1;                                  // 旧请求回来的结果全部丢掉
+    teardownLive();
+    resetLive();
+    setState('idle');
   }
 
   function finish() {

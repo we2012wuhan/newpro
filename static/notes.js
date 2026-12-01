@@ -271,8 +271,10 @@
   function updateURLDay(day) {
     try {
       var url = new URL(location.href);
-      url.searchParams.set('day', day);
-      history.replaceState(null, '', url.pathname + '?' + url.searchParams.toString());
+      // 今天不写进地址栏，避免书签 / 恢复标签页把旧日期带回来。
+      if (!day || day === todayStr()) url.searchParams.delete('day');
+      else url.searchParams.set('day', day);
+      history.replaceState(null, '', url.pathname + (url.search ? '?' + url.searchParams.toString() : ''));
     } catch (e) {
       /* 老浏览器忽略即可 */
     }
@@ -594,6 +596,161 @@
     });
   }
 
+  // ---------------- 文字标记 ----------------
+  var MARK_COLORS = { red: 1, orange: 1, green: 1, blue: 1 };
+  var FORMAT_SPECS = {
+    bold: { open: '**', close: '**' },
+    mark: { open: '==', close: '==' },
+    red: { open: '==red|', close: '==' },
+    orange: { open: '==orange|', close: '==' },
+    green: { open: '==green|', close: '==' },
+    blue: { open: '==blue|', close: '==' }
+  };
+
+  // 解析 **加粗**、==高亮==、==red|彩色==，只用 DOM 节点，不拼 innerHTML。
+  function appendInline(parent, text, depth) {
+    text = String(text || '');
+    if (!text) return;
+    if (depth > 5) {
+      parent.appendChild(document.createTextNode(text));
+      return;
+    }
+    var index = 0;
+    while (index < text.length) {
+      var boldAt = text.indexOf('**', index);
+      var markAt = text.indexOf('==', index);
+      var at;
+      var kind;
+      if (boldAt !== -1 && (markAt === -1 || boldAt < markAt)) {
+        at = boldAt;
+        kind = 'bold';
+      } else if (markAt !== -1) {
+        at = markAt;
+        kind = 'mark';
+      } else {
+        parent.appendChild(document.createTextNode(text.slice(index)));
+        return;
+      }
+      if (at > index) parent.appendChild(document.createTextNode(text.slice(index, at)));
+      var close = text.indexOf(kind === 'bold' ? '**' : '==', at + 2);
+      if (close === -1) {
+        parent.appendChild(document.createTextNode(text.slice(at)));
+        return;
+      }
+      var inner = text.slice(at + 2, close);
+      if (!inner) {
+        parent.appendChild(document.createTextNode(text.slice(at, close + 2)));
+        index = close + 2;
+        continue;
+      }
+      if (kind === 'bold') {
+        var strong = document.createElement('strong');
+        appendInline(strong, inner, depth + 1);
+        parent.appendChild(strong);
+      } else {
+        var color = '';
+        var match = inner.match(/^([a-z]{3,8})\|([\s\S]+)$/);
+        if (match && MARK_COLORS[match[1]]) {
+          color = match[1];
+          inner = match[2];
+        }
+        var mark = document.createElement('span');
+        mark.className = 'note-mark' + (color ? ' mark-' + color : '');
+        appendInline(mark, inner, depth + 1);
+        parent.appendChild(mark);
+      }
+      index = close + 2;
+    }
+  }
+
+  function renderInline(text, parent) {
+    appendInline(parent, text, 0);
+  }
+
+  function replaceSelection(textarea, text) {
+    var value = textarea.value;
+    var start = textarea.selectionStart || 0;
+    var end = textarea.selectionEnd || 0;
+    textarea.value = value.slice(0, start) + text + value.slice(end);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.focus();
+    textarea.setSelectionRange(start, start + text.length);
+  }
+
+  function clearSelectionFormat(textarea) {
+    var start = textarea.selectionStart || 0;
+    var end = textarea.selectionEnd || 0;
+    if (start === end) {
+      toast('先选中要清除标记的文字。');
+      textarea.focus();
+      return;
+    }
+    var selected = textarea.value.slice(start, end)
+      .replace(/\*\*/g, '')
+      .replace(/==(?:red|orange|green|blue)\|/g, '')
+      .replace(/==/g, '');
+    replaceSelection(textarea, selected);
+  }
+
+  function applyFormat(textarea, kind) {
+    var spec = FORMAT_SPECS[kind];
+    if (!spec) {
+      clearSelectionFormat(textarea);
+      return;
+    }
+    var start = textarea.selectionStart || 0;
+    var end = textarea.selectionEnd || 0;
+    if (start === end) {
+      toast('先选中要标记的文字，再点按钮。');
+      textarea.focus();
+      return;
+    }
+    var selected = textarea.value.slice(start, end);
+    var inner = selected;
+    var result = null;
+
+    var colorWrap = selected.match(/^==([a-z]{3,8})\|([\s\S]*)==$/);
+    if (colorWrap && MARK_COLORS[colorWrap[1]]) {
+      var color = colorWrap[1];
+      inner = colorWrap[2];
+      if (kind === 'mark') result = '==' + inner + '==';
+      else if (MARK_COLORS[kind]) result = kind === color ? inner : '==' + kind + '|' + inner + '==';
+    }
+    if (result === null && MARK_COLORS[kind]) {
+      var plainMark = selected.match(/^==([\s\S]*)==$/);
+      if (plainMark) result = '==' + kind + '|' + plainMark[1] + '==';
+    }
+    if (result === null && selected.length > spec.open.length + spec.close.length &&
+        selected.slice(0, spec.open.length) === spec.open &&
+        selected.slice(selected.length - spec.close.length) === spec.close) {
+      result = selected.slice(spec.open.length, selected.length - spec.close.length);
+    }
+    if (result === null) result = spec.open + selected + spec.close;
+    replaceSelection(textarea, result);
+  }
+
+  function bindFormatBar(barId, textareaId) {
+    var bar = $(barId);
+    var textarea = $(textareaId);
+    if (!bar || !textarea) return;
+    bar.addEventListener('click', function (event) {
+      var button = event.target.closest ? event.target.closest('[data-fmt]') : null;
+      if (!button || !bar.contains(button)) return;
+      applyFormat(textarea, button.getAttribute('data-fmt'));
+    });
+  }
+
+  function bindFormatShortcuts(textarea) {
+    if (!textarea) return;
+    textarea.addEventListener('keydown', function (event) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey &&
+          (event.key === 'b' || event.key === 'B')) {
+        event.preventDefault();
+        applyFormat(textarea, 'bold');
+      }
+    });
+  }
+
   function noteCard(note) {
     var card = el('article', 'note');
     card.setAttribute('data-id', String(note.id));
@@ -619,7 +776,9 @@
     card.appendChild(head);
 
     if (note.content) {
-      card.appendChild(el('div', 'note-text', note.content));
+      var text = el('div', 'note-text');
+      renderInline(note.content, text);
+      card.appendChild(text);
     }
     if (note.images && note.images.length) {
       var imgs = el('div', 'note-imgs');
@@ -1681,7 +1840,8 @@
     if (state.analysis.loading) meta.push('正在读取……');
     if (state.analysis.generating) meta.push('正在阅读记录并分析……');
     if (data && data.stats) {
-      meta.push(Number(data.stats.noteCount || 0) + ' 条记录');
+      meta.push(Number(data.stats.noteCount || 0) + ' 条记录（' +
+        Number(data.stats.textCount || 0) + ' 条有文字）');
       meta.push('有记录 ' + Number(data.stats.activeDays || 0) + ' 天');
     }
     if (data && data.meta && data.meta.partial) {
@@ -1918,6 +2078,23 @@
   // ---------------- 初始化与事件 ----------------
   function bindEvents() {
     $('saveBtn').addEventListener('click', saveNew);
+    bindFormatBar('composerFmt', 'noteText');
+    bindFormatBar('editorFmt', 'editText');
+    bindFormatShortcuts($('noteText'));
+    bindFormatShortcuts($('editText'));
+    var micBtn = $('noteMic');
+    if (micBtn) {
+      if (window.TBASR) {
+        window.TBASR.bind(micBtn, {
+          input: $('noteText'),
+          maxSeconds: 120,
+          live: true,
+          onError: function (message) { toast(message || '语音识别失败，请再试一次。', true); }
+        });
+      } else {
+        micBtn.hidden = true;
+      }
+    }
     $('noteText').addEventListener('input', function () {
       scheduleDraft();
       updateSaveState();
@@ -2067,8 +2244,8 @@
 
     window.addEventListener('beforeunload', persistDraft);
     window.addEventListener('popstate', function () {
-      var day = readURLDay();
-      if (day && day !== state.day) selectDay(day);
+      var day = readURLDay() || todayStr();
+      if (day !== state.day) selectDay(day);
     });
   }
 
@@ -2092,7 +2269,8 @@
   }
 
   function init() {
-    state.day = readURLDay() || todayStr();
+    // 每次打开都从今天开始；地址栏里的旧 day 不再决定首屏日期。
+    state.day = todayStr();
     state.hmMonth = monthOf(state.day);
     state.analysis.date = state.day;
     bindEvents();

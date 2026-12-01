@@ -51,6 +51,24 @@
   var historyFolded = false;
   var wrongList = $('wrongList');
   var favList = $('favList');
+  var wrongFilter = $('wrongFilter');
+  var favFilter = $('favFilter');
+  var wrongSummary = $('wrongSummary');
+  var favSummary = $('favSummary');
+  var collectState = {
+    wrong: { items: [], filter: '' },
+    fav: { items: [], filter: '' }
+  };
+  var COLLECT_VIEW = {
+    wrong: {
+      list: wrongList, select: wrongFilter, summary: wrongSummary,
+      empty: '还没有错题。', noun: '道错题', label: '错题'
+    },
+    fav: {
+      list: favList, select: favFilter, summary: favSummary,
+      empty: '还没有收藏。', noun: '条收藏', label: '收藏'
+    }
+  };
   var generateBtn = $('generateBtn');
   var submitBtn = $('submitBtn');
   var toastTimer = 0;
@@ -658,14 +676,129 @@
     return el('div', 'empty-collect', text);
   }
 
+  function shortDate(value) {
+    var match = String(value || '').match(/\d{4}-(\d{2})-(\d{2})/);
+    return match ? match[1] + '/' + match[2] : '';
+  }
+
+  // 按 quizId 分组；列表本身按最近更新 / 收藏时间排好，所以分组也按最近优先。
+  function collectGroups(items) {
+    var groups = [];
+    var map = {};
+    (items || []).forEach(function (item) {
+      var key = String(item.quizId);
+      if (!map[key]) {
+        map[key] = {
+          id: key,
+          title: item.title || item.topic || '未命名试卷',
+          count: 0,
+          latest: item.at || ''
+        };
+        groups.push(map[key]);
+      }
+      map[key].count += 1;
+      if (!map[key].latest) { map[key].latest = item.at || ''; }
+    });
+    return groups;
+  }
+
+  function groupLabel(group, groups) {
+    var sameTitle = groups.filter(function (item) {
+      return item.title === group.title;
+    }).length;
+    var label = group.title + '（' + group.count + ' 题）';
+    if (sameTitle > 1) {
+      var day = shortDate(group.latest);
+      if (day) { label += ' · ' + day; }
+    }
+    return label;
+  }
+
+  function filteredCollectItems(kind) {
+    var data = collectState[kind];
+    if (!data.filter) { return data.items; }
+    return data.items.filter(function (item) {
+      return String(item.quizId) === data.filter;
+    });
+  }
+
+  function collectSummary(kind, groups) {
+    var view = COLLECT_VIEW[kind];
+    var data = collectState[kind];
+    if (!data.items.length) {
+      view.summary.textContent = '';
+      return;
+    }
+    if (!data.filter) {
+      view.summary.textContent = '共 ' + data.items.length + ' ' + view.noun +
+        '，来自 ' + groups.length + ' 套试卷';
+      return;
+    }
+    var group = groups.filter(function (item) { return item.id === data.filter; })[0];
+    view.summary.textContent = group ? '当前试卷 ' + group.count + ' ' + view.noun : '';
+  }
+
+  function renderCollect(kind) {
+    var view = COLLECT_VIEW[kind];
+    var data = collectState[kind];
+    var items = filteredCollectItems(kind);
+    view.list.textContent = '';
+    if (!items.length) {
+      view.list.append(emptyBox(data.filter
+        ? '这套试卷暂时没有' + view.label + '。'
+        : view.empty));
+      return;
+    }
+    items.forEach(function (item) { view.list.append(buildCollectItem(item, kind)); });
+  }
+
+  function applyCollectFilter(kind) {
+    renderCollect(kind);
+    collectSummary(kind, collectGroups(collectState[kind].items));
+  }
+
+  function syncCollect(kind) {
+    var view = COLLECT_VIEW[kind];
+    var data = collectState[kind];
+    var groups = collectGroups(data.items);
+    var stillThere = groups.some(function (group) {
+      return group.id === data.filter;
+    });
+    if (!stillThere) { data.filter = ''; }
+
+    view.select.textContent = '';
+    var all = el('option', '', '全部试卷（' + data.items.length + ' 题）');
+    all.value = '';
+    view.select.appendChild(all);
+    groups.forEach(function (group) {
+      var option = el('option', '', groupLabel(group, groups));
+      option.value = group.id;
+      view.select.appendChild(option);
+    });
+    view.select.value = data.filter;
+    view.select.disabled = !data.items.length;
+    renderCollect(kind);
+    collectSummary(kind, groups);
+  }
+
+  function resetCollect(kind) {
+    var view = COLLECT_VIEW[kind];
+    view.select.textContent = '';
+    view.select.disabled = true;
+    view.summary.textContent = '';
+  }
+
   async function loadWrong() {
     wrongList.textContent = '';
     wrongList.append(emptyBox('加载中…'));
     try {
       var data = await api(API + '/wrong');
-      renderCollect(wrongList, data.items || [], 'wrong');
+      collectState.wrong.items = data.items || [];
+      syncCollect('wrong');
     } catch (err) {
       if (err.status === 401) { return; }
+      collectState.wrong.items = [];
+      resetCollect('wrong');
       wrongList.textContent = '';
       wrongList.append(emptyBox(err.message || '加载失败。'));
     }
@@ -676,21 +809,15 @@
     favList.append(emptyBox('加载中…'));
     try {
       var data = await api(API + '/fav');
-      renderCollect(favList, data.items || [], 'fav');
+      collectState.fav.items = data.items || [];
+      syncCollect('fav');
     } catch (err) {
       if (err.status === 401) { return; }
+      collectState.fav.items = [];
+      resetCollect('fav');
       favList.textContent = '';
       favList.append(emptyBox(err.message || '加载失败。'));
     }
-  }
-
-  function renderCollect(box, items, kind) {
-    box.textContent = '';
-    if (!items.length) {
-      box.append(emptyBox(kind === 'wrong' ? '还没有错题。' : '还没有收藏。'));
-      return;
-    }
-    items.forEach(function (item) { box.append(buildCollectItem(item, kind)); });
   }
 
   function collectLine(label, value) {
@@ -966,6 +1093,14 @@
     $('tabBtnGenerate').addEventListener('click', function () { setTab('generate'); });
     $('tabBtnWrong').addEventListener('click', function () { setTab('wrong'); });
     $('tabBtnFav').addEventListener('click', function () { setTab('fav'); });
+    wrongFilter.addEventListener('change', function () {
+      collectState.wrong.filter = this.value;
+      applyCollectFilter('wrong');
+    });
+    favFilter.addEventListener('change', function () {
+      collectState.fav.filter = this.value;
+      applyCollectFilter('fav');
+    });
     $('setupForm').addEventListener('submit', function (event) {
       event.preventDefault();
       generate();

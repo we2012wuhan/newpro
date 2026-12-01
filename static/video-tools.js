@@ -43,6 +43,50 @@ const jobList = $('jobList');
 const historyCount = $('historyCount');
 const statusEl = $('status');
 
+// 顶层模式与音频配图面板
+const videoStudio = $('videoStudio');
+const waveStudio = $('waveStudio');
+const modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
+const waveBanner = $('waveBanner');
+const audioDrop = $('audioDrop');
+const audioDropHint = $('audioDropHint');
+const audioInput = $('audioInput');
+const audioUpProgress = $('audioUpProgress');
+const audioUpBar = $('audioUpBar');
+const audioUpText = $('audioUpText');
+const audioList = $('audioList');
+const audioCount = $('audioCount');
+const waveTitle = $('waveTitle');
+const waveSub = $('waveSub');
+const waveInfo = $('waveInfo');
+const waveInfoDuration = $('waveInfoDuration');
+const waveInfoSize = $('waveInfoSize');
+const waveInfoCodec = $('waveInfoCodec');
+const waveInfoLimit = $('waveInfoLimit');
+const waveForm = $('waveForm');
+const waveAiBox = $('waveAiBox');
+const waveGradientBox = $('waveGradientBox');
+const wavePrompt = $('wavePrompt');
+const waveBgStyle = $('waveBgStyle');
+const waveBgBtn = $('waveBgBtn');
+const waveBgFile = $('waveBgFile');
+const waveBgAgain = $('waveBgAgain');
+const waveBgProgress = $('waveBgProgress');
+const waveBgBar = $('waveBgBar');
+const waveBgText = $('waveBgText');
+const waveBgPreview = $('waveBgPreview');
+const waveBgImg = $('waveBgImg');
+const waveBgMeta = $('waveBgMeta');
+const waveRunBtn = $('waveRunBtn');
+const waveRunHint = $('waveRunHint');
+const waveProgress = $('waveProgress');
+const waveProgressBar = $('waveProgressBar');
+const waveProgressText = $('waveProgressText');
+const waveError = $('waveError');
+const waveResult = $('waveResult');
+const waveJobList = $('waveJobList');
+const waveJobCount = $('waveJobCount');
+
 const KINDS_FALLBACK = [
   { key: 'clip', label: '截取片段', hint: '按起止时间导出 MP4，可快速复制或精确重编码' },
   { key: 'gif', label: '转 GIF', hint: '1–10 秒，自动生成调色板，动图更干净' },
@@ -67,7 +111,9 @@ const STATUS_TEXT = {
 
 const state = {
   ready: false,
+  mode: 'video',
   status: null,
+  waveMaxSeconds: 600,
   kinds: KINDS_FALLBACK,
   uploads: [],
   jobs: [],
@@ -193,6 +239,11 @@ async function loadStatus() {
       setBanner('', false);
     }
     if (data.maxMb) dropHint.textContent = 'MP4 / MOV / MKV，单个最大 ' + data.maxMb + ' MB';
+    if (data.waveMaxSeconds) state.waveMaxSeconds = Number(data.waveMaxSeconds);
+    const waveMinutes = Math.max(1, Math.round(state.waveMaxSeconds / 60));
+    if (audioDropHint) {
+      audioDropHint.textContent = 'MP3 / M4A / WAV / FLAC，最长 ' + waveMinutes + ' 分钟';
+    }
     if (data.maxUploads) {
       state.maxUploads = data.maxUploads;
     }
@@ -251,12 +302,17 @@ function setKind(key) {
   updateRunState();
 }
 
+function videoUploads() {
+  return state.uploads.filter((item) => (item.media || 'video') === 'video');
+}
+
 function renderUploads() {
   uploadList.textContent = '';
-  if (!state.uploads.length) {
+  const items = videoUploads();
+  if (!items.length) {
     uploadList.appendChild(el('div', 'empty-soft', '还没有素材，先传一个视频。'));
   } else {
-    state.uploads.forEach((item) => {
+    items.forEach((item) => {
       const row = el('div', 'upload-item' + (item.id === state.selectedId ? ' on' : ''));
       row.appendChild(el('div', 'upload-thumb', '🎞'));
 
@@ -278,7 +334,7 @@ function renderUploads() {
     });
   }
   const max = state.status && state.status.maxUploads ? state.status.maxUploads : 3;
-  uploadCount.textContent = state.uploads.length + ' / ' + max;
+  uploadCount.textContent = items.length + ' / ' + max;
 }
 
 function applyUpload(upload, keepResult) {
@@ -350,7 +406,8 @@ async function loadUploads(selectFirst) {
   try {
     const data = await api('/video-tools/api/uploads');
     state.uploads = Array.isArray(data.items) ? data.items : [];
-    const exists = state.uploads.some((item) => item.id === state.selectedId);
+    const items = videoUploads();
+    const exists = items.some((item) => item.id === state.selectedId);
     if (!exists && state.selectedId !== null) {
       state.selectedId = null;
       assetInfo.hidden = true;
@@ -359,8 +416,8 @@ async function loadUploads(selectFirst) {
       forms.hidden = true;
     }
     renderUploads();
-    if (selectFirst && !state.selectedId && state.uploads.length) {
-      selectUpload(state.uploads[0], false);
+    if (selectFirst && !state.selectedId && items.length) {
+      selectUpload(items[0], false);
     }
     updateQuotaText();
     updateRunState();
@@ -780,7 +837,8 @@ function renderJobs() {
 async function loadJobs() {
   try {
     const data = await api('/video-tools/api/jobs');
-    state.jobs = Array.isArray(data.items) ? data.items : [];
+    const items = Array.isArray(data.items) ? data.items : [];
+    state.jobs = items.filter((job) => job.kind !== 'wave');
     renderJobs();
   } catch (error) {
     jobList.textContent = '';
@@ -822,6 +880,796 @@ async function deleteUpload(upload) {
   } catch (error) {
     toast(error.message || '删除失败', 'err');
   }
+}
+
+// ---------------------------------------------------------------- 音频配图
+const waveState = {
+  uploads: [],
+  jobs: [],
+  selectedId: null,
+  current: null,
+  timer: 0,
+  uploading: false,
+  generating: false,
+  bgJobId: '',
+  bgTimer: 0,
+  background: null,
+  previewUrl: ''
+};
+
+const WAVE_AUDIO_EXT = ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac'];
+const WAVE_BG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+
+function waveMaxSeconds() {
+  const value = Number(state.status && state.status.waveMaxSeconds);
+  return value > 0 ? value : (Number(state.waveMaxSeconds) || 600);
+}
+
+function waveSelected() {
+  for (const item of waveState.uploads) {
+    if (item.id === waveState.selectedId) return item;
+  }
+  return null;
+}
+
+function waveRatioKey() {
+  const ratio = readSeg('waveRatio') || '16:9';
+  return ['16:9', '1:1', '9:16'].indexOf(ratio) >= 0 ? ratio : '16:9';
+}
+
+function setWaveBanner(text) {
+  if (!text) {
+    waveBanner.hidden = true;
+    waveBanner.textContent = '';
+    return;
+  }
+  waveBanner.hidden = false;
+  waveBanner.textContent = text;
+  waveBanner.className = 'banner';
+}
+
+function renderWaveUploads() {
+  audioList.textContent = '';
+  if (!waveState.uploads.length) {
+    audioList.appendChild(el('div', 'empty-soft', '还没有音频，先传一段播客。'));
+  } else {
+    waveState.uploads.forEach((item) => {
+      const row = el('div', 'upload-item' +
+        (item.id === waveState.selectedId ? ' on' : ''));
+      row.appendChild(el('div', 'upload-thumb', '🎧'));
+
+      const main = el('button', 'upload-main');
+      main.type = 'button';
+      main.appendChild(el('b', '', item.name));
+      main.appendChild(el('span', '',
+        fmtDuration(item.duration) + ' · ' + fmtSize(item.size)));
+      main.addEventListener('click', () => selectWaveUpload(item, false));
+      row.appendChild(main);
+
+      const del = el('button', 'upload-del', '×');
+      del.type = 'button';
+      del.title = '删除音频';
+      del.setAttribute('aria-label', '删除音频 ' + item.name);
+      del.addEventListener('click', () => deleteWaveUpload(item));
+      row.appendChild(del);
+      audioList.appendChild(row);
+    });
+  }
+  const max = state.status && state.status.maxUploads ? state.status.maxUploads : 3;
+  audioCount.textContent = waveState.uploads.length + ' / ' + max;
+}
+
+function updateWaveRunState() {
+  const upload = waveSelected();
+  const theme = readSeg('waveTheme') || 'ai';
+  let blocked = !state.ready || !upload || waveState.uploading || waveState.generating;
+  let hint = '';
+  if (upload) {
+    if (Number(upload.duration) > waveMaxSeconds() + 0.05) {
+      blocked = true;
+      hint = '这段音频超过 ' + Math.round(waveMaxSeconds() / 60) + ' 分钟上限，请先剪短。';
+    } else if (theme === 'ai' && !waveState.background) {
+      blocked = true;
+      hint = '先生成或上传一张背景图，或切到「纯色渐变」。';
+    }
+  }
+  waveRunBtn.disabled = blocked;
+  waveRunHint.hidden = !hint;
+  waveRunHint.textContent = hint;
+}
+
+function updateWaveTheme() {
+  const theme = readSeg('waveTheme') || 'ai';
+  waveAiBox.hidden = theme !== 'ai';
+  waveGradientBox.hidden = theme === 'ai';
+  updateWaveRunState();
+}
+
+function applyWaveUpload(upload, keepResult) {
+  waveState.selectedId = upload.id;
+  waveTitle.textContent = upload.name;
+  waveSub.textContent = '创建于 ' + String(upload.createdAt || '').slice(0, 16);
+  waveInfoDuration.textContent = fmtDuration(upload.duration);
+  waveInfoSize.textContent = fmtSize(upload.size);
+  waveInfoCodec.textContent = (upload.audioCodec || '音频').toUpperCase();
+  waveInfoLimit.textContent = '上限 ' + Math.round(waveMaxSeconds() / 60) + ' 分钟';
+  waveInfo.hidden = false;
+  waveForm.hidden = false;
+  renderWaveUploads();
+  updateWaveTheme();
+  if (!keepResult) resetWaveResult();
+}
+
+function selectWaveUpload(upload, keepResult) {
+  stopWavePoll();
+  waveState.current = null;
+  waveProgress.hidden = true;
+  waveError.hidden = true;
+  applyWaveUpload(upload, keepResult);
+}
+
+function clearWaveSelection() {
+  waveState.selectedId = null;
+  waveState.current = null;
+  stopWavePoll();
+  waveInfo.hidden = true;
+  waveForm.hidden = true;
+  waveTitle.textContent = '先选一段音频';
+  waveSub.textContent = '上传音频 · 配背景 · 出视频';
+  waveProgress.hidden = true;
+  waveError.hidden = true;
+  resetWaveResult();
+  renderWaveUploads();
+  updateWaveRunState();
+}
+
+async function loadWaveUploads(selectFirst) {
+  try {
+    const data = await api('/video-tools/api/uploads');
+    const items = Array.isArray(data.items) ? data.items : [];
+    waveState.uploads = items.filter((item) => item.media === 'audio');
+    const exists = waveState.uploads.some((item) => item.id === waveState.selectedId);
+    if (!exists && waveState.selectedId !== null) {
+      waveState.selectedId = null;
+      waveInfo.hidden = true;
+      waveForm.hidden = true;
+    }
+    renderWaveUploads();
+    if (selectFirst && !waveState.selectedId && waveState.uploads.length) {
+      selectWaveUpload(waveState.uploads[0], false);
+    }
+    updateWaveRunState();
+  } catch (error) {
+    toast(error.message || '音频列表读取失败', 'err');
+  }
+}
+
+function readAudioDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement('audio');
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      probe.removeAttribute('src');
+      resolve(value);
+    };
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => done(Number(probe.duration) || 0);
+    probe.onerror = () => done(0);
+    setTimeout(() => done(0), 6000);
+    probe.src = url;
+  });
+}
+
+function setAudioProgress(percent, text) {
+  audioUpProgress.hidden = false;
+  audioUpBar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  audioUpText.textContent = text;
+}
+
+async function uploadAudio(file) {
+  if (!file || waveState.uploading) return;
+  if (!state.ready) {
+    toast('服务器暂时不能处理音频', 'err');
+    return;
+  }
+  const name = String(file.name || 'audio');
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (WAVE_AUDIO_EXT.indexOf(ext) < 0) {
+    toast('支持 MP3 / M4A / WAV / FLAC 等音频格式', 'err');
+    return;
+  }
+  const maxMb = state.status && state.status.maxMb ? state.status.maxMb : 300;
+  if (file.size > maxMb * 1024 * 1024) {
+    toast('音频超过 ' + maxMb + ' MB 上限', 'err');
+    return;
+  }
+
+  const cap = waveMaxSeconds();
+  const guess = await readAudioDuration(file);
+  if (guess && guess > cap + 0.05) {
+    toast('音频约 ' + Math.ceil(guess / 60) + ' 分钟，超过 ' +
+      Math.round(cap / 60) + ' 分钟上限', 'err');
+    return;
+  }
+
+  waveState.uploading = true;
+  updateWaveRunState();
+  setAudioProgress(0, '准备上传…');
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/video-tools/api/uploads');
+  xhr.withCredentials = true;
+  xhr.responseType = 'json';
+
+  xhr.upload.onprogress = (event) => {
+    if (!event.lengthComputable) return;
+    const percent = event.total ? (event.loaded / event.total) * 100 : 0;
+    setAudioProgress(percent,
+      '上传中 ' + Math.round(percent) + '% · ' + fmtSize(event.loaded));
+  };
+
+  const finish = () => {
+    waveState.uploading = false;
+    updateWaveRunState();
+  };
+
+  xhr.onload = async () => {
+    finish();
+    audioUpProgress.hidden = true;
+    const data = xhr.response;
+    if (xhr.status === 201 && data && data.ok && data.upload) {
+      toast('音频上传好了', 'info');
+      await loadWaveUploads(false);
+      await loadUploads(false);
+      selectWaveUpload(data.upload, false);
+      await loadWaveJobs();
+      return;
+    }
+    const message = (data && data.message) ||
+      (xhr.status === 413 ? '音频太大' : '上传失败（' + xhr.status + '）');
+    toast(message, 'err');
+  };
+  xhr.onerror = () => {
+    finish();
+    audioUpProgress.hidden = true;
+    toast('上传中断，请检查网络后重试', 'err');
+  };
+  xhr.onabort = () => {
+    finish();
+    audioUpProgress.hidden = true;
+    toast('上传已取消', 'err');
+  };
+
+  const form = new FormData();
+  form.append('file', file, name);
+  setAudioProgress(0, '上传中…');
+  xhr.send(form);
+}
+
+function onAudioDrop(event) {
+  event.preventDefault();
+  audioDrop.classList.remove('over');
+  const files = event.dataTransfer && event.dataTransfer.files;
+  if (files && files.length) uploadAudio(files[0]);
+}
+
+function collectWaveParams() {
+  const theme = readSeg('waveTheme') || 'ai';
+  const params = {
+    ratio: waveRatioKey(),
+    theme: theme,
+    gradient: readSeg('waveGradient') || 'night',
+    background: ''
+  };
+  if (theme === 'ai') {
+    if (!waveState.background || !waveState.background.name) {
+      throw new Error('先生成一张背景图，或切到「纯色渐变」');
+    }
+    params.background = waveState.background.name;
+  }
+  return params;
+}
+
+async function submitWave() {
+  const upload = waveSelected();
+  if (!upload) {
+    toast('先选一段音频', 'err');
+    return;
+  }
+  let params;
+  try {
+    params = collectWaveParams();
+  } catch (error) {
+    toast(error.message, 'err');
+    return;
+  }
+  waveRunBtn.disabled = true;
+  waveRunBtn.textContent = '提交中…';
+  try {
+    const data = await api('/video-tools/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uploadId: upload.id, kind: 'wave', params: params })
+    });
+    waveState.current = data.job;
+    waveProgress.hidden = false;
+    waveProgressBar.style.width = '4%';
+    waveProgressText.textContent = '已提交，排队中…';
+    waveError.hidden = true;
+    renderWavePending(data.job);
+    await loadWaveJobs();
+    scheduleWavePoll(300);
+  } catch (error) {
+    toast(error.message || '提交失败', 'err');
+  } finally {
+    waveRunBtn.textContent = '生成配图视频';
+    updateWaveRunState();
+  }
+}
+
+function stopWavePoll() {
+  clearTimeout(waveState.timer);
+  waveState.timer = 0;
+}
+
+function scheduleWavePoll(delay) {
+  clearTimeout(waveState.timer);
+  waveState.timer = setTimeout(wavePoll, delay);
+}
+
+async function wavePoll() {
+  const current = waveState.current;
+  if (!current) return;
+  try {
+    const data = await api('/video-tools/api/jobs/' + encodeURIComponent(current.id));
+    const job = data.job;
+    waveState.current = job;
+    renderWaveJobState(job);
+    if (job.status === 'succeeded') {
+      renderWaveResult(job);
+      toast('配图视频生成好了', 'info');
+      await loadWaveJobs();
+      await loadWaveUploads(false);
+      if (!waveState.selectedId) {
+        const upload = waveState.uploads.find((item) => item.id === job.uploadId);
+        if (upload) applyWaveUpload(upload, true);
+      }
+      return;
+    }
+    if (job.status === 'failed') {
+      waveError.hidden = false;
+      waveError.textContent = job.error || '生成失败，请换个背景再试。';
+      renderWaveFailed(job);
+      toast(job.error || '生成失败', 'err');
+      await loadWaveJobs();
+      return;
+    }
+  } catch (error) {
+    waveError.hidden = false;
+    waveError.textContent = error.message || '查询任务失败';
+    if (error.status === 404) return;
+  }
+  scheduleWavePoll(1500);
+}
+
+function renderWaveJobState(job) {
+  waveProgress.hidden = false;
+  const percent = job.status === 'succeeded' ? 100 : Math.max(4, Number(job.progress) || 0);
+  waveProgressBar.style.width = percent + '%';
+  const label = STATUS_TEXT[job.status] || '处理中';
+  waveProgressText.textContent = job.status === 'queued'
+    ? '排队中…' : label + ' · ' + percent + '%';
+  if (job.status !== 'failed') waveError.hidden = true;
+}
+
+function resetWaveResult() {
+  waveResult.textContent = '';
+  const box = el('div', 'result-empty');
+  box.appendChild(el('div', 'ico', '🌊'));
+  box.appendChild(el('b', '', '配图视频会出现在这里'));
+  box.appendChild(el('span', '', '传一段几分钟的播客音频，再配一张背景。'));
+  waveResult.appendChild(box);
+}
+
+function renderWavePending() {
+  waveResult.textContent = '';
+  const box = el('div', 'result-empty');
+  box.appendChild(el('div', 'ico', '🌊'));
+  box.appendChild(el('b', '', '配图任务已提交'));
+  box.appendChild(el('span', '', '处理完成会自动出现在这里。'));
+  waveResult.appendChild(box);
+}
+
+function renderWaveFailed(job) {
+  waveResult.textContent = '';
+  const box = el('div', 'result-empty');
+  box.appendChild(el('div', 'ico', '⚠️'));
+  box.appendChild(el('b', '', '这次没有成功'));
+  box.appendChild(el('span', '', job.error || '换个背景或画幅再试一次。'));
+  waveResult.appendChild(box);
+}
+
+function renderWaveResult(job) {
+  waveResult.textContent = '';
+  const head = el('div', 'result-head');
+  head.appendChild(el('b', '', '配图视频' +
+    (job.uploadName ? ' · ' + job.uploadName : '')));
+  head.appendChild(el('span', '', fmtSize(job.outputSize) + ' · ' +
+    shortTime(job.finishedAt)));
+  waveResult.appendChild(head);
+
+  if (job.note) waveResult.appendChild(el('p', 'note-box', job.note));
+
+  const outputs = job.outputs || [];
+  if (!outputs.length) {
+    waveResult.appendChild(el('div', 'empty-soft', '这个任务没有生成文件。'));
+    return;
+  }
+
+  const preview = outputs.find((item) => /^video\//.test(item.mime || '')) ||
+    outputs[0];
+  const media = el('div', 'result-media');
+  const video = document.createElement('video');
+  video.controls = true;
+  video.preload = 'metadata';
+  video.src = preview.url;
+  media.appendChild(video);
+  waveResult.appendChild(media);
+
+  const files = el('div', 'result-files');
+  outputs.forEach((item) => {
+    const link = el('a', 'file-chip');
+    link.href = item.url;
+    link.download = item.name || '';
+    link.appendChild(el('b', '', item.label || item.name || '下载'));
+    link.appendChild(el('small', '', fmtSize(item.size)));
+    files.appendChild(link);
+  });
+  waveResult.appendChild(files);
+
+  waveError.hidden = true;
+  waveError.textContent = '';
+}
+
+async function openWaveJob(id) {
+  stopWavePoll();
+  try {
+    const data = await api('/video-tools/api/jobs/' + encodeURIComponent(id));
+    const job = data.job;
+    if (job.kind !== 'wave') return;
+    waveState.current = job;
+    const upload = waveState.uploads.find((item) => item.id === job.uploadId);
+    if (upload) {
+      applyWaveUpload(upload, true);
+    } else {
+      waveTitle.textContent = job.uploadName || '音频';
+      waveSub.textContent = '配图视频 · ' + shortTime(job.createdAt);
+    }
+    if (job.status === 'succeeded') {
+      waveProgress.hidden = true;
+      renderWaveResult(job);
+    } else if (job.status === 'failed') {
+      waveProgress.hidden = true;
+      waveError.hidden = false;
+      waveError.textContent = job.error || '生成失败';
+      renderWaveFailed(job);
+    } else {
+      waveError.hidden = true;
+      renderWaveJobState(job);
+      renderWavePending(job);
+      scheduleWavePoll(300);
+    }
+  } catch (error) {
+    toast(error.message || '任务读取失败', 'err');
+  }
+}
+
+function renderWaveJobs() {
+  waveJobList.textContent = '';
+  waveJobCount.textContent = waveState.jobs.length ? (waveState.jobs.length + ' 条') : '';
+  if (!waveState.jobs.length) {
+    waveJobList.appendChild(el('div', 'history-empty', '还没有配图任务'));
+    return;
+  }
+  waveState.jobs.forEach((job) => {
+    const row = el('div', 'history-item');
+    row.appendChild(el('div', 'history-thumb' +
+      (job.status === 'failed' ? ' bad' : ''), '🎧'));
+
+    const main = el('button', 'history-main');
+    main.type = 'button';
+    main.appendChild(el('b', '', (job.uploadName || '音频') + ' · 配图视频'));
+    const meta = el('span', '', STATUS_TEXT[job.status] || job.status);
+    if (job.status === 'queued' || job.status === 'running') {
+      meta.appendChild(el('i', 'stage-pill run', '进行中'));
+    } else if (job.status === 'succeeded') {
+      meta.appendChild(el('i', 'stage-pill ok', fmtSize(job.outputSize)));
+    } else {
+      meta.appendChild(el('i', 'stage-pill bad', '失败'));
+    }
+    meta.appendChild(document.createTextNode(' · ' + shortTime(job.createdAt)));
+    main.appendChild(meta);
+    main.addEventListener('click', () => openWaveJob(job.id));
+    row.appendChild(main);
+
+    const del = el('button', 'job-del', '×');
+    del.type = 'button';
+    del.title = '删除任务记录和产物';
+    del.setAttribute('aria-label', '删除配图任务');
+    if (job.status === 'queued' || job.status === 'running') {
+      del.disabled = true;
+    } else {
+      del.addEventListener('click', () => deleteWaveJob(job));
+    }
+    row.appendChild(del);
+    waveJobList.appendChild(row);
+  });
+}
+
+async function loadWaveJobs() {
+  try {
+    const data = await api('/video-tools/api/jobs?kind=wave');
+    waveState.jobs = Array.isArray(data.items) ? data.items : [];
+    renderWaveJobs();
+  } catch (error) {
+    waveJobList.textContent = '';
+    waveJobList.appendChild(el('div', 'history-empty',
+      error.message || '记录加载失败'));
+    waveJobCount.textContent = '';
+  }
+}
+
+async function deleteWaveJob(job) {
+  const title = (job.uploadName || '音频') + ' · 配图视频';
+  if (!window.confirm('删除这个配图任务的产物和记录？\n\n' + title)) return;
+  try {
+    await api('/video-tools/api/jobs/' + encodeURIComponent(job.id),
+      { method: 'DELETE' });
+    if (waveState.current && waveState.current.id === job.id) {
+      waveState.current = null;
+      stopWavePoll();
+      waveProgress.hidden = true;
+      waveError.hidden = true;
+      resetWaveResult();
+    }
+    await loadWaveJobs();
+    toast('已删除', 'info');
+  } catch (error) {
+    toast(error.message || '删除失败', 'err');
+  }
+}
+
+async function deleteWaveUpload(upload) {
+  if (!window.confirm('删除音频「' + upload.name + '」？它的配图任务和产物也会一起删掉。')) {
+    return;
+  }
+  try {
+    await api('/video-tools/api/uploads/' + encodeURIComponent(upload.id),
+      { method: 'DELETE' });
+    if (waveState.selectedId === upload.id) clearWaveSelection();
+    await loadWaveUploads(true);
+    await loadUploads(false);
+    await loadWaveJobs();
+    toast('音频已删除', 'info');
+  } catch (error) {
+    toast(error.message || '删除失败', 'err');
+  }
+}
+
+// ---------------------------------------------------------------- 背景图
+function setWaveBgProgress(percent, text) {
+  waveBgProgress.hidden = false;
+  waveBgBar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  waveBgText.textContent = text;
+}
+
+function setWaveBackground(background, blob) {
+  if (waveState.previewUrl) {
+    try { URL.revokeObjectURL(waveState.previewUrl); } catch (error) { /* ignore */ }
+  }
+  waveState.background = background;
+  waveState.previewUrl = blob ? URL.createObjectURL(blob) : '';
+  if (waveState.previewUrl) waveBgImg.src = waveState.previewUrl;
+  waveBgMeta.textContent = (background.width || '?') + ' × ' +
+    (background.height || '?') + ' · ' + fmtSize(background.size);
+  waveBgPreview.hidden = false;
+  updateWaveRunState();
+}
+
+function finishBackground() {
+  waveState.generating = false;
+  waveBgBtn.disabled = false;
+  waveBgBtn.textContent = '生成背景图';
+  updateWaveRunState();
+}
+
+async function generateBackground() {
+  if (waveState.generating) return;
+  const prompt = (wavePrompt.value || '').trim();
+  if (!prompt) {
+    toast('先写一句背景画面描述', 'err');
+    return;
+  }
+  if (!state.ready) {
+    toast('服务器暂时不能处理视频', 'err');
+    return;
+  }
+  waveState.generating = true;
+  waveBgBtn.disabled = true;
+  waveBgBtn.textContent = '生成中…';
+  updateWaveRunState();
+  setWaveBgProgress(4, '检查生图服务…');
+  try {
+    const info = await api('/image-gen/api/status');
+    if (!info.ready) {
+      throw new Error('生图服务还没配置，切到「纯色渐变」也能生成视频');
+    }
+    setWaveBgProgress(10, '提交生图任务…');
+    const data = await api('/image-gen/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: prompt,
+        style: waveBgStyle.value || 'illustration',
+        ratio: waveRatioKey(),
+        resolution: '2K',
+        count: 1
+      })
+    });
+    waveState.bgJobId = data.job.id;
+    setWaveBgProgress(14, '排队生成…');
+    pollBackground(data.job.id);
+  } catch (error) {
+    waveBgProgress.hidden = true;
+    toast(error.message || '背景图生成失败', 'err');
+    finishBackground();
+  }
+}
+
+async function pollBackground(jobId) {
+  if (waveState.bgJobId !== jobId) return;
+  try {
+    const data = await api('/image-gen/api/jobs/' + encodeURIComponent(jobId));
+    const job = data.job;
+    if (waveState.bgJobId !== jobId) return;
+    if (job.status === 'succeeded') {
+      const image = (job.images || [])[0];
+      if (!image) throw new Error('生图任务没有返回图片');
+      setWaveBgProgress(92, '下载背景图…');
+      const response = await fetch(image.url, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('背景图下载失败（' + response.status + '）');
+      const blob = await response.blob();
+      setWaveBgProgress(96, '保存背景图…');
+      const form = new FormData();
+      form.append('file', blob, 'background.' + (image.ext || 'png'));
+      const saved = await api('/video-tools/api/backgrounds',
+        { method: 'POST', body: form });
+      if (waveState.bgJobId !== jobId) return;
+      setWaveBackground(saved.background, blob);
+      setWaveBgProgress(100, '背景图好了');
+      toast('背景图生成好了', 'info');
+      setTimeout(() => { waveBgProgress.hidden = true; }, 900);
+      finishBackground();
+      return;
+    }
+    if (job.status === 'failed') {
+      throw new Error(job.error || '背景图生成失败');
+    }
+    const done = Math.max(0, Number(job.done) || 0);
+    setWaveBgProgress(Math.min(88, 16 + done * 24),
+      job.status === 'queued' ? '排队生成…' : '生成中…');
+    waveState.bgTimer = setTimeout(() => pollBackground(jobId), 1500);
+  } catch (error) {
+    if (waveState.bgJobId !== jobId) return;
+    waveBgProgress.hidden = true;
+    toast(error.message || '背景图处理失败', 'err');
+    finishBackground();
+  }
+}
+
+async function uploadLocalBackground(file) {
+  if (!file || waveState.generating) return;
+  const exit = (file.name.split('.').pop() || '').toLowerCase();
+  if (WAVE_BG_EXT.indexOf(exit) < 0) {
+    toast('背景图只支持 JPG / PNG / WebP', 'err');
+    return;
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    toast('背景图超过 12 MB', 'err');
+    return;
+  }
+  waveState.generating = true;
+  waveBgBtn.disabled = true;
+  updateWaveRunState();
+  setWaveBgProgress(30, '上传背景图…');
+  try {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const saved = await api('/video-tools/api/backgrounds',
+      { method: 'POST', body: form });
+    setWaveBackground(saved.background, file);
+    setWaveBgProgress(100, '背景图好了');
+    toast('背景图已保存', 'info');
+    setTimeout(() => { waveBgProgress.hidden = true; }, 900);
+  } catch (error) {
+    waveBgProgress.hidden = true;
+    toast(error.message || '背景图上传失败', 'err');
+  } finally {
+    finishBackground();
+  }
+}
+
+// ---------------------------------------------------------------- 模式切换
+async function setMode(mode) {
+  state.mode = mode === 'wave' ? 'wave' : 'video';
+  videoStudio.hidden = state.mode !== 'video';
+  waveStudio.hidden = state.mode !== 'wave';
+  modeTabs.forEach((btn) => {
+    const on = btn.dataset.mode === state.mode;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  if (state.mode === 'wave') {
+    await loadWaveJobs();
+    await loadWaveUploads(true);
+    const active = waveState.jobs.find((job) =>
+      job.status === 'queued' || job.status === 'running');
+    if (active && (!waveState.current || waveState.current.id !== active.id)) {
+      await openWaveJob(active.id);
+    }
+  } else {
+    updateQuotaText();
+  }
+}
+
+function bindWaveUi() {
+  audioDrop.addEventListener('click', () => audioInput.click());
+  audioDrop.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      audioInput.click();
+    }
+  });
+  audioDrop.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    audioDrop.classList.add('over');
+  });
+  audioDrop.addEventListener('dragleave', () => audioDrop.classList.remove('over'));
+  audioDrop.addEventListener('drop', onAudioDrop);
+
+  audioInput.addEventListener('change', () => {
+    const file = audioInput.files && audioInput.files[0];
+    audioInput.value = '';
+    if (file) uploadAudio(file);
+  });
+
+  waveRunBtn.addEventListener('click', submitWave);
+  waveBgBtn.addEventListener('click', generateBackground);
+  waveBgAgain.addEventListener('click', generateBackground);
+  waveBgFile.addEventListener('change', () => {
+    const file = waveBgFile.files && waveBgFile.files[0];
+    waveBgFile.value = '';
+    if (file) uploadLocalBackground(file);
+  });
+
+  const themeBox = document.querySelector('[data-seg="waveTheme"]');
+  if (themeBox) themeBox.addEventListener('click', updateWaveTheme);
+
+  modeTabs.forEach((btn) => {
+    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && waveState.current &&
+        (waveState.current.status === 'queued' ||
+         waveState.current.status === 'running')) {
+      scheduleWavePoll(300);
+    }
+  });
 }
 
 // ---------------------------------------------------------------- 事件绑定
@@ -872,6 +1720,7 @@ function bindEvents() {
 async function boot() {
   bindSegs();
   bindEvents();
+  bindWaveUi();
   await loadStatus();
   await loadUploads(true);
   await loadJobs();

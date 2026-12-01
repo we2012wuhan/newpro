@@ -21,12 +21,20 @@
   --err:var(--tb-err); --err-bg:var(--tb-err-bg); --err-line:var(--tb-err-line);
   --ok:var(--tb-ok); --ok-bg:var(--tb-ok-bg); --ok-line:var(--tb-ok-line);
   --hm-0:#e8ede9; --hm-1:#c9f2d8; --hm-2:#8fe3ae; --hm-3:#4cc47d; --hm-4:#1d8d4c;
+  --mark-yellow:rgba(250,204,21,.34); --mark-red:rgba(239,68,68,.16);
+  --mark-orange:rgba(249,115,22,.16); --mark-green:rgba(34,197,94,.18);
+  --mark-blue:rgba(59,130,246,.16);
+  --fmt-red:#dc2626; --fmt-orange:#c2410c; --fmt-green:#15803d; --fmt-blue:#1d4ed8;
 }
 [data-theme="dark"]{
   --acc:#fbbf24; --acc-2:#f59e0b; --acc-on:#1a1205;
   --acc-l:rgba(251,191,36,.12); --acc-line:rgba(251,191,36,.32);
   --hm-0:rgba(255,255,255,.07); --hm-1:#133d26; --hm-2:#166534;
   --hm-3:#1f9d54; --hm-4:#4ade80;
+  --mark-yellow:rgba(250,204,21,.24); --mark-red:rgba(248,113,113,.22);
+  --mark-orange:rgba(251,146,60,.22); --mark-green:rgba(74,222,128,.20);
+  --mark-blue:rgba(96,165,250,.22);
+  --fmt-red:#f87171; --fmt-orange:#fb923c; --fmt-green:#4ade80; --fmt-blue:#60a5fa;
 }
 *{box-sizing:border-box}
 body{margin:0;color:var(--text);
@@ -265,6 +273,14 @@ h1 .streak{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .composer-row .spacer{flex:1}
 .savehint{font-size:11.5px;color:var(--muted);white-space:nowrap}
 #saveBtn{min-width:78px}
+#noteMic{flex:0 0 auto;width:34px;min-height:32px;padding:0;justify-content:center}
+#noteMic svg{display:block;width:17px;height:17px}
+#noteMic:hover{color:var(--ink);border-color:var(--acc-line);background:var(--tb-hover)}
+#noteMic.rec{color:var(--err);border-color:var(--err-line);background:var(--err-bg);
+  animation:micPulse 1.3s ease-out infinite}
+#noteMic.busy{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
+@keyframes micPulse{0%{box-shadow:0 0 0 0 var(--err-line)}70%{box-shadow:0 0 0 6px transparent}
+  100%{box-shadow:0 0 0 0 transparent}}
 .timeline{display:flex;flex-direction:column;gap:10px;min-height:80px}
 .note{background:var(--card);border:1px solid var(--line);border-radius:14px;
   box-shadow:var(--tb-glow-soft);padding:12px 14px 11px;position:relative}
@@ -285,6 +301,27 @@ h1 .streak{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .note-text{margin:3px 0 0;color:var(--text);font-size:14.5px;line-height:1.75;
   white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
 .note-text:empty{display:none}
+.note-text strong{color:var(--ink);font-weight:700}
+.note-mark{border-radius:4px;padding:0 2px;background:var(--mark-yellow);
+  -webkit-box-decoration-break:clone;box-decoration-break:clone}
+.note-mark.mark-red{background:var(--mark-red);color:var(--fmt-red)}
+.note-mark.mark-orange{background:var(--mark-orange);color:var(--fmt-orange)}
+.note-mark.mark-green{background:var(--mark-green);color:var(--fmt-green)}
+.note-mark.mark-blue{background:var(--mark-blue);color:var(--fmt-blue)}
+.note-mark strong{color:inherit}
+.fmt-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:1px 0 7px}
+.composer-row .fmt-bar{margin:0;flex:0 1 auto;min-width:0}
+.fmt{display:inline-flex;align-items:center;justify-content:center;min-width:27px;height:25px;
+  padding:0 7px;border:1px solid var(--line);background:var(--field);color:var(--muted);
+  border-radius:7px;font-size:11.5px;line-height:1;cursor:pointer}
+.fmt:hover{color:var(--ink);border-color:var(--acc-line);background:var(--tb-hover)}
+.fmt:focus-visible{outline:2px solid var(--acc-line);outline-offset:1px}
+.fmt[data-fmt="bold"]{font-weight:700;font-size:12.5px}
+.fmt[data-fmt="red"]{color:var(--fmt-red)}
+.fmt[data-fmt="orange"]{color:var(--fmt-orange)}
+.fmt[data-fmt="green"]{color:var(--fmt-green)}
+.fmt[data-fmt="blue"]{color:var(--fmt-blue)}
+.fmt[data-fmt="clear"]{color:var(--muted)}
 .note-imgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
 .note-img{width:94px;height:94px;padding:0;border:1px solid var(--line2);background:var(--field);
   border-radius:9px;overflow:hidden;cursor:zoom-in;display:block}
@@ -346,7 +383,9 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 .toast.bad{color:var(--err);border-color:var(--err-line)}
 @media (max-width:920px){
   .layout{grid-template-columns:minmax(0,1fr)}
-  .side{position:static;max-height:none;flex-direction:row;flex-wrap:wrap;gap:10px}
+  /* 手机上先给输入框：记录区排在热力图 / 标签前面，进来就能写 */
+  .main{order:1}
+  .side{order:2;position:static;max-height:none;flex-direction:row;flex-wrap:wrap;gap:10px}
   .side .panel{flex:1 1 240px;min-width:0}
   .usage{margin:0;flex-basis:100%}
   .note-actions{opacity:1}
@@ -390,10 +429,12 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   .composer{padding:11px 12px 10px}
   #imgBtn{order:1}
   .composer-row .spacer{order:2}
+  #noteMic{order:3;width:38px;min-height:36px}
   #saveBtn{order:3;min-width:64px;min-height:36px}
   .composer-row .tag-input{order:4;flex:1 1 100%;min-width:0}
   .composer-row .level-select{order:5}
   .composer-row .quick{order:6}
+  #composerFmt{order:0;flex:1 0 100%;margin:0 0 3px}
   .level-filter{flex:1 1 100%}
   .level-filter button{flex:1 1 auto;padding:5px 8px}
   .composer-row .savehint{display:none}
@@ -500,6 +541,23 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
           </div>
           <span class="spacer"></span>
           <span class="savehint" id="saveHint"></span>
+          <div class="fmt-bar" id="composerFmt" role="toolbar" aria-label="文字格式">
+            <button class="fmt" type="button" data-fmt="bold" title="加粗（Ctrl+B）">B</button>
+            <button class="fmt" type="button" data-fmt="mark" title="黄色高亮">高亮</button>
+            <button class="fmt" type="button" data-fmt="red" title="红色标记">红</button>
+            <button class="fmt" type="button" data-fmt="orange" title="橙色标记">橙</button>
+            <button class="fmt" type="button" data-fmt="green" title="绿色标记">绿</button>
+            <button class="fmt" type="button" data-fmt="blue" title="蓝色标记">蓝</button>
+            <button class="fmt" type="button" data-fmt="clear" title="清除选中文字的标记">清除</button>
+          </div>
+          <button class="mini" id="noteMic" type="button" aria-label="语音输入"
+                  title="语音输入（点一下开始，边说边出字）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="2.5" width="6" height="11" rx="3"/>
+              <path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+            </svg>
+          </button>
           <button class="btn primary sm" id="saveBtn" type="button">保存</button>
         </div>
       </section>
@@ -544,6 +602,15 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   <form class="edit" id="editForm" novalidate>
     <h2 id="editTitle">编辑笔记</h2>
     <textarea id="editText" maxlength="10000"></textarea>
+    <div class="fmt-bar" id="editorFmt" role="toolbar" aria-label="文字格式">
+      <button class="fmt" type="button" data-fmt="bold" title="加粗（Ctrl+B）">B</button>
+      <button class="fmt" type="button" data-fmt="mark" title="黄色高亮">高亮</button>
+      <button class="fmt" type="button" data-fmt="red" title="红色标记">红</button>
+      <button class="fmt" type="button" data-fmt="orange" title="橙色标记">橙</button>
+      <button class="fmt" type="button" data-fmt="green" title="绿色标记">绿</button>
+      <button class="fmt" type="button" data-fmt="blue" title="蓝色标记">蓝</button>
+      <button class="fmt" type="button" data-fmt="clear" title="清除选中文字的标记">清除</button>
+    </div>
     <div class="edit-meta">
       <input id="editDay" type="date" aria-label="日期">
       <select id="editImportance" aria-label="重要程度">
@@ -577,7 +644,8 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/notes.js" defer></script>
+<script src="/static/asr.js?v=2" defer></script>
+<script src="/static/notes.js?v=3" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 </body>
 </html>
