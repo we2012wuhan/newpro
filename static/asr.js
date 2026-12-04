@@ -630,7 +630,13 @@
     if (!btn) { return null; }
     micBtn = btn;
     opts = o || {};
+    // 一个页面可能挂多个麦克风（比如全站语音切换 + 页面自己的输入框）。
+    // 点哪个就把 opts 切到哪个，别让后绑定的按钮改掉前一个按钮的回调。
+    btn._tbAsrOpts = o || {};
     btn.onclick = function () {
+      micBtn = btn;
+      opts = btn._tbAsrOpts || {};
+      paint();
       if (state === 'rec') { stop(); return; }
       if (state === 'idle') { start(); }
     };

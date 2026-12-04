@@ -751,6 +751,15 @@
     });
   }
 
+  function notePlainText(note) {
+    // 复制时去掉加粗/高亮标记，只留可读文字。
+    return String(note.content || '')
+      .replace(/==(?:red|orange|green|blue)\|/g, '')
+      .replace(/\*\*/g, '')
+      .replace(/==/g, '')
+      .trim();
+  }
+
   function noteCard(note) {
     var card = el('article', 'note');
     card.setAttribute('data-id', String(note.id));
@@ -764,12 +773,23 @@
       head.appendChild(el('span', 'note-level lv' + importance, levelName(importance)));
     }
     var actions = el('div', 'note-actions');
+    var copy = el('button', 'act', '复制');
+    copy.type = 'button';
+    copy.addEventListener('click', function () {
+      var text = notePlainText(note);
+      if (!text) {
+        toast('这条笔记没有文字可复制。');
+        return;
+      }
+      copyText(text, '笔记已复制。');
+    });
     var edit = el('button', 'act', '编辑');
     edit.type = 'button';
     edit.addEventListener('click', function () { openEdit(note); });
     var remove = el('button', 'act danger', '删除');
     remove.type = 'button';
     remove.addEventListener('click', function () { deleteNote(note, remove); });
+    actions.appendChild(copy);
     actions.appendChild(edit);
     actions.appendChild(remove);
     head.appendChild(actions);
@@ -1925,12 +1945,10 @@
     });
   }
 
-  function copyAnalysis() {
-    var text = analysisText(state.analysis.data);
-    if (!text) return;
+  function copyText(text, okMessage) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
-        toast('分析已复制。');
+        toast(okMessage);
       }).catch(function () {
         toast('复制失败，请手动选择文字。', true);
       });
@@ -1944,11 +1962,17 @@
     area.select();
     try {
       document.execCommand('copy');
-      toast('分析已复制。');
+      toast(okMessage);
     } catch (e) {
       toast('复制失败，请手动选择文字。', true);
     }
     document.body.removeChild(area);
+  }
+
+  function copyAnalysis() {
+    var text = analysisText(state.analysis.data);
+    if (!text) return;
+    copyText(text, '分析已复制。');
   }
 
   function askAnalysis() {

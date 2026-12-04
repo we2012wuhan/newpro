@@ -308,6 +308,32 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_media_state_user ON media_state(user, updated_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_media_state_fav ON media_state(user, favorite, updated_at DESC)",
     """
+    CREATE TABLE IF NOT EXISTS media_resource_saves(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        share_url  TEXT NOT NULL DEFAULT '',
+        share_id   TEXT NOT NULL DEFAULT '',
+        share_pwd  TEXT NOT NULL DEFAULT '',
+        folder_id  TEXT NOT NULL DEFAULT '',
+        title      TEXT NOT NULL DEFAULT '',
+        dest       TEXT NOT NULL DEFAULT '',
+        mount_path TEXT NOT NULL DEFAULT '',
+        storage_id INTEGER NOT NULL DEFAULT 0,
+        task_ids   TEXT NOT NULL DEFAULT '[]',
+        names      TEXT NOT NULL DEFAULT '[]',
+        status     TEXT NOT NULL DEFAULT 'pending',
+        stage      TEXT NOT NULL DEFAULT '',
+        progress   REAL NOT NULL DEFAULT 0,
+        error      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_media_resource_saves_user "
+    "ON media_resource_saves(user, updated_at DESC, id DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_media_resource_saves_status "
+    "ON media_resource_saves(status, id)",
+    """
     CREATE TABLE IF NOT EXISTS ai_memories(
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
         user       TEXT NOT NULL,
@@ -2334,6 +2360,245 @@ def media_state_set(user: str, path: str, title: str = '', kind: str = '',
     finally:
         conn.close()
     return _media_row(row)
+
+
+# ---------------------------------------------------------------
+# 影音库 · 资源站转存记录
+# ---------------------------------------------------------------
+RESOURCE_SAVE_ACTIVE = ('pending', 'submitting', 'copying', 'canceling')
+RESOURCE_SAVE_STATUSES = RESOURCE_SAVE_ACTIVE + ('done', 'failed', 'canceled')
+_RESOURCE_UPDATE_FIELDS = {
+    'dest', 'mount_path', 'storage_id', 'task_ids', 'names',
+    'status', 'stage', 'progress', 'error',
+}
+
+
+def _resource_list(raw) -> list:
+    try:
+        value = json.loads(raw or '[]')
+    except (TypeError, ValueError):
+        value = []
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item)]
+
+
+def _resource_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    return {
+        'id': int(data.get('id') or 0),
+        'user': data.get('user') or '',
+        'share_url': data.get('share_url') or '',
+        'share_id': data.get('share_id') or '',
+        'share_pwd': data.get('share_pwd') or '',
+        'folder_id': data.get('folder_id') or '',
+        'title': data.get('title') or '',
+        'dest': data.get('dest') or '',
+        'mount_path': data.get('mount_path') or '',
+        'storage_id': int(data.get('storage_id') or 0),
+        'task_ids': _resource_list(data.get('task_ids')),
+        'names': _resource_list(data.get('names')),
+        'status': data.get('status') or 'pending',
+        'stage': data.get('stage') or '',
+        'progress': float(data.get('progress') or 0),
+        'error': data.get('error') or '',
+        'created_at': data.get('created_at') or '',
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def media_resource_save_add(user: str, share_url: str, share_id: str,
+                           share_pwd: str = '', folder_id: str = '',
+                           title: str = '', dest: str = '') -> dict:
+    user = (user or '').strip()
+    share_id = (share_id or '').strip()
+    if not user or not share_id:
+        raise ValueError('用户和分享 ID 不能为空')
+    now = now_str()
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'INSERT INTO media_resource_saves('
+            ' user, share_url, share_id, share_pwd, folder_id, title, dest,'
+            ' status, stage, progress, created_at, updated_at)'
+            ' VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+            (user, str(share_url or '')[:2048], share_id[:128],
+             str(share_pwd or '')[:32], str(folder_id or '')[:128],
+             str(title or '')[:240], str(dest or '')[:2048],
+             'pending', '排队中', 0, now, now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM media_resource_saves WHERE id=?',
+                           (cur.lastrowid,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _resource_row(row)
+
+
+def media_resource_save_get(save_id: int, user: str | None = None) -> dict | None:
+    conn = connect()
+    try:
+        if user:
+            row = conn.execute(
+                'SELECT * FROM media_resource_saves WHERE id=? AND user=?',
+                (int(save_id), user)).fetchone()
+        else:
+            row = conn.execute(
+                'SELECT * FROM media_resource_saves WHERE id=?',
+                (int(save_id),)).fetchone()
+    finally:
+        conn.close()
+    return _resource_row(row) if row is not None else None
+
+
+def media_resource_save_list(user: str, limit: int = 20) -> list:
+    limit = max(1, min(int(limit or 20), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM media_resource_saves WHERE user=? '
+            'ORDER BY updated_at DESC, id DESC LIMIT ?',
+            (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [_resource_row(row) for row in rows]
+
+
+def media_resource_save_active(limit: int = 50) -> list:
+    """所有账号里还没结束的转存任务，给后台 worker 用。"""
+    limit = max(1, min(int(limit or 50), 500))
+    marks = ','.join('?' for _ in RESOURCE_SAVE_ACTIVE)
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM media_resource_saves WHERE status IN (%s) '
+            'ORDER BY id ASC LIMIT ?' % marks,
+            tuple(RESOURCE_SAVE_ACTIVE) + (limit,)).fetchall()
+    finally:
+        conn.close()
+    return [_resource_row(row) for row in rows]
+
+
+def media_resource_save_active_count(user: str) -> int:
+    marks = ','.join('?' for _ in RESOURCE_SAVE_ACTIVE)
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT COUNT(*) AS n FROM media_resource_saves '
+            'WHERE user=? AND status IN (%s)' % marks,
+            (user,) + tuple(RESOURCE_SAVE_ACTIVE)).fetchone()
+    finally:
+        conn.close()
+    return int(row['n'] if row else 0)
+
+
+def media_resource_save_find_active(user: str, share_id: str, dest: str) -> dict | None:
+    """同一个分享转到同一个目录时复用已有任务，避免点两下建两次。"""
+    marks = ','.join('?' for _ in RESOURCE_SAVE_ACTIVE)
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT * FROM media_resource_saves '
+            'WHERE user=? AND share_id=? AND dest=? AND status IN (%s) '
+            'ORDER BY id DESC LIMIT 1' % marks,
+            (user, share_id, dest) + tuple(RESOURCE_SAVE_ACTIVE)).fetchone()
+    finally:
+        conn.close()
+    return _resource_row(row) if row is not None else None
+
+
+def media_resource_save_update(save_id: int, **fields) -> dict | None:
+    """更新转存记录；只允许 worker 会写的字段，避免外部接口改错列。"""
+    data = {}
+    for key, value in fields.items():
+        if key not in _RESOURCE_UPDATE_FIELDS:
+            raise ValueError('不允许更新字段：%s' % key)
+        if key in ('task_ids', 'names'):
+            value = json.dumps([str(item) for item in (value or [])], ensure_ascii=False)
+        elif key == 'progress':
+            value = max(0.0, min(100.0, float(value or 0)))
+        elif key in ('storage_id',):
+            value = max(0, int(value or 0))
+        elif key == 'status':
+            value = str(value or '')
+            if value not in RESOURCE_SAVE_STATUSES:
+                raise ValueError('未知状态：%s' % value)
+        else:
+            value = str(value or '')
+            if key in ('dest', 'mount_path'):
+                value = value[:2048]
+            else:
+                value = value[:500]
+        data[key] = value
+    if not data:
+        return media_resource_save_get(save_id)
+    data['updated_at'] = now_str()
+    columns = ', '.join('%s=?' % key for key in data)
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'UPDATE media_resource_saves SET %s WHERE id=?' % columns,
+            tuple(data.values()) + (int(save_id),))
+        conn.commit()
+        row = conn.execute('SELECT * FROM media_resource_saves WHERE id=?',
+                           (int(save_id),)).fetchone() if cur.rowcount else None
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('更新失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _resource_row(row) if row is not None else None
+
+
+def media_resource_save_claim(save_id: int, from_status: str = 'pending',
+                              to_status: str = 'submitting') -> bool:
+    """把 pending 抢成 submitting；多进程部署时也只会有一个人开始建挂载。"""
+    if to_status not in RESOURCE_SAVE_STATUSES:
+        raise ValueError('未知状态：%s' % to_status)
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'UPDATE media_resource_saves SET status=?, stage=?, updated_at=? '
+            'WHERE id=? AND status=?',
+            (to_status, '准备转存', now_str(), int(save_id), from_status))
+        conn.commit()
+        return bool(cur.rowcount)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('更新失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def media_resource_save_cleanup_rows(limit: int = 10) -> list:
+    """已经结束、但临时挂载还没删掉的记录；worker 每轮补一次清理。"""
+    limit = max(1, min(int(limit or 10), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM media_resource_saves "
+            "WHERE storage_id>0 AND status IN ('done','failed','canceled') "
+            "ORDER BY id ASC LIMIT ?", (limit,)).fetchall()
+    finally:
+        conn.close()
+    return [_resource_row(row) for row in rows]
+
+
+def media_resource_save_delete(save_id: int, user: str | None = None) -> bool:
+    conn = connect()
+    try:
+        if user:
+            cur = conn.execute(
+                'DELETE FROM media_resource_saves WHERE id=? AND user=?',
+                (int(save_id), user))
+        else:
+            cur = conn.execute('DELETE FROM media_resource_saves WHERE id=?',
+                               (int(save_id),))
+        conn.commit()
+        return bool(cur.rowcount)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败：%s' % exc) from exc
+    finally:
+        conn.close()
 
 
 def weekly_set(user: str, week: str, payload: dict, source: str = 'rules') -> dict:

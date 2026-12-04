@@ -159,7 +159,7 @@ app.include_router(kanban_router)
 from daily_notes import router as daily_notes_router  # noqa: E402
 app.include_router(daily_notes_router)
 
-# 影音库：只读浏览阿里云盘里的音乐 / 视频。
+# 影音库：播放阿里云盘里的音乐 / 视频，并支持把资源站的分享转存到云盘。
 # AList/OpenList 作为内网文件网关，浏览器只见 /media/stream 代理；收藏和续播写 SQLite。
 # 页面在 /media，未配置 ALIST_PASSWORD 时页面会给出配置提示。
 from media_library import router as media_library_router  # noqa: E402

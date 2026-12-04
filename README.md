@@ -34,7 +34,7 @@
 | `kanban.py` | 任务看板（页面在 `/kanban`：顶部日期选框默认今天，可前后切换，看板只显示选中那天的任务，新任务也记在那一天；待办 / 进行中 / 已完成三列，一张卡一件任务 —— 标题、备注、优先级、截止日期；进行中列用黄色、已完成列用绿色区分。拖动卡片或按 ← → 按钮换状态，点 ＋ 在指定列新建，删除要点两次确认。待办 / 进行中按优先级从高到低、再按截止日期从近到远排，已完成按完成时间倒序；每个账号最多 500 条，数据存 `history` 表（`tool='kanban'`），换设备打开还在。不做多项目、子任务、协作和到期提醒） |
 | `daily_notes.py` | 每日笔记（页面在 `/notes`：按天随手记文字、标签和图片，支持 Ctrl+V 粘贴截图、拖拽和手机相册 / 拍照；图片在浏览器压缩后上传到账号自己的目录，单条最多 9 张，可按关键词 / 标签搜索、翻日期，左侧有按月显示、可切换月份的记录热力图（记录越多颜色越深），页面顶部自动统计当前连续记录天数和最长纪录；主区域可在「记录 / AI 分析」之间切换，按日 / 周 / 月生成复盘，结果按周期缓存；草稿按天存浏览器本地；笔记和图片元数据存 `daily_notes` / `daily_note_images`，分析缓存存 `note_analyses`，只有主动删除才会消失） |
 | `notes_analysis.py` | 每日笔记 AI 分析业务层：统计由服务端算，模型只做归纳和建议；日 / 周按重要程度挑正文，月按周汇总；按标签 / 关键词从更早的记录里挑候选，让模型列出与过去的关联；输出包含做得好的地方、不足、怎么改进、下一步计划和历史关联；当天没写完也能分析（标记「截至现在」）；JSON 结果校验失败时降级为纯文本；按输入哈希缓存并限制每日生成次数，图片只统计数量 |
-| `media_library.py` | 影音库（页面在 `/media`：通过内网的 OpenList / AList 只读浏览阿里云盘里的音乐和视频，文件夹导航、搜索、收藏、断点续播；`/media/stream` 代理 Range 请求，媒体文件不落本地盘，只在 SQLite `media_state` 里存收藏和播放进度） |
+| `media_library.py` | 影音库（页面在 `/media`：通过内网的 OpenList / AList 浏览阿里云盘里的音乐和视频，文件夹导航、搜索、收藏、断点续播；「资源搜索」页签可打开常用阿里云盘资源站，把分享链接真正转存到已挂载的云盘目录。`/media/stream` 代理 Range 请求，媒体文件不落本地盘；收藏和播放进度存 SQLite `media_state`，转存任务存 `media_resource_saves`） |
 | `sleep_tool.py` | 睡前打烊（页面在 `/sleep`：只播放你上传的音频；文件保存到数据卷，电脑和手机共用；支持 20—60 分钟定时、平滑淡出、全黑睡眠屏和 SQLite 声音预设） |
 | `beat_em_up.py` | 夜巷清场（页面在 `/beat-em-up`：原创横向卷轴清版格斗第一关，含纵深移动、拳脚连击、两类敌人、Boss、三段街口、镜头跟随、程序化音效和手机虚拟摇杆；无外部游戏引擎和美术素材依赖） |
 | `third_party/thousand-town/` | 千人小镇（页面在 `/thousand-town/`：1000 位居民的 Three.js + p5.js 实时社区模拟，纯静态、无构建、默认无外部运行时请求；含平面图集、无人机图库和居民三维档案馆。基于仪绘士 / YiHuiShiBY 原作，CC BY 4.0，署名与改动见目录内 `ATTRIBUTION.md`） |
@@ -114,7 +114,7 @@ python video_downloader.py
 - `http://127.0.0.1:8000/article` **AI 文章写作**：给一个主题先生成可编辑大纲，确认后逐节写正文并生成封面和内文配图；可预览网页 / 公众号排版、选中正文做 AI 润色或扩展、复制公众号正文、下载 HTML / Markdown / 图片 ZIP（注意：主题、资料、正文和润色选中的文字会上传第三方；公众号图片需手动上传）
 - `http://127.0.0.1:8000/video-tools` **视频小工具**：上传一次视频，再截取片段、转 GIF、提取音频（m4a / mp3 / 16k WAV）、抽帧 / 九宫格、压缩瘦身；另有「音频配图」页签，上传几分钟播客音频，配 AI 背景图或免费渐变生成静态画面的 MP4；全部在本机 ffmpeg 处理，视频不传第三方，素材默认保留 2 天
 - `http://127.0.0.1:8000/quiz` **出题小工具**：给一个主题或贴一段资料，按单选 / 多选 / 判断 / 填空出一套题；提交后逐题判分，并说清为什么对、为什么错；答错自动进错题库，题目可星标收藏，一个页面三个页签就能回看和重做。答案留在服务端不提前下发，记录存 SQLite
-- `http://127.0.0.1:8000/media` **影音库**：只读浏览阿里云盘里的音乐和视频，可进文件夹、搜索、收藏、断点续播；需要先按下方「影音库」一节启动 OpenList 并配置阿里云盘存储
+- `http://127.0.0.1:8000/media` **影音库**：浏览阿里云盘里的音乐和视频，可进文件夹、搜索、收藏、断点续播；「资源搜索」页签还能打开常用资源站，把阿里云盘分享转存到自己的云盘；需要先按下方「影音库」一节启动 OpenList 并配置阿里云盘存储
 - `http://127.0.0.1:8000/sleep` **睡前打烊**：上传自己的音频，定时淡出并进入全黑睡眠屏
 - `http://127.0.0.1:8000/beat-em-up` **夜巷清场**：原创横版清版格斗，穿过三个街口并击败 Boss
 - `http://127.0.0.1:8000/thousand-town/` **千人小镇**：1000 位居民的 3D 实时社区模拟，含平面图集、无人机图库和居民三维档案馆（纯静态，基于仪绘士 / YiHuiShiBY 原作，CC BY 4.0）
@@ -277,9 +277,11 @@ cp .env.example .env     # Windows: copy .env.example .env
 | `VIDEO_WAVE_MAX_SECONDS` | 否 | 音频配图允许的最长音频，默认 `600` 秒（10 分钟），范围 60–1800 |
 | `VIDEO_DIR` | 否 | 素材和产物落盘目录，默认是数据库同级的 `generated/video/`（Docker 里就在数据卷内） |
 | `VIDEO_FFMPEG` | 否 | 视频工具单独使用的 ffmpeg 路径；不填依次找 `PODCAST_FFMPEG`、PATH、`imageio-ffmpeg` 自带二进制 |
-| `ALIST_USERNAME` / `ALIST_PASSWORD` | 否（只影响 `/media`） | OpenList（原 AList）后台的登录账号和密码；`ALIST_PASSWORD` 不填时影音库会明确提示未配置。建议单独建一个只读账号，不要直接用管理员 |
+| `ALIST_USERNAME` / `ALIST_PASSWORD` | 否（只影响 `/media`） | OpenList（原 AList）后台的登录账号和密码；`ALIST_PASSWORD` 不填时影音库会明确提示未配置。只播放可建普通账号；要用「资源搜索」转存则必须是管理员（需要创建 / 删除临时挂载） |
 | `ALIST_URL` | 否 | OpenList 的服务地址。Docker 里默认 `http://alist:5244`（compose 里已经给 app 设了默认值）；本地调试改成 `http://127.0.0.1:5244` |
 | `ALIST_ROOT` | 否 | 只暴露 OpenList 的这个虚拟目录及其子目录，默认 `/`。例：`/阿里云盘/我的影音`；设置后页面和接口都出不去这个范围 |
+| `ALIST_RESOURCE_DIR` | 否 | 资源转存的默认保存目录，必须位于 `ALIST_ROOT` 之下；不填时用 `<ALIST_ROOT>/资源搜索` |
+| `ALIST_SHARE_REFRESH_TOKEN` | 否（只影响资源转存） | 阿里云盘 refresh token，用来临时挂载分享链接。不填时会尝试复用现有阿里云盘存储的令牌；阿里云盘会轮换令牌，自动复用可能影响原存储，建议单独配置 |
 
 改完 `.env` 要重启服务（`uvicorn` 的 `--reload` 会在改动 `.py` 时重启，改 `.env` 后手动重启一次最稳）。
 
@@ -337,10 +339,11 @@ cp .env.example .env     # Windows: copy .env.example .env
   同一周只生成一次，缓存在 `awareness_weekly` 表，不会每次刷新变化；仍然不调大模型。
 - P2b（待做）：把这段文案换成 DeepSeek 生成（只发统计 + 最近标题，可关闭），失败自动回退规则版。
 
-## 语音打开工具（首页）
+## 语音打开工具（全站）
 
-首页搜索框右边的 🎤：点一下说「打开翻译」「五问」「OPC」「打开实时语音」这类话，识别后自动跳到对应工具。
+首页搜索框右边的 🎤 现在也是全站公共件：进入任意工具页，顶部都会出现同一个语音按钮。点一下说「打开翻译」「五问」「OPC」「打开每日记录」这类话，识别后直接跳到对应工具，不用先回首页。
 
+- 首页复用原来的 `#toolVoice`；其它页面由 `static/voice-nav.js` 自动挂到 `.top-actions` / `.head .sp` / `.topbar-in` 等顶部容器，找不到合适位置才固定在右上角；
 - 识别走现成的 `/api/asr`（`static/asr.js`），匹配走 `voice_nav.py` 的 `TOOLS` 注册表（名称 / 别名 / 关键词，纯规则打分，不用大模型、不额外花钱）；
 - 高分直接打开（有 1.2 秒倒计时 + 取消）；分数接近会列 2~3 个候选让你点；没匹配上就把识别结果填进搜索框；
 - 外部工具（Draw.io / DeepTutor / OpenMic）不会自动跳，要你点「在浏览器打开」；
@@ -372,7 +375,7 @@ cp .env.example .env     # Windows: copy .env.example .env
 - AI 助手面板或专注面板打开时自动淡出，支持鼠标追视、`prefers-reduced-motion` 和打印隐藏；
 - 登录页、iframe 内页面、`?embed=1` 页面不显示。
 
-代码在 `static/fish-mascot.js`，素材在 `static/fish-mascot/front.png`、`side.png`、`back.png`，通过 Shadow DOM 隔离样式。想关掉：`window.TB_NO_FISH = true` 或 `<body data-fish-mascot="off">`；也可以调用 `TBFishMascot.say('…')`、`TBFishMascot.poke()`、`reset()`、`hide()` / `show()`。
+代码在 `static/fish-mascot.js`，素材在 `static/fish-mascot/front.png`、`side.png`、`back.png`，通过 Shadow DOM 隔离样式。点一下会弹出小动作面板：吐泡泡、贴贴、转圈圈、睡觉觉、喷水。想关掉：`window.TB_NO_FISH = true` 或 `<body data-fish-mascot="off">`；也可以调用 `TBFishMascot.say('…')`、`poke()`、`play('bubbles')`、`menu()`、`reset()`、`hide()` / `show()`。
 
 ## 抖音视频下载工具
 
@@ -621,9 +624,11 @@ cp .env.example .env     # Windows: copy .env.example .env
 - 笔记是长期数据，不做自动过期；删一条会连同它的图片一起删，删之前请想清楚；
 - 笔记存 SQLite 的 `daily_notes` / `daily_note_images`，不写 `history`，所以不会出现在「记录总览」里。
 
-## 影音库（阿里云盘，只读）
+## 影音库（阿里云盘播放 + 资源转存）
 
-打开 `http://127.0.0.1:8000/media`：像 AList 一样浏览云盘里的音乐和视频，但**只读** —— 能进文件夹、搜索当前目录、收藏、记住上次播到哪；不能上传、重命名、移动或删除云盘文件。
+打开 `http://127.0.0.1:8000/media`：像 AList 一样浏览云盘里的音乐和视频 —— 能进文件夹、搜索当前目录、收藏、记住上次播到哪；播放侧仍然是**只读**，不能上传、重命名、移动或删除云盘文件。
+
+侧栏「最近」下面的「资源搜索」页签可以打开常用阿里云盘资源站（部分站点支持把当前关键词直接带过去搜），把找到的分享链接粘贴回来，就能转存到 OpenList 里已挂载的阿里云盘目录。转存是真实复制：工具箱用 `ALIST_SHARE_REFRESH_TOKEN` 在 OpenList 里临时创建一个只读分享挂载，再把分享根目录的内容复制到目标目录，任务结束后自动删除临时挂载。目标目录可手填，默认 `<ALIST_ROOT>/资源搜索`，不允许选根目录或只读分享挂载，且必须位于 `ALIST_ROOT` 之下。
 
 它不是自己对接阿里云盘 Open API，而是把 **OpenList（原 AList）** 当作内网文件网关：浏览器只访问工具箱，工具箱再通过内网服务名 `alist:5244` 调 OpenList，云盘的 refresh token 和 OpenList 管理员密码都不进浏览器。`docker-compose.yml` 里的 `alist` 服务**只绑定 `127.0.0.1:5244`**，公网访问不到；不要改成 `0.0.0.0`。
 
@@ -653,8 +658,12 @@ cp .env.example .env     # Windows: copy .env.example .env
 4. 如果只想暴露其中某个目录，在 `.env` 里设 `ALIST_ROOT`（例：`/阿里云盘/我的影音`），然后重启 app。
    页面的「根目录」会显示成这个目录，接口也会拒绝越界路径。
 
-5. 可选：在 OpenList 里新建一个普通账号给工具箱用，把 `ALIST_USERNAME` / `ALIST_PASSWORD` 换成它。
-   虽然影音库只会调用登录、列目录、取直链这几个接口，少用管理员账号总归更稳。
+5. 只用来看片时，可以在 OpenList 里新建一个普通账号给工具箱用，把 `ALIST_USERNAME` / `ALIST_PASSWORD`
+   换成它。**资源搜索的转存要管理员账号**：它需要临时创建和删除分享挂载，普通账号调不动这些接口。
+
+6. 想用资源转存，在 `.env` 里补 `ALIST_SHARE_REFRESH_TOKEN`（OpenList 添加阿里云盘 Open 时使用的那个
+   refresh token）。不填时会尝试复用现有阿里云盘存储的令牌，但阿里云盘会轮换 refresh token，复用可能
+   影响原存储，建议单独配一个。可用 `ALIST_RESOURCE_DIR` 改默认保存目录。
 
 说明：
 
@@ -671,6 +680,11 @@ cp .env.example .env     # Windows: copy .env.example .env
   缩略图或文件名以外的内容；播到结尾 3 秒内会自动把进度归零，下次从头播；
 - 页面每次列目录有 12 秒短缓存，点侧栏「刷新」会强制向 OpenList 重新取；单个目录最多显示 500 项，
   超出会提示用搜索或进子目录；
+- **资源搜索只做转存，不代替资源站搜索**：内置站点直接打开外部网页，工具箱不抓取、不托管站内资源；
+  部分站点只支持打开首页，关键词会复制到剪贴板，方便粘贴搜索。自定义站点保存在浏览器
+  `localStorage`，支持 `{kw}` 占位符；
+- **转存有配额与清理**：同一账号同时最多 2 个转存任务；成功后仍会保留一次性的临时挂载记录，
+  由后台 worker 清理，服务重启后也会自动扫掉残留的 `/_tb_res_*` 挂载；失败原因会显示在任务卡片上；
 - 本地调试可以不跑 Docker：把 `ALIST_URL` 改成 `http://127.0.0.1:5244`，连一个本机或局域网里已有的
   AList / OpenList 即可。
 

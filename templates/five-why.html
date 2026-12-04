@@ -15,7 +15,7 @@ try{if(/[?&]embed=1/.test(location.search)){document.documentElement.setAttribut
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
 <script src="/static/voice.js?v=2"></script>
-<script src="/static/asr.js?v=1"></script>
+<script src="/static/asr.js?v=3"></script>
 <script src="/static/history-panel.js?v=1"></script>
 <style>
 :root{
@@ -221,7 +221,7 @@ html[data-embed] .topbar{display:none}
 @media (prefers-reduced-motion:reduce){.mic.rec{animation:none}}
 </style>
 <script src="/static/quick-ai.js" defer></script>
-<script src="/static/fish-mascot.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
 <script src="/static/usage.js" defer></script>
 </head>
 <body>
@@ -1078,5 +1078,6 @@ init();
 })();
 </script>
 <script src="/static/focus-widget.js" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
 </body>
 </html>

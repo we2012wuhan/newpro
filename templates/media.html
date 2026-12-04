@@ -181,6 +181,91 @@ button,input{font:inherit}
   box-shadow:0 10px 26px -12px rgba(15,23,42,.7)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.err{background:#b8404a}
+.res{display:grid;gap:12px}
+.res-hero{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:13px 15px;
+  border:1px solid var(--acc-line);border-radius:16px;box-shadow:var(--sh);
+  background:linear-gradient(135deg,var(--card),var(--soft))}
+.res-hero>div{flex:1;min-width:220px}
+.res-hero b{display:block;font-size:16px;color:var(--ink);font-weight:720;margin-bottom:2px}
+.res-hero span{font-size:12px;color:var(--muted);line-height:1.65}
+.res-ghost{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:9px;
+  padding:6px 11px;font-size:12px;cursor:pointer;white-space:nowrap}
+.res-ghost:hover{color:var(--acc);border-color:var(--acc-line)}
+.res-notice{padding:10px 12px;border:1px solid var(--err-line);background:var(--err-l);color:var(--err);
+  border-radius:11px;font-size:12px;line-height:1.6;white-space:pre-line}
+.res-notice.ok{border-color:var(--ok-line);background:var(--ok-l);color:var(--ok)}
+.res-card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);
+  padding:13px 15px}
+.res-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.res-card-head b{font-size:14px;color:var(--ink);font-weight:700}
+.res-keyword{display:flex;align-items:center;gap:6px;margin-left:auto;flex:1;max-width:360px;min-width:190px}
+.res-keyword input{flex:1;min-width:0;min-height:34px;padding:5px 10px;border-radius:9px;
+  border:1px solid var(--line);background:var(--field);color:var(--ink);outline:none;font-size:12.5px}
+.res-keyword input:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px rgba(14,165,233,.12)}
+.res-keyword button{border:1px solid var(--line);background:var(--field);color:var(--text);
+  border-radius:9px;padding:6px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+.res-keyword button:hover{color:var(--acc);border-color:var(--acc-line)}
+.res-sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:9px}
+.res-site{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:12px;
+  background:var(--field);padding:9px 10px;min-width:0}
+.res-site:hover{border-color:var(--acc-line)}
+.res-site-main{flex:1;min-width:0}
+.res-site-main b{display:block;font-size:12.5px;color:var(--ink);font-weight:650;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.res-site-main small{display:block;font-size:10.5px;color:var(--muted);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+.res-open{flex:none;border:1px solid var(--acc-line);background:var(--acc-l);color:var(--acc);
+  border-radius:8px;padding:5px 10px;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.res-open:hover{background:var(--acc-line)}
+.res-x{flex:none;width:26px;height:26px;border:1px solid var(--line);background:var(--card);
+  color:var(--muted);border-radius:7px;cursor:pointer;line-height:1;font-size:14px}
+.res-x:hover{color:var(--err);border-color:var(--err-line)}
+.res-add-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:10px}
+.res-add-row span{font-size:10.5px;color:var(--muted)}
+.res-add-site{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;padding-top:9px;
+  border-top:1px dashed var(--line)}
+.res-add-site input{flex:1;min-width:150px;min-height:34px;padding:5px 9px;border-radius:9px;
+  border:1px solid var(--line);background:var(--field);color:var(--ink);outline:none;font-size:12px}
+.res-add-site input:focus{border-color:var(--acc-line)}
+.res-add-site button{border:1px solid var(--line);background:var(--field);color:var(--text);
+  border-radius:9px;padding:6px 12px;font-size:12px;cursor:pointer}
+.res-add-site button[type="submit"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.res-token{font-size:10.5px;color:var(--muted);margin-left:auto;text-align:right}
+.res-save-form{display:grid;gap:9px}
+.res-save-form label{display:grid;gap:4px;font-size:11.5px;color:var(--muted)}
+.res-save-form input{width:100%;min-height:36px;padding:6px 10px;border-radius:9px;
+  border:1px solid var(--line);background:var(--field);color:var(--ink);outline:none;font-size:12.5px}
+.res-save-form input:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px rgba(14,165,233,.12)}
+.res-row{display:grid;grid-template-columns:minmax(140px,.6fr) minmax(220px,1.4fr);gap:9px}
+.res-save-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:2px}
+.res-save-actions span{font-size:10.5px;color:var(--muted);line-height:1.5;flex:1;min-width:180px}
+.res-primary{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:10px;
+  padding:8px 18px;font-size:13px;font-weight:650;cursor:pointer}
+.res-primary:hover{background:var(--acc-d);border-color:var(--acc-d)}
+.res-primary:disabled{opacity:.5;cursor:not-allowed}
+.res-history{display:grid;gap:8px}
+.res-save{border:1px solid var(--line);border-radius:12px;background:var(--field);padding:9px 10px}
+.res-save-top{display:flex;align-items:center;gap:8px}
+.res-save-top b{flex:1;min-width:0;font-size:12.5px;color:var(--ink);font-weight:650;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.res-status{flex:none;font-size:10px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);
+  color:var(--muted);background:var(--card)}
+.res-status.run{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
+.res-status.done{color:var(--ok);border-color:var(--ok-line);background:var(--ok-l)}
+.res-status.bad{color:var(--err);border-color:var(--err-line);background:var(--err-l)}
+.res-save-meta{font-size:10.5px;color:var(--muted);margin-top:2px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.res-bar{height:3px;border-radius:99px;background:var(--line);margin-top:6px;overflow:hidden}
+.res-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#14b8a6)}
+.res-save-note{font-size:10.5px;color:var(--muted);margin-top:4px;line-height:1.55;word-break:break-word}
+.res-save-note.bad{color:var(--err)}
+.res-save-foot{display:flex;align-items:center;gap:8px;margin-top:6px}
+.res-save-foot span{font-size:10px;color:var(--muted);flex:1}
+.res-save-foot button{border:1px solid var(--line);background:var(--card);color:var(--muted);
+  border-radius:8px;padding:3px 9px;font-size:10.5px;cursor:pointer}
+.res-save-foot button:hover{color:var(--err);border-color:var(--err-line)}
+.res-empty{padding:22px 10px;text-align:center;color:var(--muted);font-size:12px;
+  border:1px dashed var(--line);border-radius:11px}
 @media(max-width:900px){
   .shell{grid-template-columns:1fr}
   .side{position:static;padding:9px}
@@ -192,6 +277,9 @@ button,input{font:inherit}
   .crumbs{flex:1 1 100%}
   .search{width:100%}
   .list{grid-template-columns:1fr}
+  .res-keyword{max-width:none;margin-left:0;flex:1 1 100%}
+  .res-row{grid-template-columns:1fr}
+  .res-sites{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:600px){
   .topbar-in{padding:9px 12px}
@@ -207,6 +295,9 @@ button,input{font:inherit}
   .modal-card{width:100vw;max-height:100vh;border-radius:0}
   .modal video{max-height:calc(100vh - 104px)}
   .toast{bottom:18px}
+  .res-card,.res-hero{padding:11px 12px}
+  .res-sites{grid-template-columns:1fr}
+  .res-add-site input{flex:1 1 100%}
 }
 @media(prefers-reduced-motion:reduce){
   .toast,.mini-bar i{transition:none}
@@ -214,7 +305,7 @@ button,input{font:inherit}
 }
 </style>
 <script src="/static/quick-ai.js" defer></script>
-<script src="/static/fish-mascot.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
 </head>
 <body>
 <header class="topbar">
@@ -222,7 +313,7 @@ button,input{font:inherit}
     <div class="mark" aria-hidden="true">影</div>
     <div class="brand-text">
       <div class="ttl">影音库</div>
-      <div class="sub">阿里云盘 · 只读播放</div>
+      <div class="sub">阿里云盘 · 播放与资源转存</div>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -245,10 +336,11 @@ button,input{font:inherit}
         <button class="tab" type="button" data-tab="video"><span class="ico">🎬</span><span>视频</span></button>
         <button class="tab" type="button" data-tab="favorites"><span class="ico">⭐</span><span>收藏</span></button>
         <button class="tab" type="button" data-tab="recent"><span class="ico">🕘</span><span>最近</span></button>
+        <button class="tab" type="button" data-tab="resources"><span class="ico">🧭</span><span>资源搜索</span></button>
       </nav>
       <div class="side-note">
-        <b>只读</b>
-        只浏览目录和播放，不改动、不删除云盘里的文件。
+        <b>播放只读 · 转存另算</b>
+        浏览和播放不改动云盘；只有你在「资源搜索」里主动提交时，才会把分享转存到指定目录。
       </div>
       <div class="side-foot">
         <span id="rootLabel">根目录 /</span>
@@ -298,6 +390,72 @@ button,input{font:inherit}
         <span id="emptyDesc"></span>
         <button type="button" id="emptyRetry">重新加载</button>
       </div>
+
+      <section class="res" id="resourcePanel" hidden>
+        <div class="res-hero">
+          <div>
+            <b>资源搜索</b>
+            <span>先在下面的站点找阿里云盘分享，再把分享链接粘贴回来，转存到你的云盘目录。</span>
+          </div>
+          <button class="res-ghost" id="resRefresh" type="button">刷新状态</button>
+        </div>
+
+        <div class="res-notice" id="resNotice" hidden></div>
+
+        <div class="res-card">
+          <div class="res-card-head">
+            <b>1. 找资源</b>
+            <span class="res-keyword">
+              <input id="resKeyword" type="search" placeholder="片名 / 关键词" autocomplete="off">
+              <button id="resCopyKeyword" type="button">复制</button>
+            </span>
+          </div>
+          <div class="res-sites" id="resSites"></div>
+          <div class="res-add-row">
+            <button class="res-ghost" id="resAddSiteBtn" type="button">＋ 自定义资源站</button>
+            <span>自定义站点只保存在本机浏览器</span>
+          </div>
+          <form class="res-add-site" id="resAddSiteForm" hidden>
+            <input id="resSiteName" placeholder="站点名称（可留空）" maxlength="30" autocomplete="off">
+            <input id="resSiteUrl" placeholder="https://...，可写 {kw} 作为关键词占位" maxlength="500" autocomplete="off">
+            <button type="submit">添加</button>
+            <button class="res-ghost" id="resAddSiteCancel" type="button">取消</button>
+          </form>
+        </div>
+
+        <div class="res-card">
+          <div class="res-card-head">
+            <b>2. 转存到我的云盘</b>
+            <span class="res-token" id="resTokenLabel"></span>
+          </div>
+          <form class="res-save-form" id="resSaveForm">
+            <label class="res-wide">分享链接
+              <input id="resShareUrl" placeholder="https://www.alipan.com/s/xxxx  （也可以连同“提取码: abcd”一起粘贴）" autocomplete="off" required>
+            </label>
+            <div class="res-row">
+              <label>提取码（可选）
+                <input id="resSharePwd" placeholder="abcd" maxlength="16" autocomplete="off">
+              </label>
+              <label>保存目录
+                <input id="resDest" list="resDestList" placeholder="/资源搜索" autocomplete="off">
+                <datalist id="resDestList"></datalist>
+              </label>
+            </div>
+            <div class="res-save-actions">
+              <button class="res-primary" id="resSaveBtn" type="submit">转存到云盘</button>
+              <span id="resSaveHint">通过 OpenList 临时挂载分享，复制完成后自动删除临时挂载。</span>
+            </div>
+          </form>
+        </div>
+
+        <div class="res-card">
+          <div class="res-card-head">
+            <b>转存记录</b>
+            <span class="res-token" id="resActiveMeta"></span>
+          </div>
+          <div class="res-history" id="resHistory"></div>
+        </div>
+      </section>
     </section>
   </div>
 </main>
@@ -320,7 +478,9 @@ button,input{font:inherit}
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/static/media.js" defer></script>
+<script src="/static/media.js?v=2" defer></script>
 <script src="/static/focus-widget.js" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
 </body>
 </html>

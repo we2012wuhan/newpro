@@ -38,8 +38,50 @@
   var videoFav = $('videoFav');
   var videoClose = $('videoClose');
   var toastEl = $('toast');
+  var crumbsRow = document.querySelector('.crumbs-row');
+  var listHead = document.querySelector('.list-head');
+  var resourcePanel = $('resourcePanel');
+  var resNotice = $('resNotice');
+  var resSites = $('resSites');
+  var resKeyword = $('resKeyword');
+  var resCopyKeyword = $('resCopyKeyword');
+  var resAddSiteBtn = $('resAddSiteBtn');
+  var resAddSiteForm = $('resAddSiteForm');
+  var resAddSiteCancel = $('resAddSiteCancel');
+  var resSiteName = $('resSiteName');
+  var resSiteUrl = $('resSiteUrl');
+  var resSaveForm = $('resSaveForm');
+  var resShareUrl = $('resShareUrl');
+  var resSharePwd = $('resSharePwd');
+  var resDest = $('resDest');
+  var resDestList = $('resDestList');
+  var resSaveBtn = $('resSaveBtn');
+  var resSaveHint = $('resSaveHint');
+  var resTokenLabel = $('resTokenLabel');
+  var resActiveMeta = $('resActiveMeta');
+  var resHistory = $('resHistory');
+  var resRefresh = $('resRefresh');
 
-  var TAB_LABEL = { music: '音乐', video: '视频', favorites: '收藏', recent: '最近播放' };
+  var TAB_LABEL = {
+    music: '音乐', video: '视频', favorites: '收藏', recent: '最近播放', resources: '资源搜索'
+  };
+  var RES_CUSTOM_KEY = 'tb_media_resource_sites';
+  var RES_ACTIVE = { pending: 1, submitting: 1, copying: 1, canceling: 1 };
+  var RES_STATUS = {
+    pending: ['排队中', 'run'], submitting: ['准备中', 'run'], copying: ['转存中', 'run'],
+    canceling: ['取消中', 'run'], done: ['已完成', 'done'], failed: ['失败', 'bad'],
+    canceled: ['已取消', 'bad']
+  };
+  var resource = {
+    loaded: false,
+    seq: 0,
+    timer: null,
+    data: null,
+    sites: [],
+    custom: [],
+    saves: [],
+    mounts: []
+  };
   var state = {
     tab: 'music',
     path: '/',
@@ -59,6 +101,10 @@
 
   function isBrowse() {
     return state.tab === 'music' || state.tab === 'video';
+  }
+
+  function isResources() {
+    return state.tab === 'resources';
   }
 
   function streamUrl(path) {
@@ -646,12 +692,399 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  // ---------------- 资源搜索 ----------------
+  function siteHost(url) {
+    var text = String(url || '').replace(/^https?:\/\//i, '');
+    return text.split('/')[0] || text;
+  }
+
+  function readCustomSites() {
+    var out = [];
+    try {
+      var raw = JSON.parse(localStorage.getItem(RES_CUSTOM_KEY) || '[]');
+      if (Array.isArray(raw)) {
+        raw.forEach(function (item) {
+          if (!item || typeof item !== 'object') { return; }
+          var name = String(item.name || '').trim().slice(0, 30);
+          var url = String(item.url || '').trim().slice(0, 500);
+          if (/^https?:\/\//i.test(url)) {
+            out.push({ name: name || siteHost(url), url: url, custom: true });
+          }
+        });
+      }
+    } catch (e) { /* 坏数据当没有 */ }
+    return out.slice(0, 20);
+  }
+
+  function writeCustomSites(list) {
+    try {
+      localStorage.setItem(RES_CUSTOM_KEY, JSON.stringify(list.map(function (item) {
+        return { name: item.name, url: item.url };
+      })));
+    } catch (e) { /* 隐私模式下写不进去，忽略 */ }
+  }
+
+  function copyText(text, message) {
+    if (!text) {
+      showToast('先输入关键词。', 'err');
+      return;
+    }
+    var done = function () { if (message) { showToast(message); } };
+    var fallback = function () {
+      try {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand('copy');
+        document.body.removeChild(area);
+        done();
+      } catch (e) {
+        showToast('复制失败，请手动复制。', 'err');
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function openResourceSite(site) {
+    var keyword = String(resKeyword.value || '').trim();
+    var template = String(site.search || site.url || '').trim();
+    if (!/^https?:\/\//i.test(template)) { return; }
+    if (keyword && template.indexOf('{kw}') !== -1) {
+      var target = template.split('{kw}').join(encodeURIComponent(keyword));
+      window.open(target, '_blank', 'noopener');
+      return;
+    }
+    window.open(template, '_blank', 'noopener');
+    if (keyword) {
+      copyText(keyword, '关键词已复制，粘贴到站点搜索框');
+    }
+  }
+
+  function renderResourceNotice(data) {
+    var ready = !!(data && data.ready);
+    if (ready) {
+      resNotice.hidden = true;
+      resNotice.textContent = '';
+    } else {
+      resNotice.hidden = false;
+      resNotice.className = 'res-notice';
+      resNotice.textContent = (data && data.error) || '资源转存还没配置好。';
+    }
+    resTokenLabel.textContent = (data && data.tokenLabel) || (ready ? '转存已就绪' : '转存未就绪');
+    resSaveBtn.disabled = !ready;
+    resSaveHint.textContent = ready
+      ? '通过 OpenList 临时挂载分享，复制完成后自动删除临时挂载。'
+      : ((data && data.error) || '配置完成后才能转存。');
+  }
+
+  function renderResourceSites() {
+    resSites.textContent = '';
+    var sites = (resource.sites || []).concat(resource.custom || []);
+    if (!sites.length) {
+      var empty = document.createElement('div');
+      empty.className = 'res-empty';
+      empty.textContent = '还没有可用的资源站，可以添加一个自定义站点。';
+      resSites.appendChild(empty);
+      return;
+    }
+    sites.forEach(function (site) {
+      var card = document.createElement('article');
+      card.className = 'res-site';
+
+      var main = document.createElement('div');
+      main.className = 'res-site-main';
+      var name = document.createElement('b');
+      name.textContent = site.name || siteHost(site.url);
+      name.title = site.url || '';
+      var note = document.createElement('small');
+      note.textContent = site.custom
+        ? ('自定义 · ' + siteHost(site.url))
+        : (site.note || siteHost(site.url));
+      main.appendChild(name);
+      main.appendChild(note);
+
+      var open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'res-open';
+      open.textContent = site.search ? '打开搜索' : '打开';
+      open.addEventListener('click', function () { openResourceSite(site); });
+
+      card.appendChild(main);
+      card.appendChild(open);
+
+      if (site.custom) {
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'res-x';
+        del.textContent = '×';
+        del.title = '删除自定义站点';
+        del.setAttribute('aria-label', '删除自定义站点');
+        del.addEventListener('click', function () {
+          resource.custom = (resource.custom || []).filter(function (row) {
+            return !(row.name === site.name && row.url === site.url);
+          });
+          writeCustomSites(resource.custom);
+          renderResourceSites();
+          showToast('已删除自定义站点');
+        });
+        card.appendChild(del);
+      }
+      resSites.appendChild(card);
+    });
+  }
+
+  function renderResourceMounts(data) {
+    resDestList.textContent = '';
+    var seen = {};
+    var add = function (path, label) {
+      var value = String(path || '').trim();
+      if (!value || seen[value]) { return; }
+      seen[value] = true;
+      var option = document.createElement('option');
+      option.value = value;
+      option.label = label || value;
+      resDestList.appendChild(option);
+    };
+    add(data && data.dest, '默认保存目录');
+    (resource.mounts || []).forEach(function (mount) {
+      if (!mount.readonly) { add(mount.path, mount.label); }
+    });
+    if (!String(resDest.value || '').trim() && data && data.dest) {
+      resDest.value = data.dest;
+    }
+  }
+
+  function resourceStatus(status) {
+    return RES_STATUS[status] || [status || '未知', ''];
+  }
+
+  function renderResourceHistory() {
+    resHistory.textContent = '';
+    var saves = resource.saves || [];
+    if (!saves.length) {
+      var empty = document.createElement('div');
+      empty.className = 'res-empty';
+      empty.textContent = '还没有转存记录。把分享链接粘到上面试试。';
+      resHistory.appendChild(empty);
+      return;
+    }
+    saves.forEach(function (item) {
+      var card = document.createElement('article');
+      card.className = 'res-save';
+
+      var top = document.createElement('div');
+      top.className = 'res-save-top';
+      var title = document.createElement('b');
+      title.textContent = item.title || ('资源转存 #' + item.id);
+      title.title = item.share_url || '';
+      var meta = resourceStatus(item.status);
+      var badge = document.createElement('span');
+      badge.className = 'res-status ' + (meta[1] || '');
+      badge.textContent = meta[0];
+      top.appendChild(title);
+      top.appendChild(badge);
+
+      var sub = document.createElement('div');
+      sub.className = 'res-save-meta';
+      var bits = [];
+      if (item.dest) { bits.push('→ ' + item.dest); }
+      if (item.names_count) { bits.push('共 ' + item.names_count + ' 项'); }
+      if (item.updated_at) { bits.push(String(item.updated_at).slice(5, 16)); }
+      sub.textContent = bits.join(' · ');
+      sub.title = item.dest || '';
+
+      card.appendChild(top);
+      card.appendChild(sub);
+
+      if (RES_ACTIVE[item.status]) {
+        var bar = document.createElement('span');
+        bar.className = 'res-bar';
+        var fill = document.createElement('i');
+        fill.style.width = Math.max(1, Math.min(100, Number(item.progress) || 0)) + '%';
+        bar.appendChild(fill);
+        card.appendChild(bar);
+      }
+
+      var noteText = item.stage || '';
+      if (item.error) {
+        noteText = item.error + (item.stage ? ' · ' + item.stage : '');
+      }
+      if (noteText) {
+        var note = document.createElement('div');
+        note.className = 'res-save-note' + (item.status === 'failed' || item.status === 'canceled' ? ' bad' : '');
+        note.textContent = noteText;
+        card.appendChild(note);
+      }
+
+      var foot = document.createElement('div');
+      foot.className = 'res-save-foot';
+      var hint = document.createElement('span');
+      hint.textContent = RES_ACTIVE[item.status] ? '任务在服务端继续执行，可以关掉页面' : '';
+      var action = document.createElement('button');
+      action.type = 'button';
+      action.textContent = RES_ACTIVE[item.status] ? '取消' : '删除记录';
+      action.addEventListener('click', function () { deleteResourceSave(item); });
+      foot.appendChild(hint);
+      foot.appendChild(action);
+      card.appendChild(foot);
+
+      resHistory.appendChild(card);
+    });
+  }
+
+  function renderResources() {
+    var data = resource.data || {};
+    if (!resource.custom) { resource.custom = readCustomSites(); }
+    renderResourceNotice(data);
+    renderResourceSites();
+    renderResourceMounts(data);
+    renderResourceHistory();
+    resActiveMeta.textContent = '进行中 ' + (Number(data.active) || 0) +
+      ' / ' + (Number(data.maxActive) || 2);
+  }
+
+  function scheduleResourcePoll() {
+    clearTimeout(resource.timer);
+    resource.timer = null;
+    if (!isResources() || !resource.loaded) { return; }
+    var active = (resource.saves || []).some(function (item) {
+      return !!RES_ACTIVE[item.status];
+    });
+    if (!active) { return; }
+    resource.timer = setTimeout(function () {
+      if (isResources()) { loadResources(false); }
+    }, 2500);
+  }
+
+  function loadResources(force) {
+    if (!isResources()) { return; }
+    var my = ++resource.seq;
+    if (force) { resource.loaded = false; }
+    fetch('/media/api/resources', { cache: 'no-store' })
+      .then(function (resp) { return resp.json().catch(function () { return {}; }); })
+      .then(function (data) {
+        if (my !== resource.seq || !isResources()) { return; }
+        resource.loaded = true;
+        resource.data = data || {};
+        resource.sites = Array.isArray(data.sites) ? data.sites : [];
+        resource.custom = readCustomSites();
+        resource.mounts = Array.isArray(data.mounts) ? data.mounts : [];
+        resource.saves = Array.isArray(data.saves) ? data.saves : [];
+        renderResources();
+        scheduleResourcePoll();
+      })
+      .catch(function () {
+        if (my !== resource.seq || !isResources()) { return; }
+        resource.loaded = true;
+        resource.data = { ok: false, ready: false, error: '资源状态接口请求失败，请确认服务是否在运行。' };
+        renderResources();
+      });
+  }
+
+  function showResourceView(on) {
+    resourcePanel.hidden = !on;
+    if (crumbsRow) { crumbsRow.hidden = on; }
+    if (listHead) { listHead.hidden = on; }
+    if (on) {
+      loadingEl.hidden = true;
+      listEl.hidden = true;
+      emptyEl.hidden = true;
+    } else {
+      if (crumbsRow) { crumbsRow.hidden = false; }
+      if (listHead) { listHead.hidden = false; }
+      clearTimeout(resource.timer);
+      resource.timer = null;
+    }
+  }
+
+  function addCustomSite(event) {
+    if (event) { event.preventDefault(); }
+    var url = String(resSiteUrl.value || '').trim();
+    var name = String(resSiteName.value || '').trim();
+    if (!url) { showToast('请填写资源站网址。', 'err'); return; }
+    if (!/^https?:\/\//i.test(url)) { url = 'https://' + url; }
+    if (!/^https?:\/\//i.test(url)) { showToast('网址格式不对。', 'err'); return; }
+    var item = { name: (name || siteHost(url)).slice(0, 30), url: url.slice(0, 500), custom: true };
+    var exists = (resource.custom || []).some(function (row) { return row.url === item.url; });
+    if (exists) { showToast('这个站点已经添加过了。', 'err'); return; }
+    if ((resource.custom || []).length >= 20) { showToast('自定义站点最多 20 个。', 'err'); return; }
+    resource.custom = (resource.custom || []).concat([item]);
+    writeCustomSites(resource.custom);
+    renderResourceSites();
+    resAddSiteForm.hidden = true;
+    resSiteName.value = '';
+    resSiteUrl.value = '';
+    showToast('已添加自定义站点');
+  }
+
+  function submitResourceSave(event) {
+    if (event) { event.preventDefault(); }
+    if (resSaveBtn.disabled) { return; }
+    var shareUrl = String(resShareUrl.value || '').trim();
+    if (!shareUrl) { showToast('请先粘贴分享链接。', 'err'); return; }
+    var keyword = String(resKeyword.value || '').trim();
+    resSaveBtn.disabled = true;
+    resSaveBtn.textContent = '提交中…';
+    fetchJson('/media/api/resources/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        share_url: shareUrl,
+        share_pwd: String(resSharePwd.value || '').trim(),
+        dest: String(resDest.value || '').trim(),
+        title: keyword || ''
+      })
+    }).then(function (data) {
+      showToast(data && data.existing ? '已有相同的转存任务，正在继续。' : '已加入转存队列');
+      resShareUrl.value = '';
+      resSharePwd.value = '';
+      loadResources(true);
+    }).catch(function (err) {
+      showToast(err.message || '提交转存失败。', 'err');
+      resSaveBtn.disabled = !!(resource.data && resource.data.ready);
+    }).then(function () {
+      resSaveBtn.disabled = !!(resource.data && resource.data.ready);
+      resSaveBtn.textContent = '转存到云盘';
+    });
+  }
+
+  function deleteResourceSave(item) {
+    if (RES_ACTIVE[item.status]) {
+      if (!window.confirm('取消这个转存任务？已经复制过去的文件不会自动删除。')) { return; }
+    }
+    fetchJson('/media/api/resources/save/' + encodeURIComponent(item.id), {
+      method: 'DELETE'
+    }).then(function () {
+      showToast(RES_ACTIVE[item.status] ? '已请求取消，正在清理临时挂载。' : '已删除记录');
+      loadResources(true);
+    }).catch(function (err) {
+      showToast(err.message || '操作失败。', 'err');
+    });
+  }
+
   // ---------------- 事件 ----------------
   tabsEl.addEventListener('click', function (event) {
     var btn = event.target.closest ? event.target.closest('.tab') : null;
     if (!btn) { return; }
     var tab = btn.getAttribute('data-tab');
     if (!TAB_LABEL[tab]) { return; }
+    if (tab === 'resources') {
+      state.tab = tab;
+      state.query = '';
+      searchEl.value = '';
+      syncTabs();
+      updateUrl();
+      showResourceView(true);
+      loadResources(false);
+      return;
+    }
     var same = tab === state.tab;
     state.tab = tab;
     state.query = '';
@@ -661,6 +1094,7 @@
     }
     syncTabs();
     updateUrl();
+    showResourceView(false);
     loadList();
   });
 
@@ -769,8 +1203,28 @@
     }
   });
 
-  $('refreshBtn').addEventListener('click', function () { loadStatus(true); });
-  bannerRetry.addEventListener('click', function () { loadStatus(true); });
+  resCopyKeyword.addEventListener('click', function () {
+    copyText(String(resKeyword.value || '').trim(), '关键词已复制');
+  });
+  resRefresh.addEventListener('click', function () {
+    if (isResources()) { loadResources(true); } else { loadStatus(true); }
+  });
+  resAddSiteBtn.addEventListener('click', function () {
+    resAddSiteForm.hidden = !resAddSiteForm.hidden;
+    if (!resAddSiteForm.hidden) { resSiteName.focus(); }
+  });
+  resAddSiteCancel.addEventListener('click', function () {
+    resAddSiteForm.hidden = true;
+  });
+  resAddSiteForm.addEventListener('submit', addCustomSite);
+  resSaveForm.addEventListener('submit', submitResourceSave);
+
+  $('refreshBtn').addEventListener('click', function () {
+    if (isResources()) { loadResources(true); } else { loadStatus(true); }
+  });
+  bannerRetry.addEventListener('click', function () {
+    if (isResources()) { loadResources(true); } else { loadStatus(true); }
+  });
   emptyRetry.addEventListener('click', function () {
     if (!state.status || !state.status.ok) { loadStatus(true); } else { loadList(true); }
   });
@@ -779,5 +1233,11 @@
   readUrl();
   syncTabs();
   updateUrl();
-  loadStatus();
+  if (isResources()) {
+    showResourceView(true);
+    loadResources(false);
+  } else {
+    showResourceView(false);
+    loadStatus();
+  }
 })();
