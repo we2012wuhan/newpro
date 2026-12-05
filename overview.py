@@ -54,6 +54,8 @@ TOOL_META = {
     'sleep': {'name': '睡前打烊', 'ico': '🌙', 'href': '/sleep', 'deep': False},
     'article': {'name': 'AI 文章写作', 'ico': '📝', 'href': '/article', 'deep': False},
     'video-tools': {'name': '视频小工具', 'ico': '🎬', 'href': '/video-tools', 'deep': False},
+    'content-lab': {'name': '内容实验室', 'ico': '🧭', 'href': '/content-lab', 'deep': False},
+    'video-download': {'name': '视频下载', 'ico': '⬇️', 'href': '/video-download', 'deep': False},
     'quiz': {'name': '出题小工具', 'ico': '📋', 'href': '/quiz', 'deep': False},
     'kanban': {'name': '任务看板', 'ico': '📌', 'href': '/kanban', 'deep': False},
     'writing-ideas': {'name': '写作选题', 'ico': '💡', 'href': '/article?tab=ideas', 'deep': False},
@@ -145,6 +147,8 @@ def _excerpt(tool: str, payload: dict) -> str:
     if tool == 'video-tools':
         return ((_text(payload.get('uploadName'), 60) or '视频') + ' · ' +
                 (_text(payload.get('kindLabel'), 20) or '视频处理'))
+    if tool == 'content-lab':
+        return _text(payload.get('title')) or _text(payload.get('verdict'))
     if tool == 'quiz':
         return _text(payload.get('topic')) or _text(payload.get('title'))
     if tool == 'kanban':
@@ -245,6 +249,12 @@ def _status(tool: str, payload: dict) -> dict:
         if size > 0:
             label += ' · %.1f MB' % (size / 1048576.0)
         return {'tracked': False, 'open': False, 'label': label}
+    if tool == 'content-lab':
+        status = payload.get('status') or 'idea'
+        label = {'idea': '灵感', 'researching': '调研中', 'writing': '写作中',
+                 'published': '已发布', 'archived': '已归档'}.get(status, '灵感')
+        return {'tracked': status not in ('published', 'archived'),
+                'open': status not in ('published', 'archived'), 'label': label}
     if tool == 'quiz':
         questions = payload.get('questions') if isinstance(payload.get('questions'), list) else []
         attempts = payload.get('attempts') if isinstance(payload.get('attempts'), list) else []
@@ -510,6 +520,15 @@ def _detail(tool: str, payload: dict) -> list:
         outputs = payload.get('outputs') if isinstance(payload.get('outputs'), list) else []
         add('产物', '、'.join(_text(x.get('name'), 40) for x in outputs
                               if isinstance(x, dict)), 200)
+    elif tool == 'content-lab':
+        add('平台', payload.get('platformLabel'), 20)
+        add('状态', {'idea': '灵感', 'researching': '调研中', 'writing': '写作中',
+                     'published': '已发布', 'archived': '已归档'}.get(
+            payload.get('status')), 10)
+        add('拆解结论', payload.get('verdict'), 300)
+        add('链接', payload.get('url'), 300)
+        tags = payload.get('tags') if isinstance(payload.get('tags'), list) else []
+        add('标签', '、'.join(str(tag) for tag in tags), 200)
     return out
 
 

@@ -27,10 +27,11 @@ HISTORY_NAMES = {
     'reading-practice': '读书落地', 'kolb': '库博学习圈',
     'goal-split': '目标拆解器', 'focus': '专注台', 'writing-ideas': '写作选题',
     'ocr': 'OCR 图片识别', 'study-assistant': '学习模型助手', 'ai-chart': 'AI 生成图表',
-    'opc': 'OPC 资讯', 'douyin': '抖音下载器', 'ask-hub': '提问三件套',
+    'opc': 'OPC 资讯', 'video-download': '视频下载', 'ask-hub': '提问三件套',
     'design-assistant': '页面设计助手', '3d-lab': '3D 小作品实验室',
     'design-sense': '懂点设计', 'sleep': '睡前打烊', 'beat-em-up': '夜巷清场',
-    'video-tools': '视频小工具', 'quiz': '出题小工具', 'kanban': '任务看板',
+    'video-tools': '视频小工具', 'content-lab': '内容实验室',
+    'quiz': '出题小工具', 'kanban': '任务看板',
     'trip': '出行攻略（旧）',
 }
 

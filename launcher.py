@@ -41,7 +41,7 @@ def main():
     url = 'http://' + HOST + ':' + str(port) + '/'
     print('本地工具箱正在启动 ...')
     print('工具箱主页：' + url)
-    print('主页里可以进入 AI 生成图表 与 抖音下载器；浏览器会自动打开主页。')
+    print('主页里可以进入 AI 生成图表 与 视频下载；浏览器会自动打开主页。')
     print('关闭本窗口即可退出程序。')
     _open_browser(url)
     uvicorn.run(app, host=HOST, port=port, reload=False, log_level='info')

@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6d28d9">
+<title>内容实验室</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<style>
+:root{
+  --acc:#6d28d9; --acc-d:#5b21b6; --acc-l:#f3eeff; --acc-line:#d9ccf8;
+  --amber:#b45309; --amber-l:#fff5e8; --amber-line:#f0d6b8;
+  --ink:#22202b; --text:#55515f; --muted:#85808d;
+  --bg:#f7f4ec; --card:#fffdf8; --line:#e7e0d3; --soft:#f4efe4; --field:#fffcf6;
+  --ok:#237a57; --ok-l:#eaf7f0; --ok-line:#c7e9d8;
+  --err:#b8404a; --err-l:#fcedef; --err-line:#edced2;
+  --sh:0 22px 54px -38px rgba(45,35,60,.32);
+  --top:rgba(247,244,236,.92);
+}
+[data-theme="dark"]{
+  --acc:#c4b5fd; --acc-d:#ddd6fe; --acc-l:#241b38; --acc-line:#4c3b72;
+  --amber:#e7b96a; --amber-l:#2b2314; --amber-line:#5b4721;
+  --ink:#f0edf5; --text:#c7c2d1; --muted:#948fa0;
+  --bg:#111016; --card:#191720; --line:#2d2936; --soft:#211e29; --field:#15131b;
+  --ok:#7ed7aa; --ok-l:#12271d; --ok-line:#28513a;
+  --err:#ffa1a8; --err-l:#2b171a; --err-line:#572b31;
+  --sh:0 22px 56px -30px rgba(0,0,0,.86);
+  --top:rgba(17,16,22,.93);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg)}
+body{color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.65;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(circle at 8% 0%,rgba(109,40,217,.10),transparent 34%),
+    radial-gradient(circle at 94% 5%,rgba(180,83,9,.09),transparent 30%)}
+button,input,select,textarea{font:inherit}
+[hidden]{display:none!important}
+a{color:var(--acc)}
+.topbar{position:sticky;top:0;z-index:30;background:var(--top);backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1320px;margin:0 auto;padding:11px 18px;display:flex;align-items:center;gap:12px}
+.mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;
+  color:#fff;font-weight:800;font-size:17px;background:linear-gradient(135deg,#6d28d9,#b45309);
+  box-shadow:0 9px 24px -12px rgba(109,40,217,.9)}
+.brand-text{min-width:0}
+.ttl{font-size:16px;font-weight:720;color:var(--ink);line-height:1.35}
+.sub{font-size:11.5px;color:var(--muted)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.tb-mount{display:inline-flex;align-items:center}
+.budget-pill{border:1px solid var(--amber-line);background:var(--amber-l);color:var(--amber);
+  border-radius:999px;padding:6px 12px;font-size:12px;font-weight:650;white-space:nowrap}
+.back{min-height:38px;display:inline-flex;align-items:center;color:var(--muted);text-decoration:none;
+  border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;
+  font-size:12.5px;white-space:nowrap}
+.back:hover{color:var(--ink);border-color:var(--acc-line)}
+.wrap{max-width:1320px;margin:0 auto;padding:20px 18px calc(46px + env(safe-area-inset-bottom))}
+.lab-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin-bottom:14px}
+.lab-head h1{margin:0;font-size:24px;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
+.lab-head h1 .tag{font-size:10.5px;vertical-align:middle;margin-left:7px;padding:2px 8px;
+  border-radius:999px;background:var(--acc-l);border:1px solid var(--acc-line);color:var(--acc);
+  letter-spacing:.04em}
+.lab-head p{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
+.profile-mini{display:flex;align-items:center;gap:9px;min-width:0;max-width:100%}
+.profile-mini .who{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:340px}
+.banner{padding:10px 12px;border:1px solid var(--err-line);background:var(--err-l);color:var(--err);
+  border-radius:10px;font-size:12px;line-height:1.6;margin-bottom:12px}
+.banner.info{border-color:var(--amber-line);background:var(--amber-l);color:var(--amber)}
+.status-strip{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11.5px;color:var(--muted);
+  padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);
+  margin-bottom:14px}
+.status-strip b{color:var(--ink);font-weight:650}
+.lab-tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+.lab-tab{min-height:38px;padding:0 16px;border:1px solid var(--line);border-radius:999px;
+  background:var(--card);color:var(--text);font-size:13px;cursor:pointer;font-weight:600}
+.lab-tab:hover{border-color:var(--acc-line);color:var(--acc)}
+.lab-tab.on{background:linear-gradient(135deg,#6d28d9,#8b5cf6);color:#fff;border-color:transparent;
+  box-shadow:0 8px 20px -12px rgba(109,40,217,.85)}
+.lab-tab .n{opacity:.72;font-size:11px;margin-left:4px}
+.panel-view{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
+.radar-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+.radar-form{padding:15px;position:sticky;top:72px}
+.radar-form h2,.result-title{font-size:13px;color:var(--ink);margin:0 0 2px;font-weight:720}
+.radar-form .hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.field label,.lib-field label{font-size:11.5px;color:var(--muted);font-weight:600}
+input,select,textarea{width:100%;border:1px solid var(--line);background:var(--field);
+  color:var(--ink);border-radius:10px;padding:9px 10px;outline:none;min-height:38px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc-line);
+  box-shadow:0 0 0 3px rgba(109,40,217,.10)}
+textarea{resize:vertical;min-height:74px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form-row.three{grid-template-columns:1fr 1fr 1fr}
+.form-row .field{margin-bottom:10px}
+.btn{min-height:38px;border:1px solid var(--line);background:var(--card);color:var(--text);
+  border-radius:10px;padding:8px 13px;font-size:12.5px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.btn:hover{border-color:var(--acc-line);color:var(--acc)}
+.btn.primary{background:linear-gradient(135deg,#6d28d9,#8b5cf6);color:#fff;border-color:transparent;
+  box-shadow:0 10px 22px -14px rgba(109,40,217,.9)}
+.btn.primary:hover{filter:brightness(1.05);color:#fff}
+.btn.ghost{background:var(--field)}
+.btn.danger:hover{color:var(--err);border-color:var(--err-line);background:var(--err-l)}
+.btn.small{min-height:30px;padding:4px 9px;font-size:11.5px;border-radius:8px}
+.btn[disabled]{opacity:.55;cursor:not-allowed;filter:none}
+.full{width:100%}
+.radar-results{min-width:0}
+.result-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+  flex-wrap:wrap;margin-bottom:9px}
+.result-meta{font-size:11.5px;color:var(--muted)}
+.result-meta b{color:var(--ink)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);
+  background:var(--soft);color:var(--text);border-radius:999px;padding:3px 9px;font-size:11px;
+  line-height:1.5;white-space:nowrap}
+.chip.hot{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc);cursor:pointer}
+.chip.hot:hover{filter:brightness(.98)}
+.chip.amber{border-color:var(--amber-line);background:var(--amber-l);color:var(--amber)}
+.empty{padding:26px 16px;text-align:center;font-size:12.5px;color:var(--muted);
+  border:1px dashed var(--line);border-radius:14px;background:var(--field);line-height:1.75}
+.empty b{display:block;color:var(--ink);font-size:14px;margin-bottom:3px}
+.cards{display:flex;flex-direction:column;gap:10px}
+.idea-card{display:flex;gap:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);
+  padding:11px;box-shadow:0 12px 28px -30px rgba(40,30,60,.55);min-width:0}
+.idea-cover{width:84px;height:100px;flex:none;border-radius:10px;overflow:hidden;background:var(--soft);
+  display:grid;place-items:center;color:var(--muted);font-size:11px;text-align:center}
+.idea-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.idea-body{flex:1;min-width:0}
+.idea-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+.pill{font-size:10px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);
+  background:var(--soft);color:var(--muted);white-space:nowrap}
+.pill.xhs{border-color:#f0c6cc;background:#fff3f4;color:#b8404a}
+.pill.dy{border-color:#c9d6e9;background:#f2f7ff;color:#315b8a}
+.pill.ks{border-color:#f4d5b8;background:#fff7ef;color:#a45a12}
+.pill.sph{border-color:#c7e3cf;background:#f1fbf4;color:#287a45}
+.pill.bili{border-color:#f3c9dc;background:#fff4f9;color:#a33668}
+.pill.gzh{border-color:#c8e6d5;background:#f2fbf6;color:#1f7a4d}
+.pill.toutiao{border-color:#f2c7c7;background:#fff4f4;color:#a63030}
+.pill.weibo{border-color:#f6d0b6;background:#fff6ef;color:#b04d12}
+.pill.zhihu{border-color:#c4d6f2;background:#f2f7ff;color:#245c9e}
+.pill.baijiahao{border-color:#c9d9f0;background:#f4f8ff;color:#2c5f9c}
+.pill.tiktok{border-color:#cfd4da;background:#f5f6f8;color:#20242a}
+.pill.youtube{border-color:#f3c5c5;background:#fff4f4;color:#b52a2a}
+.pill.instagram{border-color:#f0c8dc;background:#fff5f9;color:#a3346c}
+.pill.x{border-color:#cfd4da;background:#f4f5f7;color:#24282e}
+[data-theme="dark"] .pill.xhs{background:#2a171a;color:#ffa1a8;border-color:#572b31}
+[data-theme="dark"] .pill.dy{background:#151f2b;color:#9cc8ff;border-color:#29415c}
+[data-theme="dark"] .pill.ks,[data-theme="dark"] .pill.sph,[data-theme="dark"] .pill.bili,
+[data-theme="dark"] .pill.gzh,[data-theme="dark"] .pill.toutiao,
+[data-theme="dark"] .pill.weibo,[data-theme="dark"] .pill.zhihu,
+[data-theme="dark"] .pill.baijiahao,[data-theme="dark"] .pill.tiktok,
+[data-theme="dark"] .pill.youtube,[data-theme="dark"] .pill.instagram,
+[data-theme="dark"] .pill.x{background:#1a1d22;color:#c7ccd4;border-color:#353b44}
+.score{font-weight:800;font-size:13px;color:var(--acc)}
+.score small{font-weight:600;font-size:10px;color:var(--muted);margin-left:3px}
+.idea-title{margin:0 0 3px;font-size:14.5px;line-height:1.5;color:var(--ink);font-weight:680}
+.idea-title a{color:inherit;text-decoration:none}
+.idea-title a:hover{color:var(--acc)}
+.idea-meta{font-size:11px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px;margin-bottom:5px}
+.metric-line{display:flex;flex-wrap:wrap;gap:4px 11px;font-size:11px;color:var(--text);margin-bottom:6px}
+.metric-line b{color:var(--ink)}
+.reasons{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px}
+.reason{font-size:10.5px;color:var(--amber);background:var(--amber-l);border:1px solid var(--amber-line);
+  border-radius:6px;padding:1px 6px}
+.idea-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.card-foot{margin-top:7px;font-size:10.5px;color:var(--muted)}
+.breakdown-form{padding:15px;margin-bottom:14px}
+.breakdown-form .row{display:flex;gap:8px;align-items:stretch}
+.breakdown-form .row input{flex:1;min-width:0}
+.breakdown-form .hint{margin:7px 0 0;font-size:11px;color:var(--muted)}
+.breakdown-status{margin-bottom:12px}
+.result-card{padding:0;overflow:hidden;margin-bottom:14px}
+.result-card .head{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--soft);
+  display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.result-card .head h2{margin:3px 0 2px;font-size:18px;line-height:1.45;color:var(--ink)}
+.result-card .head .meta{font-size:11.5px;color:var(--muted);display:flex;gap:4px 12px;flex-wrap:wrap}
+.result-card .head .actions{display:flex;gap:6px;flex-wrap:wrap}
+.download-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+.download-form{padding:15px;position:sticky;top:72px}
+.download-form h2{font-size:13px;color:var(--ink);margin:0 0 2px;font-weight:720}
+.download-form .hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
+.download-form textarea{min-height:96px}
+.download-preview{padding:14px 16px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;
+  border-bottom:1px solid var(--line)}
+.download-cover{width:180px;max-width:45vw;border:1px solid var(--line);border-radius:12px;
+  overflow:hidden;background:var(--soft)}
+.download-cover img{display:block;width:100%;height:auto}
+.download-note{flex:1;min-width:180px;font-size:12.5px;color:var(--muted);line-height:1.75}
+.download-actions{padding:14px 16px;display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:760px){.download-layout{grid-template-columns:1fr}.download-form{position:static}}
+.analysis{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.verdict{border:1px solid var(--acc-line);background:var(--acc-l);color:var(--acc-d);
+  border-radius:12px;padding:11px 13px;font-size:13.5px;line-height:1.7;font-weight:600}
+[data-theme="dark"] .verdict{color:var(--ink)}
+.sec{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--field)}
+.sec h3{margin:0 0 5px;font-size:12px;color:var(--ink);font-weight:700;display:flex;
+  align-items:center;gap:6px}
+.sec h3 .ico{font-size:13px}
+.sec p{margin:0;font-size:12.5px;line-height:1.7;color:var(--text)}
+.sec ol,.sec ul{margin:0;padding-left:19px;font-size:12.5px;line-height:1.75}
+.sec li{margin:2px 0}
+.structure{display:flex;flex-direction:column;gap:5px}
+.structure-item{display:flex;gap:8px;font-size:12.5px;line-height:1.65}
+.structure-item .name{flex:none;min-width:64px;color:var(--acc);font-weight:650}
+.structure-item .text{color:var(--text)}
+.list-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.copy-line{display:flex;align-items:flex-start;gap:7px;font-size:12.5px;line-height:1.65}
+.copy-line .txt{flex:1;min-width:0}
+.copy-btn{flex:none;border:1px solid var(--line);background:var(--card);color:var(--muted);
+  border-radius:6px;font-size:10.5px;padding:1px 6px;cursor:pointer}
+.copy-btn:hover{color:var(--acc);border-color:var(--acc-line)}
+.analysis-note{margin:0;font-size:10.5px;color:var(--muted);line-height:1.7}
+.source-badge{font-size:10px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);
+  background:var(--soft);color:var(--muted);margin-left:5px;font-weight:500}
+.quick-edit{border-top:1px dashed var(--line);padding:13px 16px;background:var(--soft)}
+.quick-grid{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:end}
+.quick-grid .lib-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.library-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-bottom:10px}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filter{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;
+  padding:5px 10px;font-size:11.5px;cursor:pointer}
+.filter:hover{color:var(--acc);border-color:var(--acc-line)}
+.filter.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.lib-list{display:flex;flex-direction:column;gap:10px}
+.lib-card{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:11px 13px;
+  box-shadow:0 12px 28px -32px rgba(40,30,60,.55)}
+.lib-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.lib-title{margin:0;font-size:14.5px;line-height:1.5;color:var(--ink);font-weight:680;min-width:0}
+.lib-title a{color:inherit;text-decoration:none}
+.lib-title a:hover{color:var(--acc)}
+.lib-meta{font-size:11px;color:var(--muted);display:flex;gap:4px 10px;flex-wrap:wrap;margin-top:2px}
+.lib-status{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.lib-status select{min-height:31px;padding:3px 8px;font-size:11.5px;width:auto}
+.lib-edit{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.lib-edit input,.lib-edit textarea{font-size:12px;min-height:33px;padding:6px 9px}
+.lib-edit textarea{min-height:52px}
+.lib-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.history-actions{display:flex;gap:6px;flex-wrap:wrap}
+.tagline{font-size:10.5px;color:var(--muted)}
+.profile-dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);
+  padding:0;max-width:620px;width:calc(100vw - 32px);box-shadow:0 30px 90px -30px rgba(20,15,30,.65)}
+.profile-dialog::backdrop{background:rgba(20,16,28,.42);backdrop-filter:blur(3px)}
+.dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+  padding:15px 17px;border-bottom:1px solid var(--line)}
+.dialog-head h2{margin:0;font-size:16px;color:var(--ink)}
+.dialog-head p{margin:3px 0 0;font-size:11.5px;color:var(--muted)}
+.dialog-close{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;
+  width:30px;height:30px;cursor:pointer;font-size:16px;line-height:1}
+.dialog-body{padding:15px 17px;display:flex;flex-direction:column;gap:10px;max-height:68vh;overflow:auto}
+.dialog-foot{padding:12px 17px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;
+  gap:8px;background:var(--soft)}
+.platform-picks{display:flex;gap:8px;flex-wrap:wrap}
+.platform-picks label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);
+  border-radius:999px;padding:5px 10px;font-size:12px;background:var(--field);cursor:pointer}
+.platform-picks input{width:auto;min-height:0;accent-color:var(--acc)}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,15px);z-index:80;
+  background:var(--ink);color:var(--bg);border-radius:999px;padding:8px 16px;font-size:12.5px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:var(--err);color:#fff}
+.spinner{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);
+  border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:1080px){
+  .radar-layout{grid-template-columns:1fr}
+  .radar-form{position:static}
+  .list-grid{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .wrap{padding:14px 12px calc(40px + env(safe-area-inset-bottom))}
+  .topbar-in{padding:9px 12px}
+  .sub{display:none}
+  .lab-head h1{font-size:20px}
+  .idea-card{gap:9px}
+  .idea-cover{width:62px;height:80px}
+  .quick-grid{grid-template-columns:1fr}
+  .form-row.three{grid-template-columns:1fr 1fr}
+  .breakdown-form .row{flex-direction:column}
+  .breakdown-form .row .btn{width:100%}
+  .result-card .head{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="mark" aria-hidden="true">🧭</div>
+    <div class="brand-text">
+      <div class="ttl">内容实验室</div>
+      <div class="sub">RedFox 数据 · 找机会 → 拆爆款 → 存选题 → 去写作</div>
+    </div>
+    <div class="top-actions">
+      <div class="budget-pill" id="budgetPill" title="RedFox 调用预算">今日 ¥0.00</div>
+      <div class="tb-mount"></div>
+      <a class="back" href="/">← 工具箱</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="lab-head">
+    <div>
+      <h1>内容实验室 <span class="tag">RedFox</span></h1>
+      <p>先看数据信号，再拆可复用结构，最后接到现有的写作 / 视频 / 播客工具。</p>
+    </div>
+    <div class="profile-mini">
+      <span class="who" id="profileMini">内容罗盘还没填</span>
+      <button class="btn ghost small" id="profileOpen" type="button">编辑罗盘</button>
+    </div>
+  </section>
+
+  <div class="banner" id="labBanner" hidden></div>
+
+  <div class="status-strip">
+    <span id="budgetInfo">预算读取中…</span>
+    <span id="cacheInfo">缓存 6 小时</span>
+    <span id="llmInfo">AI 拆解状态读取中…</span>
+    <span id="callInfo">今日 0 次调用</span>
+  </div>
+
+  <nav class="lab-tabs" role="tablist" aria-label="内容实验室页签">
+    <button class="lab-tab on" type="button" data-tab="radar" role="tab" aria-selected="true">机会雷达</button>
+    <button class="lab-tab" type="button" data-tab="breakdown" role="tab" aria-selected="false">爆款拆解</button>
+    <button class="lab-tab" type="button" data-tab="library" role="tab" aria-selected="false">选题库 <span class="n" id="libCount">0</span></button>
+    <button class="lab-tab" type="button" data-tab="history" role="tab" aria-selected="false">历史记录 <span class="n" id="histCount">0</span></button>
+    <button class="lab-tab" type="button" data-tab="download" role="tab" aria-selected="false">视频下载</button>
+  </nav>
+
+  <section class="panel-view" id="panel-radar" role="tabpanel">
+    <div class="radar-layout">
+      <form class="card radar-form" id="radarForm">
+        <h2>扫描今日机会</h2>
+        <p class="hint">按关键词拉最近一段时间的公开作品，用互动、低粉高互动、新鲜度和关键词命中算机会分。</p>
+        <div class="field">
+          <label for="radarKeyword">关键词</label>
+          <input id="radarKeyword" name="keyword" maxlength="60" placeholder="例如：AI 副业 / 通勤穿搭" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="radarPlatform">平台</label>
+          <select id="radarPlatform">
+            <optgroup label="国内平台">
+              <option value="xiaohongshu">小红书</option>
+              <option value="douyin">抖音</option>
+              <option value="kuaishou">快手</option>
+              <option value="shipinhao">视频号</option>
+              <option value="bilibili">哔哩哔哩</option>
+              <option value="gongzhonghao">公众号</option>
+              <option value="jinritoutiao">今日头条</option>
+              <option value="weibo">微博</option>
+              <option value="zhihu">知乎</option>
+              <option value="baijiahao">百家号</option>
+            </optgroup>
+            <optgroup label="海外平台">
+              <option value="tiktok">TikTok</option>
+              <option value="youtube">YouTube</option>
+              <option value="instagram">Instagram</option>
+              <option value="x">X（推特）</option>
+            </optgroup>
+          </select>
+          <p class="hint" id="radarPlatformHint"></p>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="radarDays">时间范围</label>
+            <select id="radarDays">
+              <option value="3">近 3 天</option>
+              <option value="7" selected>近 7 天</option>
+              <option value="14">近 14 天</option>
+              <option value="30">近 30 天</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="radarLimit">数量</label>
+            <select id="radarLimit">
+              <option value="10">10 条</option>
+              <option value="20" selected>20 条</option>
+              <option value="30">30 条</option>
+              <option value="50">50 条</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn primary full" id="radarBtn" type="submit">扫描机会</button>
+        <p class="hint" id="radarCostHint">小红书约 ¥0.06 / 次，抖音约 ¥0.04 / 次；相同查询 6 小时内重复不计费。</p>
+      </form>
+
+      <div class="radar-results">
+        <div class="result-head">
+          <div>
+            <div class="result-title" id="radarTitle">等待扫描</div>
+            <div class="result-meta" id="radarMeta">输入关键词后开始；结果会按机会分从高到低排。</div>
+          </div>
+          <div class="chips" id="radarTopics"></div>
+        </div>
+        <div class="empty" id="radarEmpty">
+          <b>先找一个正在冒头的选题</b>
+          填关键词，选平台和时间范围。扫描结果可以直接存入选题库，也能送去拆解。
+        </div>
+        <div class="cards" id="radarList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel-view" id="panel-breakdown" role="tabpanel" hidden>
+    <form class="card breakdown-form" id="breakdownForm">
+      <div class="field">
+        <label for="breakdownUrl">作品链接</label>
+        <div class="row">
+          <input id="breakdownUrl" maxlength="1000" placeholder="粘贴作品链接：小红书 / 抖音 / 快手 / 视频号 / B站 / 头条 / TikTok / YouTube / Instagram / X" autocomplete="off">
+          <button class="btn primary" id="breakdownBtn" type="submit">开始拆解</button>
+        </div>
+      </div>
+      <p class="hint">支持按链接拆解：小红书、抖音、快手、视频号、B站、今日头条、TikTok、YouTube、Instagram、X。公众号、微博、知乎、百家号目前只在机会雷达里搜索和收藏。会调用 RedFox 作品详情（约 ¥0.04–0.06）和现有文本模型；同一作品拆过后直接读库，不重复扣费。没配模型时自动用规则版。</p>
+    </form>
+    <div class="empty breakdown-status" id="breakdownStatus">
+      <b>把一条爆款放进来</b>
+      拆出钩子、结构、情绪、受众需求、可复用动作、改写角度和标题，并自动存进选题库。
+    </div>
+    <article class="card result-card" id="breakdownResult" hidden>
+      <div class="head">
+        <div>
+          <div class="chips" id="bdBadges"></div>
+          <h2 id="bdTitle"></h2>
+          <div class="meta" id="bdMeta"></div>
+        </div>
+        <div class="actions">
+          <a class="btn ghost small" id="bdOpen" href="#" target="_blank" rel="noopener">打开原作品</a>
+          <button class="btn ghost small" id="bdWrite" type="button">带去写作</button>
+          <button class="btn ghost small" id="bdForce" type="button">重新拆解</button>
+        </div>
+      </div>
+      <div class="analysis" id="bdAnalysis"></div>
+      <div class="quick-edit">
+        <div class="quick-grid">
+          <div class="lib-field">
+            <label for="bdStatus">选题状态</label>
+            <select id="bdStatus"></select>
+          </div>
+          <div class="lib-field">
+            <label for="bdTags">标签（逗号分隔）</label>
+            <input id="bdTags" maxlength="300" placeholder="例如：AI副业, 低粉爆款">
+          </div>
+          <button class="btn primary" id="bdSave" type="button">保存到选题库</button>
+        </div>
+        <div class="lib-field" style="margin-top:8px">
+          <label for="bdNote">备注</label>
+          <textarea id="bdNote" maxlength="4000" placeholder="记下你打算怎么用这条选题"></textarea>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <section class="panel-view" id="panel-library" role="tabpanel" hidden>
+    <div class="library-head">
+      <div class="filters" id="libFilters"></div>
+      <button class="btn ghost small" id="libRefresh" type="button">刷新</button>
+    </div>
+    <div class="empty" id="libEmpty" hidden>
+      <b>选题库还是空的</b>
+      从机会雷达存入候选，或拆解一条作品后自动出现在这里。
+    </div>
+    <div class="lib-list" id="libList"></div>
+  </section>
+
+  <section class="panel-view" id="panel-history" role="tabpanel" hidden>
+    <div class="library-head">
+      <div class="hint" id="histMeta">每次机会雷达搜索都会记录在这里，点「再次搜索」直接重跑。</div>
+      <div class="history-actions">
+        <button class="btn ghost small" id="histRefresh" type="button">刷新</button>
+        <button class="btn ghost small danger" id="histClear" type="button">清空历史</button>
+      </div>
+    </div>
+    <div class="empty" id="histEmpty" hidden>
+      <b>还没有搜索记录</b>
+      去机会雷达搜一次，关键词、平台和时间范围会自动记在这里。
+    </div>
+    <div class="lib-list" id="histList"></div>
+  </section>
+
+  <section class="panel-view" id="panel-download" role="tabpanel" hidden>
+    <div class="download-layout">
+      <form class="card download-form" id="downloadForm">
+        <h2>视频下载</h2>
+        <p class="hint">粘贴作品链接或完整分享文案，自动识别平台后调用 RedFox 解析无水印直链，再由本站转发保存。</p>
+        <div class="field">
+          <label for="downloadUrl">链接 / 分享文案</label>
+          <textarea id="downloadUrl" maxlength="2000" placeholder="例如：复制抖音分享文案，或粘贴 https://www.bilibili.com/video/BV..."></textarea>
+        </div>
+        <div class="chips" id="downloadDetected"></div>
+        <button class="btn primary full" id="downloadBtn" type="submit">识别并解析</button>
+        <p class="hint" id="downloadCostHint">RedFox 下载解析约 ¥0.06 / 次。支持抖音、B站、小红书、快手、视频号、微博；今日头条和海外平台暂未开放。</p>
+      </form>
+
+      <div class="download-result">
+        <div class="empty" id="downloadEmpty">
+          <b>把链接放进来</b>
+          支持直接粘贴分享文案；识别出平台后调用 RedFox 解析，成功后点「保存视频」下载。
+        </div>
+        <article class="result-card" id="downloadResult" hidden>
+          <div class="head">
+            <div>
+              <div class="chips" id="dlBadges"></div>
+              <h2 id="dlTitle"></h2>
+              <div class="meta" id="dlMeta"></div>
+            </div>
+          </div>
+          <div class="download-preview" id="dlPreview"></div>
+          <div class="download-actions" id="dlActions"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog class="profile-dialog" id="profileDialog">
+  <form id="profileForm">
+    <div class="dialog-head">
+      <div>
+        <h2>内容罗盘</h2>
+        <p>只在拆解时作为参考发给文本模型；不填也能用。</p>
+      </div>
+      <button class="dialog-close" id="profileClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="pfNiche">你的赛道 / 在做的事</label>
+        <input id="pfNiche" maxlength="2000" placeholder="例如：AI 工具测评、职场效率内容">
+      </div>
+      <div class="field">
+        <label for="pfAudience">目标受众</label>
+        <input id="pfAudience" maxlength="2000" placeholder="例如：想用 AI 提效的 25-35 岁上班族">
+      </div>
+      <div class="field">
+        <label>主要平台</label>
+        <div class="platform-picks" id="pfPlatforms"></div>
+      </div>
+      <div class="field">
+        <label for="pfStyle">内容风格</label>
+        <textarea id="pfStyle" maxlength="4000" placeholder="例如：口语化、先给结果、少用术语"></textarea>
+      </div>
+      <div class="field">
+        <label for="pfTaboo">不做什么 / 禁忌</label>
+        <textarea id="pfTaboo" maxlength="4000" placeholder="例如：不碰医疗建议、不夸大收益"></textarea>
+      </div>
+      <div class="field">
+        <label for="pfGoal">当前目标</label>
+        <input id="pfGoal" maxlength="2000" placeholder="例如：一个月内做出 3 条千赞笔记">
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn ghost" id="profileCancel" type="button">取消</button>
+      <button class="btn primary" id="profileSave" type="submit">保存罗盘</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="labToast" role="status" aria-live="polite"></div>
+
+<script src="/static/quick-ai.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
+<script src="/static/usage.js" defer></script>
+<script src="/static/focus-widget.js" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+<script src="/static/content-lab.js?v=1" defer></script>
+</body>
+</html>

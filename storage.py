@@ -520,6 +520,86 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_note_analysis_usage_user_day ON note_analysis_usage(user, day)",
+    # ---- 内容实验室：RedFox 调用账本、查询缓存、选题库和内容罗盘 ----
+    """
+    CREATE TABLE IF NOT EXISTS content_lab_calls(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        interface  TEXT NOT NULL,
+        purpose    TEXT NOT NULL DEFAULT '',
+        cost       REAL NOT NULL DEFAULT 0,
+        status     TEXT NOT NULL DEFAULT 'ok',
+        detail     TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_content_lab_calls_user_time ON content_lab_calls(user, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS content_lab_cache(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        cache_key  TEXT NOT NULL,
+        payload    TEXT NOT NULL DEFAULT '{}',
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_content_lab_cache_key ON content_lab_cache(user, cache_key)",
+    "CREATE INDEX IF NOT EXISTS idx_content_lab_cache_expiry ON content_lab_cache(expires_at)",
+    """
+    CREATE TABLE IF NOT EXISTS content_lab_items(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        platform   TEXT NOT NULL,
+        item_id    TEXT NOT NULL,
+        title      TEXT NOT NULL DEFAULT '',
+        url        TEXT NOT NULL DEFAULT '',
+        cover      TEXT NOT NULL DEFAULT '',
+        author     TEXT NOT NULL DEFAULT '',
+        followers  INTEGER NOT NULL DEFAULT 0,
+        metrics    TEXT NOT NULL DEFAULT '{}',
+        raw        TEXT NOT NULL DEFAULT '{}',
+        analysis   TEXT NOT NULL DEFAULT '{}',
+        source     TEXT NOT NULL DEFAULT 'radar',
+        status     TEXT NOT NULL DEFAULT 'idea',
+        tags       TEXT NOT NULL DEFAULT '[]',
+        note       TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_content_lab_items_unique ON content_lab_items(user, platform, item_id)",
+    "CREATE INDEX IF NOT EXISTS idx_content_lab_items_user_status ON content_lab_items(user, status, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_content_lab_items_user_time ON content_lab_items(user, updated_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS content_lab_profile(
+        user       TEXT PRIMARY KEY,
+        niche      TEXT NOT NULL DEFAULT '',
+        audience   TEXT NOT NULL DEFAULT '',
+        platforms  TEXT NOT NULL DEFAULT '[]',
+        style      TEXT NOT NULL DEFAULT '',
+        taboo      TEXT NOT NULL DEFAULT '',
+        goal       TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS content_lab_searches(
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        user         TEXT NOT NULL,
+        platform     TEXT NOT NULL DEFAULT '',
+        keyword      TEXT NOT NULL DEFAULT '',
+        days         INTEGER NOT NULL DEFAULT 0,
+        item_limit   INTEGER NOT NULL DEFAULT 0,
+        result_count INTEGER NOT NULL DEFAULT 0,
+        cached       INTEGER NOT NULL DEFAULT 0,
+        cost         REAL NOT NULL DEFAULT 0,
+        created_at   TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_content_lab_searches_user_time "
+    "ON content_lab_searches(user, id DESC)",
 )
 
 
@@ -3473,3 +3553,430 @@ def daily_note_image_total(user: str) -> int:
     finally:
         conn.close()
     return int(row['total'] or 0) if row else 0
+
+
+# ---------------------------------------------------------------
+# 内容实验室：RedFox 调用账本、查询缓存、选题库、内容罗盘
+# ---------------------------------------------------------------
+CONTENT_LAB_STATUSES = ('idea', 'researching', 'writing', 'published', 'archived')
+_CONTENT_ITEM_WRITE_FIELDS = ('title', 'url', 'cover', 'author', 'followers',
+                              'metrics', 'raw', 'analysis', 'source')
+
+
+def _content_json(value, default):
+    try:
+        data = json.loads(value or '')
+    except (TypeError, ValueError):
+        return default
+    return data if isinstance(data, type(default)) else default
+
+
+def _content_call_row(row) -> dict:
+    return dict(row) if row is not None else {}
+
+
+def _content_cache_row(row) -> dict:
+    if row is None:
+        return {}
+    data = dict(row)
+    try:
+        payload = json.loads(data.get('payload') or '')
+    except (TypeError, ValueError):
+        payload = {}
+    data['payload'] = payload if isinstance(payload, (dict, list)) else {}
+    return data
+
+
+def _content_item_row(row) -> dict:
+    if row is None:
+        return {}
+    data = dict(row)
+    data['metrics'] = _content_json(data.get('metrics'), {})
+    data['raw'] = _content_json(data.get('raw'), {})
+    data['analysis'] = _content_json(data.get('analysis'), {})
+    data['tags'] = [str(tag)[:40] for tag in _content_json(data.get('tags'), [])][:30]
+    try:
+        data['followers'] = int(data.get('followers') or 0)
+    except (TypeError, ValueError):
+        data['followers'] = 0
+    return data
+
+
+def content_lab_call_add(user: str, interface: str, purpose: str = '',
+                         cost: float = 0.0, status: str = 'ok',
+                         detail: str = '') -> dict:
+    user = (user or '').strip()
+    interface = (interface or '').strip()[:80]
+    if not user or not interface:
+        raise ValueError('用户和接口名不能为空')
+    now = now_str()
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'INSERT INTO content_lab_calls(user, interface, purpose, cost, status, detail, created_at) '
+            'VALUES (?,?,?,?,?,?,?)',
+            (user, interface, str(purpose or '')[:120], round(max(0.0, float(cost or 0)), 4),
+             str(status or 'ok')[:20], str(detail or '')[:500], now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM content_lab_calls WHERE id=?',
+                           (cur.lastrowid,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _content_call_row(row)
+
+
+def content_lab_usage_today(user: str, day: str = '') -> dict:
+    """当天成功调用的次数和估算花费；缓存命中不计入。"""
+    day = (day or time.strftime('%Y-%m-%d')).strip()
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS calls, COALESCE(SUM(cost), 0) AS cost "
+            "FROM content_lab_calls WHERE user=? AND status='ok' "
+            "AND created_at LIKE ?", (user, day + ' %')).fetchone()
+    finally:
+        conn.close()
+    return {'calls': int(row['calls'] or 0), 'cost': round(float(row['cost'] or 0), 4)}
+
+
+def content_lab_call_list(user: str, limit: int = 30) -> list:
+    limit = max(1, min(int(limit or 30), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM content_lab_calls WHERE user=? ORDER BY id DESC LIMIT ?',
+            (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [_content_call_row(row) for row in rows]
+
+
+def content_lab_search_add(user: str, platform: str, keyword: str,
+                           days: int = 0, item_limit: int = 0,
+                           result_count: int = 0, cached: bool = False,
+                           cost: float = 0.0) -> dict:
+    """记录一次机会雷达搜索；缓存命中也会记一条，方便回看历史。"""
+    user = (user or '').strip()
+    keyword = (keyword or '').strip()[:60]
+    if not user or not keyword:
+        raise ValueError('用户和关键词不能为空')
+    now = now_str()
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'INSERT INTO content_lab_searches(user, platform, keyword, days, item_limit, '
+            'result_count, cached, cost, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+            (user, str(platform or '').strip()[:40], keyword, max(0, int(days or 0)),
+             max(0, int(item_limit or 0)), max(0, int(result_count or 0)),
+             1 if cached else 0, round(max(0.0, float(cost or 0)), 4), now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM content_lab_searches WHERE id=?',
+                           (cur.lastrowid,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return dict(row) if row is not None else {}
+
+
+def content_lab_search_list(user: str, limit: int = 100) -> list:
+    limit = max(1, min(int(limit or 100), 500))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM content_lab_searches WHERE user=? ORDER BY id DESC LIMIT ?',
+            (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [dict(row) for row in rows]
+
+
+def content_lab_search_count(user: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT COUNT(*) AS n FROM content_lab_searches WHERE user=?',
+                           (user,)).fetchone()
+    finally:
+        conn.close()
+    return int(row['n'] or 0) if row else 0
+
+
+def content_lab_search_delete(entry_id, user: str) -> bool:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM content_lab_searches WHERE id=? AND user=?',
+                           (int(entry_id), user))
+        conn.commit()
+        return cur.rowcount > 0
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def content_lab_search_clear(user: str) -> int:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM content_lab_searches WHERE user=?', (user,))
+        conn.commit()
+        return int(cur.rowcount or 0)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def content_lab_cache_get(user: str, cache_key: str, now: str = '') -> dict | None:
+    now = (now or now_str()).strip()
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT * FROM content_lab_cache WHERE user=? AND cache_key=? AND expires_at>?',
+            (user, cache_key, now)).fetchone()
+    finally:
+        conn.close()
+    return _content_cache_row(row) if row is not None else None
+
+
+def content_lab_cache_put(user: str, cache_key: str, payload,
+                          expires_at: str) -> dict:
+    now = now_str()
+    raw = json.dumps(payload if isinstance(payload, (dict, list)) else {},
+                     ensure_ascii=False)
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO content_lab_cache(user, cache_key, payload, expires_at, created_at, updated_at) '
+            'VALUES (?,?,?,?,?,?) ON CONFLICT(user, cache_key) DO UPDATE SET '
+            'payload=excluded.payload, expires_at=excluded.expires_at, updated_at=excluded.updated_at',
+            (user, cache_key, raw, expires_at, now, now))
+        # 顺手清掉这个账号已经过期的缓存，避免表无限长
+        conn.execute('DELETE FROM content_lab_cache WHERE user=? AND expires_at<=?',
+                     (user, now))
+        conn.commit()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return {'cache_key': cache_key, 'expires_at': expires_at}
+
+
+def content_lab_item_upsert(user: str, platform: str, item_id: str, **fields) -> dict:
+    """按 (user, platform, item_id) 去重写入。只覆盖显式传入的字段，
+    已有选题的状态、标签、备注不会被雷达刷新冲掉。"""
+    user = (user or '').strip()
+    platform = (platform or '').strip()[:32]
+    item_id = str(item_id or '').strip()[:160]
+    if not user or not platform or not item_id:
+        raise ValueError('用户、平台和作品 ID 不能为空')
+    payload = {}
+    for key, value in fields.items():
+        if key not in _CONTENT_ITEM_WRITE_FIELDS:
+            raise ValueError('不允许写入字段：%s' % key)
+        if key in ('metrics', 'raw', 'analysis'):
+            if value in (None, {}):
+                continue
+            payload[key] = json.dumps(value if isinstance(value, (dict, list)) else {},
+                                      ensure_ascii=False)
+        elif key == 'followers':
+            try:
+                payload[key] = max(0, int(value or 0))
+            except (TypeError, ValueError):
+                payload[key] = 0
+        elif key in ('title', 'author'):
+            payload[key] = str(value or '')[:500]
+        elif key == 'source':
+            payload[key] = str(value or 'radar')[:40] or 'radar'
+        else:
+            payload[key] = str(value or '')[:2048]
+    now = now_str()
+    columns = ['user', 'platform', 'item_id', 'created_at', 'updated_at'] + list(payload)
+    values = [user, platform, item_id, now, now] + list(payload.values())
+    updates = ', '.join('%s=excluded.%s' % (key, key) for key in payload)
+    updates = (updates + ', ' if updates else '') + 'updated_at=excluded.updated_at'
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO content_lab_items(%s) VALUES (%s) '
+            'ON CONFLICT(user, platform, item_id) DO UPDATE SET %s'
+            % (', '.join(columns), ', '.join('?' for _ in columns), updates),
+            tuple(values))
+        conn.commit()
+        row = conn.execute(
+            'SELECT * FROM content_lab_items WHERE user=? AND platform=? AND item_id=?',
+            (user, platform, item_id)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _content_item_row(row)
+
+
+def content_lab_item_get(item_id, user: str) -> dict | None:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM content_lab_items WHERE id=? AND user=?',
+                           (int(item_id), user)).fetchone()
+    finally:
+        conn.close()
+    return _content_item_row(row) if row is not None else None
+
+
+def content_lab_item_find(user: str, platform: str, source_id: str) -> dict | None:
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT * FROM content_lab_items WHERE user=? AND platform=? AND item_id=?',
+            (user, platform, str(source_id or ''))).fetchone()
+    finally:
+        conn.close()
+    return _content_item_row(row) if row is not None else None
+
+
+def content_lab_item_list(user: str, status: str = '', limit: int = 100) -> list:
+    limit = max(1, min(int(limit or 100), 300))
+    status = (status or '').strip()
+    if status and status not in CONTENT_LAB_STATUSES:
+        raise ValueError('未知的选题状态：%s' % status)
+    conn = connect()
+    try:
+        if status:
+            rows = conn.execute(
+                'SELECT * FROM content_lab_items WHERE user=? AND status=? '
+                'ORDER BY updated_at DESC, id DESC LIMIT ?',
+                (user, status, limit)).fetchall()
+        else:
+            rows = conn.execute(
+                'SELECT * FROM content_lab_items WHERE user=? '
+                'ORDER BY updated_at DESC, id DESC LIMIT ?',
+                (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [_content_item_row(row) for row in rows]
+
+
+def content_lab_item_update(item_id, user: str, **fields) -> dict | None:
+    allowed = ('title', 'status', 'tags', 'note')
+    data = {}
+    for key, value in fields.items():
+        if key not in allowed:
+            raise ValueError('不允许更新字段：%s' % key)
+        if key == 'status':
+            value = str(value or '').strip()
+            if value not in CONTENT_LAB_STATUSES:
+                raise ValueError('未知的选题状态：%s' % value)
+        elif key == 'tags':
+            if not isinstance(value, (list, tuple)):
+                raise ValueError('标签必须是列表')
+            value = json.dumps([str(tag).strip()[:40] for tag in value
+                                if str(tag).strip()][:30], ensure_ascii=False)
+        elif key == 'note':
+            value = str(value or '')[:4000]
+        else:
+            value = str(value or '')[:500]
+        data[key] = value
+    if not data:
+        return content_lab_item_get(item_id, user)
+    data['updated_at'] = now_str()
+    columns = ', '.join('%s=?' % key for key in data)
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'UPDATE content_lab_items SET %s WHERE id=? AND user=?' % columns,
+            tuple(data.values()) + (int(item_id), user))
+        conn.commit()
+        row = conn.execute('SELECT * FROM content_lab_items WHERE id=? AND user=?',
+                           (int(item_id), user)).fetchone() if cur.rowcount else None
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('更新失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _content_item_row(row) if row is not None else None
+
+
+def content_lab_item_delete(item_id, user: str) -> bool:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM content_lab_items WHERE id=? AND user=?',
+                           (int(item_id), user))
+        conn.commit()
+        return bool(cur.rowcount)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def content_lab_item_counts(user: str) -> dict:
+    counts = {status: 0 for status in CONTENT_LAB_STATUSES}
+    counts['all'] = 0
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT status, COUNT(*) AS n FROM content_lab_items WHERE user=? '
+            'GROUP BY status', (user,)).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        status = str(row['status'] or '')
+        if status in counts:
+            counts[status] = int(row['n'] or 0)
+        counts['all'] += int(row['n'] or 0)
+    return counts
+
+
+def content_lab_profile_get(user: str) -> dict:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM content_lab_profile WHERE user=?',
+                           (user,)).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return {'niche': '', 'audience': '', 'platforms': [], 'style': '',
+                'taboo': '', 'goal': '', 'updated_at': ''}
+    data = dict(row)
+    data['platforms'] = [str(item)[:32] for item in
+                         _content_json(data.get('platforms'), [])][:10]
+    return data
+
+
+def content_lab_profile_save(user: str, **fields) -> dict:
+    allowed = ('niche', 'audience', 'platforms', 'style', 'taboo', 'goal')
+    data = {}
+    for key, value in fields.items():
+        if key not in allowed:
+            raise ValueError('不允许保存字段：%s' % key)
+        if key == 'platforms':
+            if not isinstance(value, (list, tuple)):
+                raise ValueError('平台必须是列表')
+            data[key] = json.dumps([str(item).strip()[:32] for item in value
+                                    if str(item).strip()][:10], ensure_ascii=False)
+        elif key in ('style', 'taboo'):
+            data[key] = str(value or '')[:4000]
+        else:
+            data[key] = str(value or '')[:2000]
+    data['updated_at'] = now_str()
+    columns = ['user'] + list(data)
+    values = [user] + list(data.values())
+    updates = ', '.join('%s=excluded.%s' % (key, key) for key in data)
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO content_lab_profile(%s) VALUES (%s) '
+            'ON CONFLICT(user) DO UPDATE SET %s'
+            % (', '.join(columns), ', '.join('?' for _ in columns), updates),
+            tuple(values))
+        conn.commit()
+        row = conn.execute('SELECT * FROM content_lab_profile WHERE user=?',
+                           (user,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    data = dict(row)
+    data['platforms'] = [str(item)[:32] for item in
+                         _content_json(data.get('platforms'), [])][:10]
+    return data

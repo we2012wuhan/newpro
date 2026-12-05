@@ -12,7 +12,7 @@
 | `python_basics.py` | Python 基础语法速查（可直接运行） |
 | `python_advanced.py` | Python 进阶知识点速查（可直接运行） |
 | `run.py` | PyCharm 调试入口（直接用 Debug 按钮启动服务） |
-| `douyin_downloader.py` | 抖音视频下载网页工具（页面在 `/douyin-download`） |
+| `video_download.py` | 视频下载小工具（页面在 `/video-download`，复用内容实验室的 RedFox 下载核心） |
 | `launcher.py` | EXE 启动入口：启动服务并自动打开浏览器 |
 | `ai_chart.py` | AI 数据图表分析（页面在 `/ai-chart`，模型 Key 见下方「模型配置」） |
 | `buy_helper.py` | 购物比价助手（页面在 `/buy-helper`；没配 Key 也能直接跳平台搜索） |
@@ -35,6 +35,7 @@
 | `daily_notes.py` | 每日笔记（页面在 `/notes`：按天随手记文字、标签和图片，支持 Ctrl+V 粘贴截图、拖拽和手机相册 / 拍照；图片在浏览器压缩后上传到账号自己的目录，单条最多 9 张，可按关键词 / 标签搜索、翻日期，左侧有按月显示、可切换月份的记录热力图（记录越多颜色越深），页面顶部自动统计当前连续记录天数和最长纪录；主区域可在「记录 / AI 分析」之间切换，按日 / 周 / 月生成复盘，结果按周期缓存；草稿按天存浏览器本地；笔记和图片元数据存 `daily_notes` / `daily_note_images`，分析缓存存 `note_analyses`，只有主动删除才会消失） |
 | `notes_analysis.py` | 每日笔记 AI 分析业务层：统计由服务端算，模型只做归纳和建议；日 / 周按重要程度挑正文，月按周汇总；按标签 / 关键词从更早的记录里挑候选，让模型列出与过去的关联；输出包含做得好的地方、不足、怎么改进、下一步计划和历史关联；当天没写完也能分析（标记「截至现在」）；JSON 结果校验失败时降级为纯文本；按输入哈希缓存并限制每日生成次数，图片只统计数量 |
 | `media_library.py` | 影音库（页面在 `/media`：通过内网的 OpenList / AList 浏览阿里云盘里的音乐和视频，文件夹导航、搜索、收藏、断点续播；「资源搜索」页签可打开常用阿里云盘资源站，把分享链接真正转存到已挂载的云盘目录。`/media/stream` 代理 Range 请求，媒体文件不落本地盘；收藏和播放进度存 SQLite `media_state`，转存任务存 `media_resource_saves`） |
+| `content_lab.py` + `redfox_client.py` | 内容实验室（页面在 `/content-lab`：接 RedFox 的 14 个内容平台公开数据（小红书、抖音、快手、视频号、B站、公众号、今日头条、微博、知乎、百家号、TikTok、YouTube、Instagram、X），做「机会雷达 → 爆款拆解 → 选题库 → 带去写作」。雷达按关键词和时间范围拉作品，用互动量、低粉高互动、新鲜度、播放 / 阅读和关键词命中算可解释机会分；拆解粘贴作品链接，拉详情后用全站文本模型拆钩子、结构、情绪、受众需求、可复用动作、改写角度和标题，没配模型时降级为规则版并标明看不到画面 / 评论；拆过的作品自动入库，雷达候选可手动存入，状态按灵感 / 调研中 / 写作中 / 已发布 / 已归档流转；「带去写作」用 `sessionStorage['tb_article_idea']` 接到 `/article`；「历史记录」页签保存每次雷达搜索的平台 / 关键词 / 时间范围 / 结果数和费用，支持再次搜索和清空；「视频下载」页签粘贴链接或分享文案后自动识别平台，抖音 / B站 / 小红书 / 快手 / 视频号走 RedFox 下载接口、微博走实时详情，服务端校验后代理转发（默认 2 GB 上限，今日头条暂无接口、海外平台需代理）。按次计费，相同查询 6 小时本地缓存，每账号每日估算预算默认 ¥3（超出返回 429），调用账本 / 缓存 / 选题库 / 内容罗盘都存 SQLite；`REDFOX_API_KEY` 只在服务端） |
 | `sleep_tool.py` | 睡前打烊（页面在 `/sleep`：只播放你上传的音频；文件保存到数据卷，电脑和手机共用；支持 20—60 分钟定时、平滑淡出、全黑睡眠屏和 SQLite 声音预设） |
 | `beat_em_up.py` | 夜巷清场（页面在 `/beat-em-up`：原创横向卷轴清版格斗第一关，含纵深移动、拳脚连击、两类敌人、Boss、三段街口、镜头跟随、程序化音效和手机虚拟摇杆；无外部游戏引擎和美术素材依赖） |
 | `third_party/thousand-town/` | 千人小镇（页面在 `/thousand-town/`：1000 位居民的 Three.js + p5.js 实时社区模拟，纯静态、无构建、默认无外部运行时请求；含平面图集、无人机图库和居民三维档案馆。基于仪绘士 / YiHuiShiBY 原作，CC BY 4.0，署名与改动见目录内 `ATTRIBUTION.md`） |
@@ -85,12 +86,9 @@ python python_basics.py
 python python_advanced.py
 ```
 
-启动服务（两种方式任选其一）：
+启动服务：
 
-uvicorn main:app --reload        # 学习接口 + 抖音下载器都在这个应用里
-# 或只启动抖音下载器（同样可访问 http://127.0.0.1:8000/douyin-download）
-python douyin_downloader.py
-python video_downloader.py
+uvicorn main:app --reload
 ```
 
 然后在浏览器打开（**首次会先跳到登录页，创建账号后才能进**）：
@@ -102,7 +100,7 @@ python video_downloader.py
 - `http://127.0.0.1:8000/calc?a=10&b=3&op=div` 四则运算
 - `http://127.0.0.1:8000/python-demo` 用接口演示 Python 小技巧
 - `http://127.0.0.1:8000/docs` **重点**：FastAPI 自动生成的接口文档
-- `http://127.0.0.1:8000/douyin-download` **抖音下载**：粘贴抖音分享链接即可下载视频
+- `http://127.0.0.1:8000/video-download` **视频下载**：粘贴抖音 / B站 / 小红书 / 快手 / 视频号 / 微博的作品链接或分享文案，自动识别平台并保存无水印视频
 - `http://127.0.0.1:8000/ai-chart` **AI 数据图表**：输入主题，大模型自动整理数据并生成图表，支持导出 Excel
 - `http://127.0.0.1:8000/design-assistant` **页面设计助手**：一句话生成可点击页面原型和设计规格；手机 / 桌面、浅色 / 深色可切，规格能导出 JSON，历史记录里可以继续说哪里不对并继续改版
 - `http://127.0.0.1:8000/design-sense` **懂点设计**：诊断视觉设计短板，生成学习路径、可检索关键词和小工具建议
@@ -113,6 +111,7 @@ python video_downloader.py
 - `http://127.0.0.1:8000/podcast` **AI 双人播客**：写一个主题（可附参考资料），选时长和风格，模型先写完整对谈稿，再用男女两把音色合成并拼成一条 MP3，可播放、下载音频和文字稿（注意：主题与逐字稿会上传第三方）
 - `http://127.0.0.1:8000/article` **AI 文章写作**：给一个主题先生成可编辑大纲，确认后逐节写正文并生成封面和内文配图；可预览网页 / 公众号排版、选中正文做 AI 润色或扩展、复制公众号正文、下载 HTML / Markdown / 图片 ZIP（注意：主题、资料、正文和润色选中的文字会上传第三方；公众号图片需手动上传）
 - `http://127.0.0.1:8000/video-tools` **视频小工具**：上传一次视频，再截取片段、转 GIF、提取音频（m4a / mp3 / 16k WAV）、抽帧 / 九宫格、压缩瘦身；另有「音频配图」页签，上传几分钟播客音频，配 AI 背景图或免费渐变生成静态画面的 MP4；全部在本机 ffmpeg 处理，视频不传第三方，素材默认保留 2 天
+- `http://127.0.0.1:8000/content-lab` **内容实验室**：先用 RedFox 数据扫 14 个平台（小红书 / 抖音 / 快手 / 视频号 / B站 / 公众号 / 头条 / 微博 / 知乎 / 百家号 / TikTok / YouTube / Instagram / X）的今日机会，再拆爆款的钩子、结构、情绪和改写角度，选中选题直接带去 AI 写作，还能粘贴链接下载抖音 / B站 / 小红书 / 快手 / 视频号 / 微博视频；相同查询 6 小时缓存、每日预算默认 ¥3（需配置 `REDFOX_API_KEY`，按次计费）
 - `http://127.0.0.1:8000/quiz` **出题小工具**：给一个主题或贴一段资料，按单选 / 多选 / 判断 / 填空出一套题；提交后逐题判分，并说清为什么对、为什么错；答错自动进错题库，题目可星标收藏，一个页面三个页签就能回看和重做。答案留在服务端不提前下发，记录存 SQLite
 - `http://127.0.0.1:8000/media` **影音库**：浏览阿里云盘里的音乐和视频，可进文件夹、搜索、收藏、断点续播；「资源搜索」页签还能打开常用资源站，把阿里云盘分享转存到自己的云盘；需要先按下方「影音库」一节启动 OpenList 并配置阿里云盘存储
 - `http://127.0.0.1:8000/sleep` **睡前打烊**：上传自己的音频，定时淡出并进入全黑睡眠屏
@@ -281,6 +280,11 @@ cp .env.example .env     # Windows: copy .env.example .env
 | `ALIST_URL` | 否 | OpenList 的服务地址。Docker 里默认 `http://alist:5244`（compose 里已经给 app 设了默认值）；本地调试改成 `http://127.0.0.1:5244` |
 | `ALIST_ROOT` | 否 | 只暴露 OpenList 的这个虚拟目录及其子目录，默认 `/`。例：`/阿里云盘/我的影音`；设置后页面和接口都出不去这个范围 |
 | `ALIST_RESOURCE_DIR` | 否 | 资源转存的默认保存目录，必须位于 `ALIST_ROOT` 之下；不填时用 `<ALIST_ROOT>/资源搜索` |
+| `REDFOX_API_KEY` | 否（只影响 `/content-lab`） | RedFox 控制台创建的 API Key。不填时雷达和拆解接口返回 503 并明确提示，选题库仍能查看；Key 只在服务端读取，不会下发页面或写日志 |
+| `REDFOX_BASE_URL` | 否 | RedFox 服务地址，默认 `https://redfox.hk` |
+| `CONTENT_LAB_DAILY_BUDGET` | 否 | 每个账号每天的内容实验室估算预算（元），默认 `3`，范围 0–1000；`0` 表示不设上限。超出后只允许看缓存和选题库 |
+| `CONTENT_LAB_CACHE_HOURS` | 否 | 相同查询的本地缓存小时数，默认 `6`，范围 1–72；缓存命中不重复扣费 |
+| `CONTENT_LAB_DOWNLOAD_MAX_MB` | 否 | 内容实验室视频下载的单文件上限（MB），默认 `2048`，范围 1–8192；解析结果不缓存；本站下载 token 2 小时后失效，上游直链可能更早过期 |
 | `ALIST_SHARE_REFRESH_TOKEN` | 否（只影响资源转存） | 阿里云盘 refresh token，用来临时挂载分享链接。不填时会尝试复用现有阿里云盘存储的令牌；阿里云盘会轮换令牌，自动复用可能影响原存储，建议单独配置 |
 
 改完 `.env` 要重启服务（`uvicorn` 的 `--reload` 会在改动 `.py` 时重启，改 `.env` 后手动重启一次最稳）。
@@ -377,17 +381,16 @@ cp .env.example .env     # Windows: copy .env.example .env
 
 代码在 `static/fish-mascot.js`，素材在 `static/fish-mascot/front.png`、`side.png`、`back.png`，通过 Shadow DOM 隔离样式。点一下会弹出小动作面板：吐泡泡、贴贴、转圈圈、睡觉觉、喷水。想关掉：`window.TB_NO_FISH = true` 或 `<body data-fish-mascot="off">`；也可以调用 `TBFishMascot.say('…')`、`poke()`、`play('bubbles')`、`menu()`、`reset()`、`hide()` / `show()`。
 
-## 抖音视频下载工具
+## 视频下载工具
 
-浏览器打开 `http://127.0.0.1:8000/douyin-download`：
+浏览器打开 `http://127.0.0.1:8000/video-download`：
 
-1. 在抖音 App 里点“分享 -> 复制链接”，把复制到的链接 / 整段分享文字粘贴到网页输入框；
-2. 点“解析并下载”，等几秒后浏览器会自动保存 mp4 视频（视频越大等待越久）；
-技术说明：解析优先使用 `douyin_cookies.txt` 里的游客 Cookie 请求抖音详情接口；
-失败时自动回退到 yt-dlp（含本机浏览器 Cookie）和无登录直连等备用通道。抖音官方没有开放下载接口，
-反爬会不定期变化，若某天全部解析失败，请先执行 `pip install -U yt-dlp`，再按页面里的“下载失败？先看这里”帮助操作。
-页面上的“手动提供 Cookie”输入框早已去掉：需要补 Cookie 时，直接往 `douyin_cookies.txt` 写整条 Cookie 值
-（容器里用环境变量 `TB_DOUYIN_COOKIE` 指到挂载卷）。
+1. 在对应平台点“分享 -> 复制链接”，把链接或整段分享文字粘贴到网页输入框；
+2. 点“识别并解析”，几秒后页面会显示标题、封面和「保存视频」按钮，点它由本站转发下载。
+
+支持抖音、B站、小红书、快手、视频号、微博。解析调用 RedFox 的下载接口（每次约 ¥0.06），
+需要服务端配置 `REDFOX_API_KEY`；本地缓存、每日预算和并发限制与内容实验室共用。
+今日头条没有下载接口，TikTok / YouTube / Instagram / X 属于海外平台，当前服务器网络需要代理，先不开放。
 
 ## AI 数据图表分析工具
 
@@ -876,14 +879,13 @@ SQLite 从「能用」到「看得见」的那一步：不用装任何数据库�
 
 ## 打包成 EXE（可选）
 
-项目支持一键打包成单文件 exe：在项目根目录执行下面命令后，生成 `dist\DouYinDownloader.exe`。
-双击 exe 即可启动本地服务并自动打开「工具箱」主页（里面可进入 AI 生成图表、抖音下载器、NEXT DRAW IO、购物比价助手）；关闭黑色控制台窗口即退出。
+项目支持一键打包成单文件 exe：在项目根目录执行下面命令后，生成 `dist\Toolbox.exe`。
+双击 exe 即可启动本地服务并自动打开「工具箱」主页；关闭黑色控制台窗口即退出。
 
 ```bash
 pip install pyinstaller
 pyinstaller --noconfirm --clean --onefile --console ^
-    --name DouYinDownloader ^
-    --collect-submodules yt_dlp ^
+    --name Toolbox ^
     --collect-submodules uvicorn ^
     --add-data "static;static" ^
     --add-data "templates;templates" ^
@@ -894,8 +896,6 @@ pyinstaller --noconfirm --clean --onefile --console ^
 
 - 首次启动 exe 需要几秒自解压时间，请耐心等待；
 - Windows 可能提示「未知发布者」，点「更多信息 -> 仍要运行」即可；
-- 游客 Cookie 文件 douyin_cookies.txt 会生成在 exe 同目录，方便下次复用；
-- 「浏览器自动解析」通道依赖本机已安装的 Microsoft Edge，无需额外下载浏览器；
 - 若杀毒软件误报，属 PyInstaller 打包程序的常见情况，将 exe 加入白名单即可。
 
 ## 生成软件设计文档

@@ -144,6 +144,16 @@ app.include_router(article_writer_router)
 from video_tools import router as video_tools_router  # noqa: E402
 app.include_router(video_tools_router)
 
+# 内容实验室：RedFox 的 14 个内容平台公开数据 -> 机会雷达 / 爆款拆解 / 选题库，
+# 可把拆解结果带去 /article。按次计费，带本地缓存和每日预算；页面在 /content-lab。
+from content_lab import router as content_lab_router  # noqa: E402
+app.include_router(content_lab_router)
+
+# 视频下载：粘贴链接或分享文案，调 RedFox 解析无水印直链，再由本站转发保存。
+# 解析/计费/缓存/转发复用 content_lab，这里只是独立页面和 /video-download 前缀。
+from video_download import router as video_download_router  # noqa: E402
+app.include_router(video_download_router)
+
 # 出题小工具：给主题（可选贴资料），按单选 / 多选 / 判断 / 填空出一套题；
 # 答案和解析生成时存 SQLite、不下发前端，提交后本地判分。页面在 /quiz。
 from quiz import router as quiz_router  # noqa: E402
@@ -168,15 +178,6 @@ app.include_router(media_library_router)
 # 原创横版清版格斗小游戏《夜巷清场》。
 from beat_em_up import router as beat_em_up_router  # noqa: E402
 app.include_router(beat_em_up_router)
-
-# =========================================================
-# 附加功能：抖音视频下载器
-# ---------------------------------------------------------
-# 把独立的 douyin_downloader.py 里的 router 挂载到本应用上，
-# 浏览器访问 http://127.0.0.1:8000/douyin-download 即可使用。
-# =========================================================
-from douyin_downloader import router as douyin_router  # noqa: E402
-app.include_router(douyin_router)
 
 # 附加功能：AI 数据图表分析（输入主题 -> 调用大模型 -> ECharts 图表 + Excel 导出）
 # 浏览器访问 http://127.0.0.1:8000/ai-chart 即可使用。
@@ -436,7 +437,7 @@ app.include_router(volc_asr_router)
 # 附加功能：工具箱主页（根路径 "/"）
 # ---------------------------------------------------------
 # 根路径不再返回 Hello World，而是返回一个"工具箱"导航页，
-# 把 AI 生成图表、抖音下载器 两个常用入口集中在一起，方便查找。
+# 把各个小工具的入口集中在一起，方便查找。
 # 知识点 4（类型注解）：函数签名 -> str 表示返回字符串（HTML）。
 # =========================================================
 _HOME_TEMPLATE = Path(__file__).resolve().parent / 'templates' / 'home.html'
@@ -446,7 +447,7 @@ _HOME_FALLBACK = (
     '<body style="background:#0a0f1e;color:#e8edf7;font-family:system-ui">'
     '<h2>Toolbox</h2>'
     '<p><a href="/ai-chart">AI Chart</a></p>'
-    '<p><a href="/douyin-download">Douyin</a></p>'
+    '<p><a href="/video-download">视频下载</a></p>'
     '</body></html>'
 )
 
