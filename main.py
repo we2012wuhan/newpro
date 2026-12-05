@@ -129,6 +129,11 @@ app.include_router(image_studio_router)
 from image_gen import router as image_gen_router  # noqa: E402
 app.include_router(image_gen_router)
 
+# AI 文生视频：提示词导演台 -> 火山方舟 Seedance -> 视频落盘 -> 页面轮询播放。
+# 页面在 /video-gen；按秒记每日额度，提交即占用，失败/删除不返还。
+from video_gen import router as video_gen_router  # noqa: E402
+app.include_router(video_gen_router)
+
 # AI 双人播客：主题 -> 文本模型写逐字稿 -> 双音色 TTS -> ffmpeg 拼成一条 MP3。
 # 页面在 /podcast；Key 只在服务端，音频默认保留 7 天。
 from podcast import router as podcast_router  # noqa: E402
@@ -237,10 +242,14 @@ app.include_router(buy_helper_router)
 from bill_analysis import router as bill_router  # noqa: E402
 app.include_router(bill_router)
 
-# 附加功能：学习模型助手（提出想学的内容 -> 第一性原理 / 金字塔原理 / 贝叶斯定理 三视角拆解 -> 思维导图展示）
+# 附加功能：思维导图助手（提出想学的内容 -> 第一性原理 / 金字塔原理 / 贝叶斯定理 三视角拆解 -> 思维导图展示）
 # 浏览器访问 http://127.0.0.1:8000/study-assistant 即可使用。
 from study_assistant import router as study_router  # noqa: E402
 app.include_router(study_router)
+
+# 思维导图助手「我的导图」页签：用户自己建大纲式思维导图（存 history，tool='study-map'）
+from study_map import router as study_map_router  # noqa: E402
+app.include_router(study_map_router)
 
 # 附加功能：翻译助手（输入中文 -> 免费公共接口 MyMemory 返回英文 -> 小写/大写/驼峰等格式一键复制，无需密钥）
 # 浏览器访问 http://127.0.0.1:8000/translator 即可使用。

@@ -122,6 +122,7 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .chip.pri-high{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 .chip.pri-low{color:var(--info);border-color:var(--line2);background:var(--field)}
 .chip.due.late{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
+.chip.focus-stat{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
 .acts{display:flex;align-items:center;justify-content:flex-end;gap:3px;margin-top:8px;
   opacity:.72;transition:opacity .15s}
 .task:hover .acts,.task:focus-within .acts{opacity:1}
@@ -133,6 +134,9 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .icon-btn:disabled{opacity:.3;cursor:not-allowed;background:transparent;border-color:transparent}
 .icon-btn.confirm{color:var(--err);border-color:var(--err-line);background:var(--err-bg);
   width:auto;font-size:12px}
+.icon-btn.focus-link{margin-right:auto;width:auto;padding:0 9px;font-size:12px;color:var(--acc);
+  border-color:var(--acc-line);background:var(--acc-l);text-decoration:none}
+.icon-btn.focus-link:hover{background:var(--acc);color:#fff;border-color:var(--acc)}
 .loading{padding:40px 10px;text-align:center;color:var(--muted);font-size:13px}
 .board-error{grid-column:1 / -1;padding:22px;text-align:center;color:var(--err);
   border:1px solid var(--err-line);background:var(--err-bg);border-radius:14px;font-size:13.5px}
@@ -244,7 +248,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/kanban.js" defer></script>
+<script src="/static/kanban.js?v=2" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

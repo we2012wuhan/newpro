@@ -36,7 +36,8 @@ TOOL_META = {
     # 所以这里保持两条、分开筛；href 指到合并页并把 tab 带上，点进去正好落在那一页。
     'five_why': {'name': '5Why 分析法', 'ico': '🔎', 'href': '/ask-hub?tab=why', 'deep': True},
     'socratic': {'name': '苏格拉底提问', 'ico': '💬', 'href': '/ask-hub?tab=soc', 'deep': True},
-    'study-assistant': {'name': '学习模型助手', 'ico': '🧠', 'href': '/study-assistant', 'deep': True},
+    'study-assistant': {'name': '思维导图助手', 'ico': '🧠', 'href': '/study-assistant', 'deep': True},
+    'study-map': {'name': '学习导图', 'ico': '🧭', 'href': '/study-assistant?tab=maps', 'deep': True},
     'reading-practice': {'name': '读书落地', 'ico': '📖', 'href': '/reading-practice', 'deep': True},
     'kolb': {'name': '库博学习圈', 'ico': '🔄', 'href': '/kolb', 'deep': True},
     'ai-chart': {'name': 'AI 生成图表', 'ico': '📊', 'href': '/ai-chart', 'deep': True},
@@ -48,6 +49,7 @@ TOOL_META = {
     'design-assistant': {'name': '页面设计助手', 'ico': '✏️', 'href': '/design-assistant', 'deep': True},
     'web-search': {'name': '联网搜索', 'ico': '🌐', 'href': '/web-search', 'deep': True},
     'image-gen': {'name': 'AI 文生图', 'ico': '🎨', 'href': '/image-gen', 'deep': False},
+    'video-gen': {'name': 'AI 文生视频', 'ico': '🎥', 'href': '/video-gen', 'deep': False},
     # /trip 现在只展示我的地点，旧行程记录仍可汇总，但没有可回看的单条页面。
     'trip': {'name': '出行攻略（旧）', 'ico': '🗺️', 'href': '/trip', 'deep': False},
     '3d-lab': {'name': '3D 小作品实验室', 'ico': '🧊', 'href': '/3d-lab', 'deep': False},
@@ -80,6 +82,30 @@ def _count(value) -> int:
     return len(value) if isinstance(value, list) else 0
 
 
+def _tree_walk(nodes):
+    """按文档顺序遍历 study-map 的嵌套节点，容忍脏数据。"""
+    if not isinstance(nodes, list):
+        return
+    for item in nodes:
+        if not isinstance(item, dict):
+            continue
+        yield item
+        for child in _tree_walk(item.get('children')):
+            yield child
+
+
+def _tree_count(nodes) -> int:
+    return sum(1 for _ in _tree_walk(nodes))
+
+
+def _tree_first_text(nodes) -> str:
+    for item in _tree_walk(nodes):
+        text = _text(item.get('text'), 160)
+        if text:
+            return text
+    return ''
+
+
 def _excerpt(tool: str, payload: dict) -> str:
     """每个工具「当时记的那句核心内容」存在不同字段里，这里统一取出来。"""
     if tool == 'judgement-trainer':
@@ -90,6 +116,8 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(payload.get('ask'))
     if tool == 'study-assistant':
         return _text(payload.get('summary')) or _text(payload.get('topic'))
+    if tool == 'study-map':
+        return _tree_first_text(payload.get('nodes'))
     if tool == 'reading-practice':
         book = _text(payload.get('book'), 40)
         point = _text(payload.get('point'), 120)
@@ -124,6 +152,8 @@ def _excerpt(tool: str, payload: dict) -> str:
     if tool == 'web-search':
         return _text(payload.get('query')) or _text(payload.get('answer'))
     if tool == 'image-gen':
+        return _text(payload.get('prompt'))
+    if tool == 'video-gen':
         return _text(payload.get('prompt'))
     if tool == '3d-lab':
         model = {'tray': '桌面收纳盒', 'stand': '手机支架', 'hook': '洞洞板挂钩',
@@ -223,6 +253,16 @@ def _status(tool: str, payload: dict) -> dict:
         if payload.get('error'):
             label += ' · 有失败'
         return {'tracked': False, 'open': False, 'label': label}
+    if tool == 'video-gen':
+        label = '%s · %s 秒' % (payload.get('resolution') or '480p',
+                                payload.get('duration') or 0)
+        try:
+            size = int(payload.get('fileSize') or 0)
+        except (TypeError, ValueError):
+            size = 0
+        if size > 0:
+            label += ' · %.1f MB' % (size / 1048576.0)
+        return {'tracked': False, 'open': False, 'label': label}
     if tool == 'focus':
         minutes = payload.get('actual_min') if payload.get('actual_min') not in (None, '') else 0
         if payload.get('status') == 'abandoned':
@@ -270,6 +310,9 @@ def _status(tool: str, payload: dict) -> dict:
         status = payload.get('status')
         return {'tracked': True, 'open': status != 'done',
                 'label': {'todo': '待办', 'doing': '进行中', 'done': '已完成'}.get(status, '待办')}
+    if tool == 'study-map':
+        return {'tracked': False, 'open': False,
+                'label': '%s 个节点' % _tree_count(payload.get('nodes'))}
     return {'tracked': False, 'open': False, 'label': ''}
 
 
@@ -351,6 +394,10 @@ def _detail(tool: str, payload: dict) -> list:
             done = payload.get('done') or []
             finished = len([x for x in done if x])
             add('清单', '共 %s 步，已完成 %s 步' % (len(steps), finished))
+    elif tool == 'study-map':
+        add('节点数', '%s 个' % _tree_count(payload.get('nodes')), 8)
+        add('最近修改', payload.get('updatedAt'), 20)
+        add('第一个节点', _tree_first_text(payload.get('nodes')))
     elif tool == 'reading-practice':
         add('书', payload.get('book'), 60)
         add('作者', payload.get('author'), 40)
@@ -445,6 +492,18 @@ def _detail(tool: str, payload: dict) -> list:
         add('生成数量', _count(payload.get('files')), 8)
         add('模型', payload.get('model'), 60)
         add('部分失败', payload.get('error'), 120)
+    elif tool == 'video-gen':
+        add('提示词', payload.get('prompt'))
+        add('比例 / 清晰度', '%s / %s' % (
+            payload.get('ratio') or '16:9',
+            payload.get('resolution') or '480p'), 30)
+        add('时长', '%s 秒' % (payload.get('duration') or 0), 10)
+        add('声音', '开' if payload.get('generateAudio') else '关', 6)
+        add('水印', '开' if payload.get('watermark') else '关', 6)
+        if payload.get('seed'):
+            add('种子', payload.get('seed'), 20)
+        add('模型', payload.get('model'), 60)
+        add('文件大小', payload.get('fileSize'), 12)
     elif tool == 'article':
         add('标题', payload.get('title'), 80)
         add('题材', {'insight': '观点', 'tutorial': '教程', 'story': '故事',

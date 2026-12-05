@@ -117,6 +117,11 @@ textarea{resize:vertical;min-height:86px}
   text-overflow:ellipsis;white-space:nowrap}
 .source-item i{grid-column:2;grid-row:1 / span 2;font-style:normal;font-size:10.5px;color:var(--acc);
   white-space:nowrap;align-self:center}
+.source-item i.tag{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:999px;
+  padding:1px 7px;background:var(--soft)}
+.source-group-h{font-size:10.5px;font-weight:700;color:var(--muted);letter-spacing:.04em;
+  margin:6px 2px 1px}
+.source-group-h:first-child{margin-top:0}
 .source-empty{font-size:11.5px;color:var(--muted);line-height:1.7;padding:4px 2px}
 .start-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;
@@ -279,8 +284,8 @@ textarea{resize:vertical;min-height:86px}
   <section class="hero">
     <div>
       <h1>先坐完这一段，别的事等响铃。</h1>
-      <p>从目标拆解器挑一条今天该做的动作，或者直接写一件要干的事。计时按时间戳走，
-        切标签页、刷新都不会少算；结束后实际分钟会写回那条动作，下一次计划就不再只靠估。</p>
+      <p>从目标拆解器或任务看板挑一条今天该做的事，也可以直接写。计时按时间戳走，
+        切标签页、刷新都不会少算；结束后实际分钟会写回来源，下一次计划就不再只靠估。</p>
     </div>
     <span class="hero-badge">专注 · 执行层</span>
   </section>
@@ -338,11 +343,11 @@ textarea{resize:vertical;min-height:86px}
 
         <div class="source-block">
           <div class="source-head">
-            <span class="lbl">从今天的目标里挑一条</span>
+            <span class="lbl">从今天的目标 / 看板里挑一条</span>
             <button type="button" class="lnk" id="srcRefresh">刷新</button>
           </div>
           <div id="sourceList" class="source-list">
-            <div class="source-empty">正在读取目标拆解器…</div>
+            <div class="source-empty">正在读取目标和看板…</div>
           </div>
         </div>
 
@@ -409,7 +414,7 @@ textarea{resize:vertical;min-height:86px}
           <div><span>打断</span><b id="doneIntr">0 次</b></div>
         </div>
         <div class="wb" id="writebackBox" hidden>
-          <label><input type="checkbox" id="markDone"> 把这条动作标成做完</label>
+          <label><input type="checkbox" id="markDone"> <span id="markDoneLabel">把这条动作标成做完</span></label>
           <p id="wbText"></p>
         </div>
         <label class="field">
@@ -475,10 +480,11 @@ textarea{resize:vertical;min-height:86px}
 
       <section class="card side-card guide-card">
         <div class="card-h">它和别的工具怎么接</div>
-        <p>在「目标拆解器」的监督页，今天该做的动作旁边有「专注」。点过来，任务、产出和预估分钟会带进来；
-          保存后实际分钟写回那条动作，下一次体检会拿真实投入算时间账。</p>
+        <p>「目标拆解器」的动作和「任务看板」里今天该做的任务都能直接带进来。看板任务开始后会移到
+          进行中；保存后实际分钟累计到任务上，勾选还能顺手标完成。</p>
         <div class="links">
           <a href="/goal-split">目标拆解器</a>
+          <a href="/kanban">任务看板</a>
           <a href="/reading-practice">读书落地</a>
           <a href="/overview">记录总览</a>
         </div>
@@ -491,7 +497,7 @@ textarea{resize:vertical;min-height:86px}
 <script src="/static/usage.js" defer></script>
 <script src="/static/quick-ai.js" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
-<script src="/static/focus.js" defer></script>
+<script src="/static/focus.js?v=2" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

@@ -45,7 +45,8 @@ INTR_TEXT_MAX = 80
 PLANNED_MAX = 180
 ACTUAL_MAX = 1440
 BREAK_MAX = 60
-SOURCE_TOOLS = ('goal-split', 'reading-practice')
+SOURCE_TOOLS = ('goal-split', 'reading-practice', 'kanban')
+KANBAN_SOURCE_MAX = 20
 TS_RE = re.compile(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$')
 
 
@@ -295,6 +296,7 @@ def _goal_sources(user: str) -> list:
                     overdue = 0
             minutes = _int(a.get('min'), 5, PLANNED_MAX, 25)
             items.append({
+                'tool': 'goal-split',
                 'rid': row.get('id'),
                 'aid': aid,
                 'task': _clean(a.get('text'), TASK_MAX) or '（这条动作没写内容）',
@@ -308,6 +310,71 @@ def _goal_sources(user: str) -> list:
             })
     items.sort(key=lambda x: (0 if x['overdue'] > 0 else 1, x['on'] or '9999-12-31', x['goal_title']))
     return items[:30]
+
+
+def _kanban_sources(user: str) -> list:
+    """任务看板里现在就能开始的任务：待办/进行中，且不是未来日期。
+
+    已完成的、以及排到未来某天的任务不放进来源列表，避免一屏全是远期计划；
+    这些任务仍然可以从看板卡片直接点「专注」进来。
+    """
+    import kanban  # 延迟导入：kanban 不反向依赖 focus
+
+    rows = storage.list_records('kanban', user, kanban.LIST_MAX)
+    today = _today()
+    labels = dict(kanban.STATUSES)
+    pri_rank = {'high': 0, 'normal': 1, 'low': 2}
+    items = []
+    for row in rows:
+        task = kanban._out(row)
+        if task['status'] not in ('todo', 'doing'):
+            continue
+        day = task.get('day') or ''
+        due = task.get('due') or ''
+        if day and day > today and not (due and due <= today):
+            continue
+
+        overdue = 0
+        if due and due < today:
+            try:
+                overdue = max(0, (date.fromisoformat(today) - date.fromisoformat(due)).days)
+            except ValueError:
+                overdue = 0
+        if due and due < today:
+            bucket = 0          # 截止已经过了
+        elif due and due == today:
+            bucket = 1          # 今天截止
+        elif day and day < today:
+            bucket = 2          # 之前没做完，顺延
+        else:
+            bucket = 3          # 今天或没写日期
+
+        items.append({
+            'tool': 'kanban',
+            'id': task['id'],
+            'task': task['title'] or '（这条任务没写名字）',
+            'note': task['note'],
+            'min': 0,           # 看板没有预估时长，前端保留用户已选的分钟
+            'status': task['status'],
+            'status_label': labels.get(task['status'], '待办'),
+            'priority': task['priority'],
+            'day': day,
+            'due': due,
+            'overdue': overdue,
+            'focus_min': task['focusMin'],
+            'focus_count': task['focusCount'],
+            'focus_at': task['focusAt'],
+            '_bucket': bucket,
+            '_pri': pri_rank.get(task['priority'], 1),
+            '_sortday': due or day or '9999-12-31',
+        })
+
+    items.sort(key=lambda x: (x['_bucket'], x['_pri'], x['_sortday'], -int(x['id'] or 0)))
+    for item in items:
+        item.pop('_bucket', None)
+        item.pop('_pri', None)
+        item.pop('_sortday', None)
+    return items[:KANBAN_SOURCE_MAX]
 
 
 # =============================================================
@@ -335,8 +402,9 @@ def focus_status(request: Request) -> JSONResponse:
 
 @router.get('/focus/api/sources')
 def focus_sources(request: Request) -> JSONResponse:
+    user = _user(request)
     try:
-        items = _goal_sources(_user(request))
+        items = _goal_sources(user) + _kanban_sources(user)
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'items': [], 'message': str(exc)}, status_code=503)
     return JSONResponse({'ok': True, 'items': items})
@@ -381,6 +449,16 @@ async def focus_save(request: Request) -> JSONResponse:
                                         session['actual_min'], mark_done=mark_done,
                                         note=session.get('note') or '')
             except Exception as exc:  # 目标被删了 / 写库失败，都不该让这段专注白记
+                writeback = {'ok': False, 'message': str(exc)[:120]}
+    elif session['source_tool'] == 'kanban' and session['source_id']:
+        if session['actual_min'] > 0 or mark_done:
+            try:
+                from kanban import apply_focus as kanban_apply_focus
+                writeback = kanban_apply_focus(user, session['source_id'], session['actual_min'],
+                                               mark_done=mark_done,
+                                               note=session.get('note') or '',
+                                               at=session.get('ended_at') or '')
+            except Exception as exc:  # 任务被删了 / 写库失败，专注记录仍然保留
                 writeback = {'ok': False, 'message': str(exc)[:120]}
 
     try:

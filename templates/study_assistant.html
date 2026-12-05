@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#8b5cf6">
-<title>学习模型助手</title>
+<title>思维导图助手</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script src="/static/echarts.min.js"></script>
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
@@ -142,6 +142,7 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
 .hide{display:none!important}
 .fadein{animation:fadein .5s ease both}
 </style>
+<link rel="stylesheet" href="/static/study-map.css?v=16">
 <script src="/static/auth-guard.js"></script>
 <script src="/static/quick-ai.js" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
@@ -154,16 +155,23 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
     <div class="logo">
       <div class="mark">🧠</div>
       <div>
-        <h1>学习模型助手</h1>
-        <p class="sub">描述你想学什么 · AI 从三种思维模型拆解成三张学习导图</p>
+        <h1>思维导图助手</h1>
+        <p class="sub">描述你想学什么 · AI 从三种思维模型拆解成三张学习导图 · 也可以自己画</p>
       </div>
     </div>
     <div class="top-right">
-      <span class="badge"><span class="dot"></span>第一性原理 · 金字塔原理 · 贝叶斯定理</span>
       <span class="tb-mount"></span>
     </div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="思维导图助手">
+    <button class="tab is-on" id="tabBtnAssistant" type="button" role="tab"
+            data-tab="assistant" aria-selected="true" aria-controls="tabAssistant">学习拆解</button>
+    <button class="tab" id="tabBtnMaps" type="button" role="tab"
+            data-tab="maps" aria-selected="false" aria-controls="tabMaps">我的导图</button>
+  </nav>
+
+  <div class="tab-panel" id="tabAssistant" role="tabpanel" aria-labelledby="tabBtnAssistant">
   <div class="cols">
     <div class="col-main">
   <section class="card">
@@ -208,17 +216,170 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
       <section id="history"></section>
     </aside>
   </div>
+  </div>
+
+  <div class="tab-panel" id="tabMaps" role="tabpanel" aria-labelledby="tabBtnMaps" hidden>
+    <div class="maps-layout">
+      <aside class="maps-side">
+        <div class="maps-side-head">
+          <div class="maps-side-top">
+            <h3>我的导图</h3>
+            <button class="btn btn-main btn-sm" id="mapNewBtn" type="button">＋ 新建</button>
+          </div>
+          <button class="btn btn-ai btn-sm maps-ai-btn" id="mapAiBtn" type="button">✨ AI 生成导图</button>
+        </div>
+        <select class="maps-picker" id="mapPicker" aria-label="选择导图"></select>
+        <div class="maps-list" id="mapList"></div>
+        <div class="maps-list-err" id="mapListErr" hidden>
+          <div id="mapListErrMsg"></div>
+          <button class="btn btn-ghost btn-sm" id="mapListRetry" type="button">重试</button>
+        </div>
+      </aside>
+      <section class="map-main">
+        <div class="map-toolbar" id="mapToolbar" hidden>
+          <input class="map-title" id="mapTitle" maxlength="80" autocomplete="off"
+                 aria-label="导图标题" placeholder="未命名导图">
+          <span class="map-save" id="mapSaveState"></span>
+          <button class="btn btn-ghost btn-sm" id="mapRetryBtn" type="button" hidden>重试保存</button>
+          <div class="seg" role="group" aria-label="视图">
+            <button class="seg-btn" type="button" data-view="outline">大纲</button>
+            <button class="seg-btn is-on" type="button" data-view="chart">导图</button>
+          </div>
+        </div>
+        <div class="map-empty" id="mapEmpty">
+          <p>还没有导图。新建一张，写下你的第一个主题。</p>
+          <button class="btn btn-main" id="mapEmptyNew" type="button">＋ 新建导图</button>
+        </div>
+        <div class="map-editor" id="mapEditor" hidden>
+          <div class="map-view" id="mapViewOutline" hidden>
+            <div class="map-outline" id="mapOutline"></div>
+            <div class="map-add-row">
+              <button class="btn btn-ghost btn-sm" id="mapAddRoot" type="button">＋ 加一条</button>
+            </div>
+            <p class="map-hint">Enter 新建同级 · Shift+Enter 子节点 · Tab 缩进 · Shift+Tab 提升 · Alt+↑↓ 移动 · 空行按 Backspace 删除（Ctrl+Z 撤销）；行尾的 ＋ / ↳ / × 也能增删</p>
+            <div class="map-stat" id="mapStat"></div>
+          </div>
+          <div class="map-view" id="mapViewChart" data-map-style="candy">
+            <div class="map-stylebar">
+              <span class="map-style-label">样式</span>
+              <div class="style-chips" id="mapStylePick" role="group" aria-label="导图样式">
+                <button class="style-chip is-on" type="button" data-style="candy" aria-pressed="true"><i class="style-dot"></i>糖果</button>
+                <button class="style-chip" type="button" data-style="minimal" aria-pressed="false"><i class="style-dot"></i>极简</button>
+                <button class="style-chip" type="button" data-style="blueprint" aria-pressed="false"><i class="style-dot"></i>蓝图</button>
+                <button class="style-chip" type="button" data-style="neon" aria-pressed="false"><i class="style-dot"></i>霓虹</button>
+              </div>
+              <div class="map-nodebar" id="mapNodeBar">
+                <div class="map-nodebar-row">
+                  <button class="btn btn-ghost btn-sm" id="mapNodeLocateBtn" type="button" disabled>回大纲定位</button>
+                  <button class="btn btn-ghost btn-sm" id="mapAddSiblingBtn" type="button" disabled>＋ 同级</button>
+                  <button class="btn btn-ghost btn-sm" id="mapAddChildBtn" type="button" disabled>＋ 子节点</button>
+                  <button class="btn btn-ghost btn-sm" id="mapUndoBtn" type="button" disabled title="撤销上一次删除（Ctrl+Z）">↶ 撤销</button>
+                  <button class="btn btn-ghost btn-sm map-del" id="mapNodeDelBtn" type="button" disabled>删除</button>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-sm map-fs-btn" id="mapFullscreenBtn" type="button">⛶ 全屏编辑</button>
+            </div>
+            <div class="map-chart-wrap">
+              <div class="map-chart" id="mapChart"></div>
+            </div>
+            <p class="map-hint">点节点选中，双击节点直接改字；右键弹出菜单，有子节点的节点可以折叠 / 展开，也能删除。空白处双击生成一个临时节点，按住「⠿」拖到别的节点旁边，目标节点会被橙色框标出并提示「松手，放到「…」的下级」，这时松手即可，× 或 Esc 取消。选中后按 Tab 或点上方按钮加子节点，也能加同级 / 删除，删错了点「↶ 撤销」或按 Ctrl+Z 恢复。拖动画布移动，滚轮缩放。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="ai-modal" id="mapAiModal" hidden>
+  <div class="ai-backdrop" id="mapAiBackdrop"></div>
+  <div class="ai-dialog" role="dialog" aria-modal="true" aria-labelledby="mapAiHeading">
+    <div class="ai-head">
+      <h3 id="mapAiHeading">✨ AI 生成导图</h3>
+      <button class="ai-x" id="mapAiClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="ai-body">
+      <label class="ai-label" for="mapAiTopic">主题</label>
+      <textarea class="ai-topic" id="mapAiTopic" rows="3" maxlength="800"
+                placeholder="例如：三个月入门数据分析，能独立完成一份业务报表"></textarea>
+      <div class="ai-opts">
+        <label class="ai-opt">用途
+          <select id="mapAiPurpose">
+            <option value="learning" selected>学习路线</option>
+            <option value="project">项目拆解</option>
+            <option value="writing">写作大纲</option>
+            <option value="general">通用</option>
+          </select>
+        </label>
+        <label class="ai-opt">深度
+          <select id="mapAiDepth">
+            <option value="brief">精简（2~3 层）</option>
+            <option value="standard" selected>标准（3~4 层）</option>
+            <option value="deep">详细（4~5 层）</option>
+          </select>
+        </label>
+        <label class="ai-opt">一级分支
+          <select id="mapAiBreadth">
+            <option value="3">3 个</option>
+            <option value="4" selected>4 个</option>
+            <option value="5">5 个</option>
+            <option value="6">6 个</option>
+          </select>
+        </label>
+      </div>
+      <p class="ai-tip">生成约 15~40 秒。结果先预览，点「用这张」才会新建导图，不会覆盖已有内容。</p>
+      <div class="ai-err" id="mapAiErr" hidden></div>
+      <div class="ai-preview" id="mapAiPreview" hidden>
+        <div class="ai-preview-head">
+          <strong id="mapAiPreviewTitle"></strong>
+          <span id="mapAiMeta"></span>
+        </div>
+        <div class="ai-preview-chart" id="mapAiChart"></div>
+      </div>
+    </div>
+    <div class="ai-foot">
+      <button class="btn btn-ghost btn-sm" id="mapAiCancel" type="button">取消</button>
+      <span class="ai-foot-spacer"></span>
+      <button class="btn btn-ghost btn-sm" id="mapAiRegen" type="button" hidden>重新生成</button>
+      <button class="btn btn-main btn-sm" id="mapAiAccept" type="button" hidden>用这张生成导图</button>
+      <button class="btn btn-main btn-sm" id="mapAiRun" type="button">
+        <span class="spinner" id="mapAiSpin"></span><span id="mapAiRunTxt">生成</span>
+      </button>
+    </div>
+  </div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
+/* 深链先切面板，避免先闪一下「学习拆解」再跳「我的导图」。 */
+(function(){
+  try{
+    var q = new URLSearchParams(window.location.search || '');
+    if(q.get('tab') === 'maps' || q.get('m')){
+      document.getElementById('tabAssistant').hidden = true;
+      document.getElementById('tabMaps').hidden = false;
+      var ba = document.getElementById('tabBtnAssistant');
+      var bm = document.getElementById('tabBtnMaps');
+      ba.classList.remove('is-on');
+      ba.setAttribute('aria-selected', 'false');
+      bm.classList.add('is-on');
+      bm.setAttribute('aria-selected', 'true');
+    }
+  }catch(e){}
+})();
+</script>
+
+<script>
 (function(){
 'use strict';
-/* 「记录总览」直接跳过来用的：地址上带 ?r=<记录 id> 就打开那一条 */
+/* 「记录总览」直接跳过来用的：地址上带 ?r=<记录 id> 就打开那一条。
+   「我的导图」页签的地址会带 ?tab=maps&m=<导图 id>（记录总览给的是 &r=），
+   这时 r 不是拆解记录 id，不能拿去请求 /api/plans。 */
 var deepOpened = false;
 function wantRecId(){
   try{
-    var m = /[?&]r=([0-9]+)/.exec(window.location.search || '');
+    var q = window.location.search || '';
+    if(/[?&]tab=maps(?:&|$)/.test(q) || /[?&]m=/.test(q)) return '';
+    var m = /[?&]r=([0-9]+)/.exec(q);
     return m ? m[1] : '';
   }catch(e){ return ''; }
 }
@@ -627,6 +788,7 @@ function init(){
 init();
 })();
 </script>
+<script src="/static/study-map.js?v=21" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

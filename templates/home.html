@@ -105,6 +105,8 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-img .go{background:linear-gradient(135deg,#4f46e5,#8b5cf6);box-shadow:0 8px 20px rgba(79,70,229,.34)}
 .tool.t-gen:hover{border-color:rgba(219,39,119,.62);box-shadow:0 24px 52px rgba(124,58,237,.26)}
 .t-gen .go{background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 8px 20px rgba(124,58,237,.34)}
+.tool.t-vgen:hover{border-color:rgba(79,70,229,.62);box-shadow:0 24px 52px rgba(183,121,31,.24)}
+.t-vgen .go{background:linear-gradient(135deg,#4f46e5,#b7791f);box-shadow:0 8px 20px rgba(79,70,229,.32)}
 .tool.t-pod:hover{border-color:rgba(67,56,202,.62);box-shadow:0 24px 52px rgba(67,56,202,.26)}
 .t-pod .go{background:linear-gradient(135deg,#4338ca,#db2777);box-shadow:0 8px 20px rgba(67,56,202,.34)}
 .tool.t-ds:hover{border-color:rgba(226,109,90,.62);box-shadow:0 24px 52px rgba(226,109,90,.23)}
@@ -619,6 +621,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
         <span class="go">立即打开</span>
       </div>
     </a>
+    <a class="tool t-vgen" data-cat="ai" href="/video-gen">
+      <div class="t-icon">🎥</div>
+      <div class="t-info">
+        <h3>AI 文生视频</h3>
+        <p class="desc">用「主体 + 动作 + 场景 + 镜头」搭提示词，实时体检后调用火山方舟 Seedance 生成 4–30 秒视频；支持 480p 试错、720p 成片，可播放和下载。</p>
+        <span class="go">开始导演</span>
+      </div>
+    </a>
     <a class="tool t-pod" data-cat="ai" href="/podcast">
       <div class="t-icon">🎙️</div>
       <div class="t-info">
@@ -695,8 +705,8 @@ body.is-dragging .tool:not(.dragging){transition:none}
     <a class="tool t-study" data-cat="ai" href="/study-assistant">
       <div class="t-icon">🧠</div>
       <div class="t-info">
-        <h3>学习模型助手</h3>
-        <p class="desc">提出你想学的内容，AI 从第一性原理、金字塔原理、贝叶斯定理拆成三张学习导图，能存下来回看、勾掉做完的步骤。</p>
+        <h3>思维导图助手</h3>
+        <p class="desc">提出你想学的内容，AI 从第一性原理、金字塔原理、贝叶斯定理拆成三张学习导图；也能自己建大纲式导图，随时编辑、自动保存。</p>
         <span class="go">立即打开</span>
       </div>
     </a>
@@ -963,9 +973,24 @@ try{
   hasOrder = !!JSON.parse(localStorage.getItem(OKEY) || 'null');
 }catch(e){}
 
-function catOf(card){ return assign[hrefOf(card)] || defCat[hrefOf(card)] || 'all'; }
+var ORPHAN = '__orphan';   // 分类被隐藏 / 删除后，新卡片可能落在这里
+function knownCat(k){ return k === 'all' || catKeys.indexOf(k) >= 0; }
+function catOf(card){
+  var key = assign[hrefOf(card)] || defCat[hrefOf(card)] || 'all';
+  if(knownCat(key)){ return key; }
+  // 老分类已经不显示了：优先回落卡片自己的默认分类，否则归到「未分类」。
+  // 不能返回一个分类条上不存在的 key，否则「全部」会比各个分类之和多。
+  var fallback = defCat[hrefOf(card)] || 'all';
+  return knownCat(fallback) ? fallback : ORPHAN;
+}
+function ensureOrphan(){
+  var used = cards.some(function(c){ return catOf(c) === ORPHAN; });
+  var at = catKeys.indexOf(ORPHAN);
+  if(used && at < 0){ catKeys.push(ORPHAN); }
+  if(!used && at >= 0){ catKeys.splice(at, 1); if(cat === ORPHAN){ select('all'); } }
+}
 function isFiltered(){ return !!grid.querySelector('.tool.hide'); }
-function labelOf(k){ return names[k] || defName[k] || k; }
+function labelOf(k){ return k === ORPHAN ? '未分类' : (names[k] || defName[k] || k); }
 function select(k){
   cat = k;
   try{ localStorage.setItem(CKEY, k); }catch(e){}
@@ -1096,6 +1121,7 @@ function adopt(res){
   });
   catKeys = domKeys.filter(function(k){ return !hidden[k]; }).concat(custom);
   assign = (d.assign && typeof d.assign === 'object') ? d.assign : {};
+  ensureOrphan();
   if(catKeys.indexOf(cat) < 0){ select('all'); }
   syncChips(); paint(); apply(); syncReset();
 }
@@ -1330,6 +1356,7 @@ if(resetBtn){
   });
 }
 
+ensureOrphan();
 syncChips();
 paint(); apply(); syncReset();
 reload().catch(function(){ /* 接口不通就先用 HTML 默认值撑着，改动时会提示 */ });

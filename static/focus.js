@@ -189,15 +189,48 @@
     });
   }
 
-  /* ---------------- 目标来源 ---------------- */
+  /* ---------------- 来源（目标拆解 / 看板） ---------------- */
+  function toolOf(item) {
+    if (!item) { return ''; }
+    if (item.tool) { return item.tool; }
+    // 兼容旧 localStorage 里没有 tool 的 run.source
+    if (item.rid || item.aid) { return 'goal-split'; }
+    return item.id ? 'kanban' : '';
+  }
+
+  function sourceKey(item) {
+    var tool = toolOf(item);
+    if (tool === 'kanban' && item.id) { return 'kanban:' + item.id; }
+    if (tool === 'goal-split' && item.rid && item.aid) {
+      return 'goal-split:' + item.rid + ':' + item.aid;
+    }
+    return '';
+  }
+
+  function wbSource(src) {
+    if (!src) { return false; }
+    return toolOf(src) === 'kanban' ? !!src.id : !!(src.rid && src.aid);
+  }
+
   function setSource(item) {
     S.source = item || null;
     if (item) {
+      var tool = toolOf(item);
       $('taskIn').value = item.task || '';
-      $('intentIn').value = item.out || '';
-      S.pickedMin = clamp(+item.min || 25, 5, 180);
-      renderMinChips();
-      $('setupMsg').textContent = '已从目标拆解器带入，结束保存后会写回这条动作。';
+      if (tool === 'kanban') {
+        $('intentIn').value = '';
+        if (+item.min >= 5) {
+          S.pickedMin = clamp(+item.min, 5, 180);
+          renderMinChips();
+        }
+        $('setupMsg').textContent = '已从任务看板带入，开始后会把它移到「进行中」。';
+      } else {
+        $('intentIn').value = item.out || '';
+        S.pickedMin = clamp(+item.min || 25, 5, 180);
+        renderMinChips();
+        $('setupMsg').textContent = '已从目标拆解器带入，结束保存后会写回这条动作。';
+      }
+      S.source.note = item.note || '';
     }
     renderChip();
     renderSources();
@@ -225,6 +258,7 @@
     if (!src) { chip.hidden = true; return; }
     chip.hidden = false;
     $('srcChipText').textContent = '关联：' + (src.goal_title || src.task || '目标动作');
+    chip.title = src.note || '';
     var btn = $('clearSourceBtn');
     if (btn) { btn.hidden = S.view === 'break'; }
   }
@@ -233,34 +267,64 @@
     var box = $('sourceList');
     if (!box) { return; }
     if (!S.sourcesLoaded) {
-      box.innerHTML = '<div class="source-empty">正在读取目标拆解器…</div>';
-      return;
-    }
-    if (!S.sources.length) {
-      box.innerHTML = '<div class="source-empty">今天没有到期动作。可以直接自由专注，或者去 ' +
-        '<a href="/goal-split">目标拆解器</a> 先拆一条。</div>';
+      box.innerHTML = '<div class="source-empty">正在读取目标和看板…</div>';
       return;
     }
     var cur = S.source || (S.run && S.run.source) || {};
-    box.innerHTML = S.sources.map(function (it) {
-      var on = cur && String(cur.rid) === String(it.rid) && String(cur.aid) === String(it.aid);
-      var meta = it.goal_title || '目标动作';
-      if (it.overdue > 0) { meta += ' · 逾期 ' + it.overdue + ' 天'; }
-      else if (it.on) { meta += ' · ' + it.on; }
-      else { meta += ' · 没写日期'; }
-      return '<button type="button" class="source-item' + (on ? ' on' : '') +
-        '" data-rid="' + esc(it.rid) + '" data-aid="' + esc(it.aid) + '">' +
-        '<b>' + esc(it.task) + '</b><i>' + it.min + ' 分钟</i>' +
-        '<span>' + esc(meta) + '</span>' +
-        '</button>';
-    }).join('');
-    Array.prototype.forEach.call(box.querySelectorAll('[data-rid]'), function (b) {
+    var curKey = sourceKey(cur);
+    var goals = S.sources.filter(function (it) { return toolOf(it) === 'goal-split'; });
+    var boards = S.sources.filter(function (it) { return toolOf(it) === 'kanban'; });
+    if (!goals.length && !boards.length) {
+      box.innerHTML = '<div class="source-empty">今天没有到期动作，也没有看板未完成任务。可以直接自由专注，或者去 ' +
+        '<a href="/goal-split">目标拆解器</a> / <a href="/kanban">任务看板</a> 加一条。</div>';
+      return;
+    }
+
+    var html = '';
+    if (goals.length) {
+      html += '<div class="source-group-h">目标拆解 · ' + goals.length + '</div>';
+      html += goals.map(function (it) {
+        var key = sourceKey(it);
+        var meta = it.goal_title || '目标动作';
+        if (it.overdue > 0) { meta += ' · 逾期 ' + it.overdue + ' 天'; }
+        else if (it.on) { meta += ' · ' + it.on; }
+        else { meta += ' · 没写日期'; }
+        return '<button type="button" class="source-item' + (curKey === key ? ' on' : '') +
+          '" data-key="' + esc(key) + '">' +
+          '<b>' + esc(it.task) + '</b><i>' + it.min + ' 分钟</i>' +
+          '<span>' + esc(meta) + '</span>' +
+          '</button>';
+      }).join('');
+    }
+    if (boards.length) {
+      html += '<div class="source-group-h">看板任务 · ' + boards.length + '</div>';
+      html += boards.map(function (it) {
+        var key = sourceKey(it);
+        var meta = '';
+        if (it.overdue > 0) { meta = '逾期 ' + it.overdue + ' 天'; }
+        else if (it.due) { meta = '截止 ' + String(it.due).slice(5); }
+        else if (it.day) { meta = String(it.day).slice(5); }
+        if (it.focus_count > 0) {
+          var focus = it.focus_min > 0
+            ? '已专注 ' + it.focus_min + ' 分钟'
+            : '已专注 ' + it.focus_count + ' 段';
+          meta += (meta ? ' · ' : '') + focus;
+        }
+        return '<button type="button" class="source-item' + (curKey === key ? ' on' : '') +
+          '" data-key="' + esc(key) + '" title="' + esc(it.note || '') + '">' +
+          '<b>' + esc(it.task) + '</b><i class="tag">' + esc(it.status_label || '待办') + '</i>' +
+          '<span>' + esc(meta) + '</span>' +
+          '</button>';
+      }).join('');
+    }
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-key]'), function (b) {
       b.onclick = function () {
         if (S.run || S.break) { toast('先结束现在这一段，再换任务。'); return; }
-        var rid = b.getAttribute('data-rid'), aid = b.getAttribute('data-aid');
+        var key = b.getAttribute('data-key');
         var found = null;
         S.sources.forEach(function (it) {
-          if (String(it.rid) === String(rid) && String(it.aid) === String(aid)) { found = it; }
+          if (sourceKey(it) === key) { found = it; }
         });
         if (found) { setSource(found); }
       };
@@ -273,12 +337,22 @@
       .then(function (d) {
         S.sourcesLoaded = true;
         S.sources = (d && d.ok && d.items) ? d.items : [];
-        // 深链带过来的那条可能在别的日期，列表里没有也保留；这里只补上目标标题
-        if (S.source && S.source.rid && S.source.aid && !S.source.goal_title) {
+        // 深链带过来的那条可能在别的日期，列表里没有也保留；这里只补齐展示字段
+        if (S.source && !S.source.goal_title && !S.source.note) {
+          var want = sourceKey(S.source);
           S.sources.forEach(function (it) {
-            if (String(it.rid) === String(S.source.rid) && String(it.aid) === String(S.source.aid)) {
+            if (sourceKey(it) !== want) { return; }
+            if (toolOf(S.source) === 'goal-split') {
               S.source.goal_title = it.goal_title;
               S.source.task = S.source.task || it.task;
+            } else {
+              S.source.day = S.source.day || it.day;
+              S.source.due = it.due;
+              S.source.status = it.status;
+              S.source.note = it.note || '';
+              if (it.status === 'done') {
+                $('setupMsg').textContent = '这条看板任务已经完成，专注记录仍会记下，但不会改状态。';
+              }
             }
           });
         }
@@ -320,7 +394,13 @@
     } else {
       $('recentList').innerHTML = recent.map(function (s) {
         var bad = s.status === 'abandoned';
-        var href = (s.source_tool === 'goal-split' && s.source_id) ? '/goal-split?r=' + s.source_id : '';
+        var href = '';
+        if (s.source_tool === 'goal-split' && s.source_id) {
+          href = '/goal-split?r=' + s.source_id;
+        } else if (s.source_tool === 'kanban' && s.source_id) {
+          var day = String(s.started_at || s.created_at || '').slice(0, 10);
+          href = '/kanban' + (day ? '?day=' + encodeURIComponent(day) : '');
+        }
         var tag = href ? 'a' : 'div';
         var when = String(s.created_at || '').slice(5, 16) || '';
         var sub = when + ' · ' + (bad ? '中断' : '完成') + ' · ' + (s.actual_min || 0) + ' 分钟';
@@ -465,14 +545,22 @@
     savePrefs();
     if (S.source && task !== S.source.task) {
       clearSource(true);
-      $('setupMsg').textContent = '任务改过了，已取消和目标动作的关联。';
+      $('setupMsg').textContent = '任务改过了，已取消和来源的关联。';
     }
-    var source = S.source ? {
-      rid: S.source.rid,
-      aid: S.source.aid,
-      task: S.source.task,
-      goal_title: S.source.goal_title || ''
-    } : null;
+    var source = null;
+    if (S.source) {
+      var tool = toolOf(S.source);
+      source = {
+        tool: tool,
+        id: tool === 'kanban' ? (S.source.id || 0) : 0,
+        rid: tool === 'goal-split' ? S.source.rid : 0,
+        aid: tool === 'goal-split' ? (S.source.aid || '') : '',
+        task: S.source.task,
+        goal_title: S.source.goal_title || '',
+        day: S.source.day || '',
+        status: S.source.status || ''
+      };
+    }
     S.run = {
       v: 1,
       id: uid(),
@@ -494,6 +582,14 @@
       nextStep: ''
     };
     saveActive();
+    if (source && source.tool === 'kanban' && source.id) {
+      // 失败（任务删了 / 已完成 / 跨账号）不影响计时，状态由看板接口自己判断
+      fetch('/kanban/api/tasks/' + encodeURIComponent(source.id) + '/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(function () {});
+    }
     S.source = null;
     history.replaceState(null, '', '/focus');
     unlockAudio();
@@ -581,16 +677,25 @@
     if (!run) { return; }
     var box = $('writebackBox');
     var src = run.source;
-    if (!src || !src.rid || !src.aid) { box.hidden = true; return; }
+    if (!wbSource(src)) { box.hidden = true; return; }
     box.hidden = false;
     var actual = actualOf(run);
+    var board = toolOf(src) === 'kanban';
+    var label = $('markDoneLabel');
+    if (label) {
+      label.textContent = board ? '把这条任务标成完成' : '把这条动作标成做完';
+    }
     var text;
     if (run.status === 'abandoned') {
       text = '这段按中断记录。' + (actual > 0
-        ? '已经坐过的 ' + actual + ' 分钟仍会写回目标，但不会把动作标成完成。'
-        : '不到 1 分钟，不会写回目标。');
+        ? (board
+          ? '已经坐过的 ' + actual + ' 分钟仍会计入这条看板任务的专注累计，但不会标完成。'
+          : '已经坐过的 ' + actual + ' 分钟仍会写回目标，但不会把动作标成完成。')
+        : (board ? '不到 1 分钟，不会写回看板。' : '不到 1 分钟，不会写回目标。'));
     } else {
-      text = '会写回「' + (src.goal_title || '目标') + '」里的这条动作：实际投入 +' + actual + ' 分钟。';
+      text = board
+        ? '会写回看板任务「' + (src.task || '任务') + '」：累计专注 +' + actual + ' 分钟。'
+        : '会写回「' + (src.goal_title || '目标') + '」里的这条动作：实际投入 +' + actual + ' 分钟。';
     }
     $('wbText').textContent = text;
     var mark = $('markDone');
@@ -620,7 +725,7 @@
     $('saveMsg').textContent = '';
     $('saveSessionBtn').disabled = false;
 
-    if (run.source && run.source.rid && run.source.aid) {
+    if (wbSource(run.source)) {
       $('writebackBox').hidden = false;
       $('markDone').checked = !bad && actual >= run.plannedMin * 0.8;
     } else {
@@ -638,6 +743,8 @@
     $('saveMsg').textContent = '保存中…';
     var actual = actualOf(run);
     var status = run.status === 'abandoned' ? 'abandoned' : 'completed';
+    var src = run.source;
+    var srcTool = src ? toolOf(src) : '';
     var payload = {
       task: run.task,
       intent: run.intent || '',
@@ -645,17 +752,17 @@
       planned_min: run.plannedMin,
       actual_min: actual,
       break_min: run.breakMin || 0,
-      source_tool: (run.source && run.source.rid) ? 'goal-split' : '',
-      source_id: (run.source && run.source.rid) || 0,
-      source_action_id: (run.source && run.source.aid) || '',
-      source_title: (run.source && (run.source.goal_title || run.source.task)) || '',
+      source_tool: srcTool,
+      source_id: src ? (srcTool === 'kanban' ? (src.id || 0) : (src.rid || 0)) : 0,
+      source_action_id: srcTool === 'goal-split' ? (src.aid || '') : '',
+      source_title: src ? (src.goal_title || src.task || '') : '',
       interruptions: run.interruptions || [],
       note: $('noteIn').value || '',
       next_step: $('nextIn').value || '',
       started_at: toSql(run.startedAt),
       ended_at: toSql(run.completedAt || Date.now()),
       client_id: run.id,
-      mark_done: !!(run.source && run.source.rid && $('markDone').checked && status === 'completed')
+      mark_done: !!(src && wbSource(src) && $('markDone').checked && status === 'completed')
     };
     fetch('/focus/api/sessions', {
       method: 'POST',
@@ -688,9 +795,11 @@
   }
 
   function showSaved(run, actual, wb, duplicate) {
+    var src = run.source || null;
+    var srcTool = src ? toolOf(src) : '';
     S.after = {
       breakMin: run.breakMin || 0,
-      source: run.source || null,
+      source: src,
       nextStep: run.nextStep || ''
     };
     S.source = null;
@@ -706,18 +815,29 @@
     $('breakStartBtn').textContent = '开始休息 ' + (run.breakMin || 0) + ' 分钟';
     $('breakSkipBtn').textContent = run.nextStep ? '按下一步再来一段' : '再来一段';
     var goal = $('afterGoalLink');
-    if (run.source && run.source.rid) {
+    if (src && srcTool === 'kanban' && src.id) {
       goal.hidden = false;
-      goal.href = '/goal-split?r=' + encodeURIComponent(run.source.rid);
+      goal.textContent = '回看板看这条';
+      var day = src.day || toSql(run.startedAt).slice(0, 10);
+      goal.href = '/kanban' + (day ? '?day=' + encodeURIComponent(day) : '');
+    } else if (src && src.rid) {
+      goal.hidden = false;
+      goal.textContent = '回目标看进度';
+      goal.href = '/goal-split?r=' + encodeURIComponent(src.rid);
     } else {
       goal.hidden = true;
     }
     var hint = duplicate ? '这段之前已经保存过，没有重复记账。' : '已记 ' + actual + ' 分钟。';
     if (wb && wb.ok) {
-      hint += ' 已写回目标：实际投入 ' + (wb.actual || 0) + ' 分钟' +
-        (wb.done ? '，动作已标完成。' : '。');
+      if (srcTool === 'kanban') {
+        hint += ' 已写回看板：累计 ' + (wb.focus_min || 0) + ' 分钟 / ' +
+          (wb.focus_count || 0) + ' 段' + (wb.done ? '，任务已标完成。' : '。');
+      } else {
+        hint += ' 已写回目标：实际投入 ' + (wb.actual || 0) + ' 分钟' +
+          (wb.done ? '，动作已标完成。' : '。');
+      }
     } else if (wb && wb.ok === false) {
-      hint += ' 目标没写成：' + (wb.message || '目标可能已经被删了') + '。';
+      hint += ' 没写成：' + (wb.message || '记录可能已经被删了') + '。';
     }
     if (run.nextStep) { hint += ' 下一段：' + run.nextStep; }
     $('savedHint').textContent = hint;
@@ -829,6 +949,15 @@
       return false;
     }
     S.run = o;
+    // 开始接口可能因为页面跳转没发出去；恢复到计时中时再补一次，done 会被服务端拒绝
+    if ((o.status === 'running' || o.status === 'paused') &&
+        toolOf(o.source) === 'kanban' && o.source.id) {
+      fetch('/kanban/api/tasks/' + encodeURIComponent(o.source.id) + '/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true
+      }).catch(function () {});
+    }
     if (o.status === 'done' || o.status === 'abandoned') {
       if (o.actualMin == null) {
         o.actualMin = o.status === 'abandoned'
@@ -896,15 +1025,32 @@
     var min = parseInt(q.get('min'), 10);
     var rid = parseInt(q.get('rid'), 10);
     var aid = clean(q.get('aid'), 24);
+    var k = parseInt(q.get('k'), 10);
+    var day = clean(q.get('day'), 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { day = ''; }
     if (min >= 5 && min <= 180) { S.pickedMin = min; }
     if (task) { $('taskIn').value = task; }
     if (out) { $('intentIn').value = out; }
-    if (task || out || rid || aid) {
+    if (task || out || rid || aid || k) {
       S.deepLink = true;
       $('setupMsg').textContent = '已经从上一个工具带过来了，确认一下就能开始。';
     }
-    if (rid && aid) {
+    if (k) {
       S.source = {
+        tool: 'kanban',
+        id: k,
+        task: task,
+        note: '',
+        min: min >= 5 && min <= 180 ? min : 0,
+        day: day,
+        status: '',
+        goal_title: ''
+      };
+      $('setupMsg').textContent = '已从任务看板带入，开始后会把它移到「进行中」。';
+      renderChip();
+    } else if (rid && aid) {
+      S.source = {
+        tool: 'goal-split',
         rid: rid,
         aid: aid,
         task: task,
@@ -937,7 +1083,7 @@
     $('breakStartBtn').onclick = startBreak;
     $('breakSkipBtn').onclick = skipBreak;
     $('nextUseBtn').onclick = useNext;
-    $('srcRefresh').onclick = function () { loadSources(); loadStats(); toast('刷新了今天的目标动作。'); };
+    $('srcRefresh').onclick = function () { loadSources(); loadStats(); toast('刷新了目标和看板任务。'); };
     $('clearSourceBtn').onclick = function () { clearSource(false); };
     $('taskIn').addEventListener('input', function () {
       if (!S.source) { return; }
@@ -946,7 +1092,7 @@
       if (!S.source.task) { S.source.task = value; return; }
       if (value !== S.source.task) {
         clearSource(true);
-        if (S.view === 'setup') { $('setupMsg').textContent = '任务改过了，已取消和目标动作的关联。'; }
+        if (S.view === 'setup') { $('setupMsg').textContent = '任务改过了，已取消和来源的关联。'; }
       }
     });
     $('customMin').addEventListener('change', function () {

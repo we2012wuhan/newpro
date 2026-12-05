@@ -231,10 +231,30 @@
       chip.title = (late ? '已逾期：' : '截止日期：') + task.due;
       metaRow.appendChild(chip);
     }
+    var focusMin = +task.focusMin || 0;
+    var focusCount = +task.focusCount || 0;
+    if (focusCount > 0) {
+      var focusChip = metaChip(focusMin > 0
+        ? '专注 ' + focusMin + ' 分钟 · ' + focusCount + ' 段'
+        : '专注 ' + focusCount + ' 段', 'focus-stat');
+      focusChip.title = '累计专注 ' + focusMin + ' 分钟，共 ' + focusCount + ' 段';
+      metaRow.appendChild(focusChip);
+    }
     if (metaRow.childNodes.length) { card.appendChild(metaRow); }
 
     var acts = document.createElement('div');
     acts.className = 'acts';
+
+    if (task.status !== 'done') {
+      var focusLink = document.createElement('a');
+      focusLink.className = 'icon-btn focus-link';
+      focusLink.textContent = '专注';
+      focusLink.title = '去专注台做这件事';
+      focusLink.href = '/focus?k=' + encodeURIComponent(task.id) +
+        '&task=' + encodeURIComponent(task.title) +
+        '&day=' + encodeURIComponent(taskDay(task));
+      acts.appendChild(focusLink);
+    }
 
     var idx = order.indexOf(task.status);
     var left = document.createElement('button');

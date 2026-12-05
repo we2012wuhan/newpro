@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>AI 文生视频</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<style>
+:root{
+  --acc:#4f46e5; --acc-d:#3730a3; --acc-l:#eef0ff; --acc-line:#c7ccff;
+  --gold:#b7791f; --gold-l:#fbf3e2; --gold-line:#ecd6ab;
+  --ink:#1f2430; --text:#4d5666; --muted:#7f8898;
+  --bg:#f7f5ef; --card:#fffdf8; --line:#e6e0d2; --soft:#f3eee3; --field:#fffcf5;
+  --ok:#237a57; --ok-l:#eaf7f0; --ok-line:#c7e9d8;
+  --err:#b8404a; --err-l:#fcedef; --err-line:#edced2;
+  --guide:#fbf7ec;
+  --sh:0 22px 54px -38px rgba(60,50,32,.32);
+  --top:rgba(247,245,239,.93);
+}
+[data-theme="dark"]{
+  --acc:#a5b4fc; --acc-d:#c7d2fe; --acc-l:#1b1f3a; --acc-line:#3c4677;
+  --gold:#e7b96a; --gold-l:#2b2314; --gold-line:#5b4721;
+  --ink:#eef2fa; --text:#c3ccda; --muted:#8d99aa;
+  --bg:#0c1018; --card:#151b26; --line:#293242; --soft:#1b2331; --field:#111823;
+  --ok:#7ed7aa; --ok-l:#12271d; --ok-line:#28513a;
+  --err:#ffa1a8; --err-l:#2b171a; --err-line:#572b31;
+  --guide:#131a24;
+  --sh:0 24px 58px -30px rgba(0,0,0,.86);
+  --top:rgba(12,16,24,.94);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg)}
+body{color:var(--text);font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.65;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(circle at 8% 0%,rgba(79,70,229,.10),transparent 32%),
+    radial-gradient(circle at 94% 6%,rgba(183,121,31,.07),transparent 30%)}
+button,input,select,textarea{font:inherit}
+[hidden]{display:none!important}
+a{color:var(--acc)}
+.topbar{position:sticky;top:0;z-index:30;background:var(--top);backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1420px;margin:0 auto;padding:11px 20px;display:flex;align-items:center;gap:12px}
+.mark{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;
+  color:#fff;font-size:19px;background:linear-gradient(135deg,#4f46e5,#b7791f);
+  box-shadow:0 9px 24px -12px rgba(79,70,229,.9)}
+.brand-text{min-width:0}
+.ttl{font-size:16px;font-weight:720;color:var(--ink);line-height:1.35}
+.sub{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.tb-mount{display:inline-flex;align-items:center}
+.quota-pill{border:1px solid var(--gold-line);background:var(--gold-l);color:var(--gold);
+  border-radius:999px;padding:6px 12px;font-size:12px;font-weight:650;white-space:nowrap}
+.back,.top-link{min-height:38px;display:inline-flex;align-items:center;color:var(--muted);
+  text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:999px;
+  padding:7px 14px;font-size:12.5px;white-space:nowrap;cursor:pointer}
+.back:hover,.top-link:hover{color:var(--ink);border-color:var(--acc-line)}
+.wrap{max-width:1420px;margin:0 auto;padding:20px 20px calc(46px + env(safe-area-inset-bottom))}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin-bottom:14px}
+.hero h1{margin:0;font-size:24px;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
+.hero h1 .tag{font-size:10.5px;vertical-align:middle;margin-left:7px;padding:2px 8px;
+  border-radius:999px;background:var(--acc-l);border:1px solid var(--acc-line);color:var(--acc);
+  letter-spacing:.04em;font-weight:650}
+.hero p{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
+.banner{padding:10px 13px;border:1px solid var(--err-line);background:var(--err-l);color:var(--err);
+  border-radius:12px;font-size:12px;line-height:1.7;margin-bottom:14px}
+.banner.info{border-color:var(--gold-line);background:var(--gold-l);color:var(--gold)}
+.layout{display:grid;grid-template-columns:370px minmax(0,1fr) 292px;gap:14px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
+.form-card{padding:15px;position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto}
+.form-card h2,.viewer-card h2,.guide-card h2{font-size:13px;color:var(--ink);margin:0;font-weight:720}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.section-head .mini{font-size:10.5px;color:var(--muted);font-weight:500}
+.hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.field label,.param-label{font-size:11.5px;color:var(--muted);font-weight:600}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input,textarea,select{width:100%;border:1px solid var(--line);background:var(--field);
+  color:var(--ink);border-radius:10px;padding:8px 10px;outline:none;min-height:38px}
+input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
+  box-shadow:0 0 0 3px rgba(79,70,229,.12)}
+textarea{resize:vertical;min-height:86px;line-height:1.6}
+select{cursor:pointer}
+.readonly{background:var(--soft);color:var(--text);font-size:12px}
+.mode-tabs{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:2px;
+  background:var(--soft);margin-bottom:11px}
+.mode-tab{border:0;background:transparent;color:var(--muted);border-radius:999px;
+  padding:4px 12px;font-size:11.5px;cursor:pointer}
+.mode-tab.active{background:var(--card);color:var(--ink);box-shadow:0 2px 8px -4px rgba(0,0,0,.3)}
+.preset-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px}
+.preset{border:1px solid var(--line);background:var(--field);color:var(--text);border-radius:10px;
+  padding:7px 8px;font-size:11.5px;cursor:pointer;text-align:left;line-height:1.4}
+.preset:hover{border-color:var(--acc-line);color:var(--acc)}
+.preset.active{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc)}
+.preset-hint{font-size:11px;color:var(--muted);line-height:1.65;margin:-3px 0 11px}
+.health{border:1px solid var(--line);background:var(--field);border-radius:12px;padding:10px;
+  margin:2px 0 12px}
+.health-head{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.health-score{font-size:20px;font-weight:760;color:var(--ink);line-height:1}
+.health-grade{font-size:11px;color:var(--muted)}
+.health-grade.ok{color:var(--ok)}
+.health-grade.warn{color:var(--gold)}
+.health-grade.bad{color:var(--err)}
+.health-bar{height:5px;border-radius:999px;background:var(--soft);overflow:hidden;margin-bottom:7px}
+.health-fill{height:100%;width:0;border-radius:999px;background:var(--ok);transition:width .25s,background .25s}
+.issues{margin:0;padding:0;list-style:none;font-size:11px;line-height:1.6}
+.issues li{padding:2px 0 2px 16px;position:relative;color:var(--muted)}
+.issues li::before{content:"";position:absolute;left:3px;top:.62em;width:6px;height:6px;
+  border-radius:50%;background:var(--line)}
+.issues li.bad{color:var(--err)}
+.issues li.bad::before{background:var(--err)}
+.issues li.warn{color:var(--gold)}
+.issues li.warn::before{background:var(--gold)}
+.issues li.good{color:var(--ok)}
+.issues li.good::before{background:var(--ok)}
+.param-block{margin-bottom:9px}
+.param-label{margin-bottom:4px;display:block}
+.seg{display:flex;gap:5px;flex-wrap:wrap}
+.seg button{min-height:32px;border:1px solid var(--line);background:var(--field);color:var(--text);
+  border-radius:9px;padding:4px 9px;font-size:11px;cursor:pointer;display:inline-flex;
+  align-items:center;gap:5px;line-height:1.25}
+.seg button:hover{border-color:var(--acc-line)}
+.seg button.active{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc);font-weight:650}
+.shape{display:inline-block;border:1.5px solid currentColor;border-radius:2px;opacity:.75}
+.seg button .sub2{display:block;font-size:9px;color:var(--muted);font-weight:400}
+.seg button.active .sub2{color:var(--acc)}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--field);
+  margin-bottom:9px;font-size:12px;color:var(--text)}
+.toggle-row small{display:block;font-size:10.5px;color:var(--muted);line-height:1.45}
+.switch{position:relative;width:38px;height:22px;flex:none}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.switch span{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:.18s}
+.switch span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;
+  border-radius:50%;background:var(--card);transition:.18s}
+.switch input:checked+span{background:var(--acc)}
+.switch input:checked+span::after{transform:translateX(16px)}
+.advanced{border-top:1px dashed var(--line);margin:4px 0 10px;padding-top:6px}
+.advanced summary{cursor:pointer;font-size:11.5px;color:var(--muted);padding:3px 0}
+.advanced summary:hover{color:var(--acc)}
+.cost-box{border:1px solid var(--gold-line);background:var(--gold-l);border-radius:11px;
+  padding:9px 10px;margin-bottom:9px}
+.cost-main{font-size:13px;font-weight:700;color:var(--gold)}
+.cost-main b{font-size:17px}
+.cost-note{font-size:10.5px;color:var(--gold);opacity:.9;line-height:1.55;margin-top:2px}
+.quota-line{font-size:10.5px;color:var(--muted);line-height:1.6;margin-bottom:9px}
+.btn{min-height:38px;border:1px solid var(--line);background:var(--card);color:var(--text);
+  border-radius:10px;padding:8px 13px;font-size:12.5px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.btn:hover{border-color:var(--acc-line);color:var(--acc)}
+.btn.primary{background:linear-gradient(135deg,#4f46e5,#b7791f);color:#fff;border-color:transparent;
+  box-shadow:0 10px 22px -14px rgba(79,70,229,.9)}
+.btn.primary:hover{filter:brightness(1.06);color:#fff}
+.btn.ghost{background:var(--field)}
+.btn.danger{color:var(--err);border-color:var(--err-line);background:var(--err-l)}
+.btn[disabled]{opacity:.5;cursor:not-allowed;filter:none}
+.full{width:100%}
+.viewer-card{padding:0;overflow:hidden;min-height:500px}
+.viewer-head{padding:14px 16px;border-bottom:1px solid var(--line);background:var(--soft)}
+.viewer-head .row{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.viewer-head h2{margin:0;font-size:16px;line-height:1.45;word-break:break-word}
+.job-meta{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:4px}
+.pill{font-size:10px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);
+  background:var(--field);color:var(--muted);white-space:nowrap}
+.pill.run{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc)}
+.pill.ok{border-color:var(--ok-line);background:var(--ok-l);color:var(--ok)}
+.pill.bad{border-color:var(--err-line);background:var(--err-l);color:var(--err)}
+.result-empty{padding:72px 24px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.85}
+.result-empty .ico{font-size:40px;line-height:1;margin-bottom:12px}
+.result-empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.result-body{padding:16px}
+.video-box{border:1px solid var(--line);border-radius:13px;background:#070b12;overflow:hidden;
+  min-height:200px;display:grid;place-items:center;margin-bottom:12px}
+.video-box video{display:block;width:100%;max-height:min(62vh,620px);background:#070b12}
+.video-box .placeholder{color:#8d99aa;font-size:12px;padding:44px 20px;text-align:center;line-height:1.7}
+.progress-wrap{margin:2px 0 11px}
+.progress-track{height:8px;border-radius:999px;background:var(--soft);overflow:hidden;border:1px solid var(--line)}
+.progress-bar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#4f46e5,#b7791f);
+  transition:width .35s}
+.progress-text{font-size:11.5px;color:var(--muted);margin-top:5px;display:flex;justify-content:space-between;gap:8px}
+.job-error{border:1px solid var(--err-line);background:var(--err-l);color:var(--err);
+  border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.65;margin-bottom:11px;white-space:pre-wrap}
+.job-note{font-size:11px;color:var(--muted);line-height:1.65;margin-bottom:11px}
+.actions{display:flex;gap:7px;flex-wrap:wrap}
+.prompt-preview{font-size:12px;color:var(--text);line-height:1.7;border:1px solid var(--line);
+  background:var(--field);border-radius:11px;padding:10px;margin-bottom:11px;white-space:pre-wrap;
+  word-break:break-word;max-height:130px;overflow:auto}
+.guide-card{padding:14px;position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto;
+  background:var(--guide)}
+.guide-card>p{margin:4px 0 10px;font-size:11px;color:var(--muted);line-height:1.65}
+.guide-card details{border-bottom:1px solid var(--line);padding:0}
+.guide-card details:last-child{border-bottom:0}
+.guide-card summary{cursor:pointer;font-size:11.5px;font-weight:650;color:var(--ink);
+  padding:8px 0;list-style:none;display:flex;align-items:center;gap:6px}
+.guide-card summary::-webkit-details-marker{display:none}
+.guide-card summary::before{content:"›";color:var(--muted);font-size:14px;transition:transform .15s}
+.guide-card details[open] summary::before{transform:rotate(90deg)}
+.guide-body{font-size:11px;color:var(--muted);line-height:1.75;padding:0 0 9px 14px}
+.guide-body b{color:var(--text);font-weight:650}
+.guide-body .good-line{color:var(--ok)}
+.guide-body .bad-line{color:var(--err)}
+.guide-body code{font-size:10px;background:var(--soft);border:1px solid var(--line);
+  border-radius:4px;padding:0 3px;color:var(--text)}
+.guide-body ul{margin:3px 0 0;padding-left:15px}
+.guide-body li{margin:2px 0}
+.history{margin-top:18px}
+.history-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:0 2px 9px}
+.history-head h2{margin:0;font-size:15px;color:var(--ink)}
+.history-head .meta{font-size:11px;color:var(--muted)}
+.history-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:9px}
+.h-card{position:relative;border:1px solid var(--line);background:var(--card);border-radius:13px;
+  padding:10px 11px 9px;cursor:pointer;text-align:left;color:var(--text);line-height:1.55;
+  transition:border-color .15s,transform .15s;box-shadow:0 6px 18px -18px rgba(0,0,0,.45)}
+.h-card:hover{border-color:var(--acc-line);transform:translateY(-1px)}
+.h-card.active{border-color:var(--acc-line);box-shadow:0 0 0 2px rgba(79,70,229,.13)}
+.h-card .h-top{display:flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap}
+.h-card .h-prompt{font-size:11.5px;color:var(--text);line-height:1.55;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.9em;padding-right:18px}
+.h-card .h-meta{font-size:10.5px;color:var(--muted);margin-top:4px}
+.h-card .h-err{font-size:10.5px;color:var(--err);margin-top:3px;line-height:1.5;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.h-del{position:absolute;right:6px;top:6px;width:23px;height:23px;border-radius:7px;border:0;
+  background:transparent;color:var(--muted);font-size:14px;line-height:1;cursor:pointer;padding:0}
+.h-del:hover{background:var(--err-l);color:var(--err)}
+.empty-box{padding:22px;border:1px dashed var(--line);border-radius:13px;background:var(--field);
+  text-align:center;font-size:12px;color:var(--muted)}
+.foot{margin:20px 0 0;font-size:11px;color:var(--muted);line-height:1.8;text-align:center}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,15px);z-index:80;
+  background:var(--ink);color:var(--bg);border-radius:999px;padding:8px 16px;font-size:12.5px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:var(--err);color:#fff}
+@media (max-width:1240px){
+  .layout{grid-template-columns:360px minmax(0,1fr)}
+  .guide-card{grid-column:1 / -1;position:static;max-height:none}
+}
+@media (max-width:860px){
+  .layout{grid-template-columns:1fr}
+  .form-card,.guide-card{position:static;max-height:none}
+  .topbar-in{padding:10px 14px}
+  .wrap{padding:16px 14px 40px}
+  .hide-sm{display:none}
+  .viewer-card{min-height:360px}
+  .result-empty{padding:48px 18px}
+  .preset-grid{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="mark" aria-hidden="true">🎥</div>
+    <div class="brand-text">
+      <div class="ttl">AI 文生视频</div>
+      <div class="sub hide-sm">Seedance 2.5 Flash · 提示词导演台</div>
+    </div>
+    <div class="top-actions">
+      <div class="quota-pill" id="quotaPill" title="每日视频额度">今日 -- / -- 秒</div>
+      <button class="top-link" id="historyJump" type="button">历史</button>
+      <div class="tb-mount"></div>
+      <a class="back" href="/">← 返回工具箱</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h1>文生视频<span class="tag">Seedance</span></h1>
+      <p>先搭好「主体 + 动作 + 场景 + 镜头 + 光线」，再交给火山方舟生成。左侧有实时提示词体检，右侧是新手导演指南。</p>
+    </div>
+  </section>
+
+  <div class="banner" id="statusBanner" hidden></div>
+
+  <div class="layout">
+    <section class="card form-card" aria-label="提示词导演台">
+      <div class="section-head">
+        <h2>提示词导演台</h2>
+        <span class="mini">从预设开始最快</span>
+      </div>
+      <p class="hint">先点一个预设看结构，再改主体和动作。一次只写一个主要动作、一种镜头运动。</p>
+
+      <div class="preset-grid" id="presetGrid"></div>
+      <p class="preset-hint" id="presetHint">推荐先选「产品广告」或「人物短片」，最容易出稳定结果。</p>
+
+      <div class="mode-tabs" id="promptMode" data-mode="structured">
+        <button class="mode-tab active" type="button" data-mode="structured">结构化</button>
+        <button class="mode-tab" type="button" data-mode="raw">直接写</button>
+      </div>
+
+      <div id="structuredPanel">
+        <div class="field">
+          <label for="fSubject">主体 · 画面里最主要的一个人/物</label>
+          <input id="fSubject" maxlength="120" placeholder="例如：一瓶白色磨砂玻璃香水瓶">
+        </div>
+        <div class="field">
+          <label for="fAction">动作 · 只写一个能看见的动作</label>
+          <input id="fAction" maxlength="120" placeholder="例如：在浅色台面上缓慢旋转">
+        </div>
+        <div class="field">
+          <label for="fScene">场景 · 在哪里、周围有什么</label>
+          <input id="fScene" maxlength="160" placeholder="例如：极简摄影棚，米色背景">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="fCamera">镜头</label>
+            <select id="fCamera">
+              <option value="">不指定</option>
+              <option value="固定镜头">固定镜头</option>
+              <option value="缓慢推近">缓慢推近</option>
+              <option value="缓慢拉远">缓慢拉远</option>
+              <option value="镜头跟随">镜头跟随</option>
+              <option value="环绕拍摄">环绕拍摄</option>
+              <option value="俯拍">俯拍</option>
+              <option value="仰拍">仰拍</option>
+              <option value="特写">特写</option>
+              <option value="全景">全景</option>
+              <option value="中景">中景</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fLight">光线</label>
+            <select id="fLight">
+              <option value="">不指定</option>
+              <option value="自然光">自然光</option>
+              <option value="柔光">柔光</option>
+              <option value="逆光">逆光</option>
+              <option value="晨光">晨光</option>
+              <option value="黄昏光">黄昏光</option>
+              <option value="霓虹光">霓虹光</option>
+              <option value="棚拍柔光">棚拍柔光</option>
+              <option value="暖色灯光">暖色灯光</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="fStyle">风格</label>
+          <select id="fStyle">
+            <option value="">不指定</option>
+            <option value="写实电影感">写实电影感</option>
+            <option value="3D动画">3D 动画</option>
+            <option value="日系动画">日系动画</option>
+            <option value="插画风">插画风</option>
+            <option value="胶片质感">胶片质感</option>
+            <option value="产品广告">产品广告</option>
+            <option value="纪录片">纪录片</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fAvoid">避免出现（可选）· 不想要什么</label>
+          <input id="fAvoid" maxlength="120" placeholder="例如：杂乱文字、多余道具、人物">
+        </div>
+        <div class="field">
+          <label for="promptPreview">最终提示词 · 自动拼好</label>
+          <textarea id="promptPreview" class="readonly" readonly rows="4"
+            placeholder="填写上面的字段后，这里会自动拼成最终提示词"></textarea>
+        </div>
+      </div>
+
+      <div id="rawPanel" hidden>
+        <div class="field">
+          <label for="promptRaw">直接写完整提示词</label>
+          <textarea id="promptRaw" maxlength="2000" rows="8"
+            placeholder="主体，动作，场景，镜头，光线，风格；避免出现：xxx"></textarea>
+        </div>
+        <p class="hint">切换回「结构化」会用左侧字段重新拼提示词，直接写的内容会被覆盖。</p>
+      </div>
+
+      <div class="health" aria-live="polite">
+        <div class="health-head">
+          <span class="health-score" id="healthScore">0</span>
+          <span class="health-grade" id="healthGrade">先写描述</span>
+          <span class="mini" id="promptCount" style="margin-left:auto;font-size:10.5px;color:var(--muted)">0 / 2000</span>
+        </div>
+        <div class="health-bar"><div class="health-fill" id="healthFill"></div></div>
+        <ul class="issues" id="healthList"></ul>
+      </div>
+
+      <span class="param-label">画面比例</span>
+      <div class="seg" id="ratioGroup" role="group" aria-label="画面比例" style="margin-bottom:9px"></div>
+
+      <span class="param-label">清晰度</span>
+      <div class="seg" id="resolutionGroup" role="group" aria-label="清晰度" style="margin-bottom:9px"></div>
+
+      <span class="param-label">时长</span>
+      <div class="seg" id="durationGroup" role="group" aria-label="时长" style="margin-bottom:9px"></div>
+
+      <div class="toggle-row">
+        <div>生成声音<small>环境声、短对白；长对白容易不稳定</small></div>
+        <label class="switch"><input type="checkbox" id="audioToggle" checked><span></span></label>
+      </div>
+
+      <details class="advanced">
+        <summary>高级选项 · 水印 / 种子 / 模型</summary>
+        <div class="toggle-row" style="margin-top:6px">
+          <div>生成水印<small>默认关闭</small></div>
+          <label class="switch"><input type="checkbox" id="watermarkToggle"><span></span></label>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="seedInput">种子 · 可留空</label>
+            <input id="seedInput" type="number" min="0" max="2147483647" step="1" placeholder="留空随机">
+          </div>
+          <div class="field">
+            <label for="modelSelect">模型</label>
+            <select id="modelSelect"></select>
+          </div>
+        </div>
+      </details>
+
+      <div class="cost-box">
+        <div class="cost-main">预计 <b id="costEstimate">¥2.20</b></div>
+        <div class="cost-note" id="costNote">按 480p 约 ¥0.44/秒估算；实际按方舟账单为准。</div>
+      </div>
+      <p class="quota-line" id="quotaLine">每日额度加载中…</p>
+      <button class="btn primary full" id="generateBtn" type="button" disabled>生成视频</button>
+      <p class="hint" style="margin:8px 0 0">提交即占用当日秒数；失败、删除、过期都不返还，请先用 480p 试。</p>
+    </section>
+
+    <section class="card viewer-card" aria-live="polite" aria-label="成片预览">
+      <div class="viewer-head">
+        <div class="row">
+          <h2 id="viewerTitle">还没有生成</h2>
+          <span class="pill" id="statusPill" hidden></span>
+        </div>
+        <div class="job-meta" id="jobMeta"></div>
+      </div>
+      <div class="result-empty" id="resultEmpty">
+        <div class="ico" aria-hidden="true">🎬</div>
+        <b>先把提示词写成能拍出来的画面</b>
+        在左侧选一个预设，补上主体和一个动作，点「生成视频」。<br>
+        生成完成后可在这里播放、下载，或一键回填再次生成。
+      </div>
+      <div class="result-body" id="resultBody" hidden></div>
+    </section>
+
+    <aside class="card guide-card" aria-label="新手导演指南">
+      <h2>新手导演指南</h2>
+      <p>先生成 4–5 秒 480p 试结构，确认动作和镜头对了，再上 720p 做成品。</p>
+
+      <details open>
+        <summary>一句话公式</summary>
+        <div class="guide-body">
+          <b>主体 + 动作 + 场景 + 镜头 + 光线 + 风格 + 约束</b>
+          <p class="good-line">好例：一位穿米色风衣的年轻女性，回头看向镜头并轻轻微笑，傍晚的城市街道，镜头跟随，黄昏光，写实电影感；避免出现：其他行人。</p>
+          <p class="bad-line">反例：电影感，史诗，杰作，4K，超清，美丽，震撼，一位女孩，多个场景。</p>
+          主体只留一个；动作要能看见；不要用“震撼”“电影感”代替内容。
+        </div>
+      </details>
+
+      <details>
+        <summary>镜头词库</summary>
+        <div class="guide-body">
+          <ul>
+            <li><b>固定镜头</b>：画面不动，产品或静态场景最稳。</li>
+            <li><b>缓慢推近 / 拉远</b>：一个方向的运动，适合突出主体。</li>
+            <li><b>镜头跟随</b>：人物或车辆持续移动时用。</li>
+            <li><b>环绕拍摄</b>：适合产品展示，但主体要简单。</li>
+            <li><b>俯拍 / 仰拍 / 特写 / 全景</b>：改变视角和景别。</li>
+          </ul>
+          一次只选一个运动镜头。固定镜头和环绕同时出现，模型会不知道听谁。
+        </div>
+      </details>
+
+      <details>
+        <summary>时长怎么写</summary>
+        <div class="guide-body">
+          <ul>
+            <li><b>4–5 秒</b>：一个动作、一个镜头。适合试提示词。</li>
+            <li><b>6–10 秒</b>：一个连续动作，或两段小变化。</li>
+            <li><b>15–30 秒</b>：写清前 / 中 / 后的变化，但不要写“切镜头”。</li>
+          </ul>
+          时长越长越贵，也越容易动作漂移。先用短视频确认主体和构图。
+        </div>
+      </details>
+
+      <details>
+        <summary>最常见的 5 个错误</summary>
+        <div class="guide-body">
+          <ul>
+            <li>5 秒里塞三四个动作，人物会乱动。</li>
+            <li>同时写“固定镜头”和“环绕”，镜头会打架。</li>
+            <li>堆“电影感、史诗、4K、杰作”，没有具体画面。</li>
+            <li>主体太多：人物、车、宠物、建筑全想要。</li>
+            <li>让模型写清晰中文或 logo，容易乱码。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details>
+        <summary>声音怎么写</summary>
+        <div class="guide-body">
+          打开音频后，可以写环境声或一句短对白，例如：<code>雨声和远处车流声</code>、
+          <code>她说：“慢一点。”</code>。长对白和多角色对话不稳定，
+          先用环境声试；不需要声音就关掉，避免口型对不上。
+        </div>
+      </details>
+
+      <details>
+        <summary>成本与额度</summary>
+        <div class="guide-body">
+          参考价：480p 约 ¥0.44/秒，720p 约 ¥0.99/秒。<br>
+          5 秒 480p ≈ ¥2.20；5 秒 720p ≈ ¥4.95。<br>
+          480p 用来试错，720p 用来出片。实际以方舟账单为准。<br>
+          每日默认 60 秒，提交即占用；失败、删除都不返还。
+        </div>
+      </details>
+    </aside>
+  </div>
+
+  <section class="history" id="historySection">
+    <div class="history-head">
+      <h2>最近生成</h2>
+      <span class="meta" id="historyCount">0 条</span>
+    </div>
+    <div class="history-list" id="historyList"></div>
+    <div class="empty-box" id="historyEmpty">还没有记录。生成第一条视频后会出现在这里。</div>
+  </section>
+
+  <p class="foot">视频由火山方舟 Seedance 生成并保存到本站；生成链接约 24 小时有效，所以成功后会自动转存。请勿上传或生成侵权、违法内容。</p>
+</main>
+
+<div class="toast" id="videoGenToast" role="status" aria-live="polite"></div>
+
+<script src="/static/quick-ai.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
+<script src="/static/usage.js" defer></script>
+<script src="/static/focus-widget.js" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+<script type="module" src="/static/video-gen.js?v=1"></script>
+</body>
+</html>

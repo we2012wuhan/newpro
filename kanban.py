@@ -85,6 +85,13 @@ def _valid_date(text: str) -> bool:
     return True
 
 
+def _non_negative_int(value) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _shape(payload) -> dict:
     """把库里存的 payload 归一化成完整字段：老记录或脏数据也能安全显示。"""
     payload = payload if isinstance(payload, dict) else {}
@@ -102,6 +109,9 @@ def _shape(payload) -> dict:
         'priority': priority if priority in PRIORITY_KEYS else 'normal',
         'day': day,
         'due': due,
+        'focusMin': _non_negative_int(payload.get('focusMin')),
+        'focusCount': _non_negative_int(payload.get('focusCount')),
+        'focusAt': str(payload.get('focusAt') or '')[:19],
         'updatedAt': str(payload.get('updatedAt') or '')[:19],
         'doneAt': str(payload.get('doneAt') or '')[:19],
     }
@@ -200,7 +210,7 @@ async def kanban_create(request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 500)
 
-    item = dict(data)
+    item = _shape(data)
     item['id'] = rec['id']
     item['title'] = title
     item['createdAt'] = rec['created_at']
@@ -305,6 +315,86 @@ def kanban_delete(rid: int, request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 500)
     return JSONResponse({'ok': True})
+
+
+# ---------------- 与专注台对接 ----------------
+@router.post('/kanban/api/tasks/{rid}/start')
+def kanban_start(rid: int, request: Request) -> JSONResponse:
+    """开始专注时把任务从待办挪到进行中；已完成的任务绝不回退。"""
+    user = _user(request)
+    try:
+        row = storage.get_record(user, rid)
+        if not row or row.get('tool') != TOOL:
+            return _error('找不到这条任务。', 404)
+
+        data = _shape(row.get('payload'))
+        if data['status'] == 'done':
+            return JSONResponse({'ok': False, 'status': 'done', 'changed': False,
+                                 'message': '这条任务已经完成了。', 'item': _out(row)})
+        if data['status'] == 'doing':
+            return JSONResponse({'ok': True, 'changed': False, 'item': _out(row)})
+
+        data['status'] = 'doing'
+        data['doneAt'] = ''
+        data['updatedAt'] = storage.now_str()
+        affected = storage.update_record(user, rid, payload=data)
+        if not affected:
+            return _error('这条任务不属于当前账号。', 403)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 500)
+
+    item = _out({'id': rid, 'title': row.get('title'), 'payload': data,
+                 'created_at': row.get('created_at')})
+    return JSONResponse({'ok': True, 'changed': True, 'item': item})
+
+
+def apply_focus(user: str, task_id: int, minutes: int, mark_done: bool = False,
+                note: str = '', at: str = '') -> dict:
+    """专注台保存后回写：累计实际分钟/段数，按需标完成。
+
+    由 focus.py 延迟导入调用；任何失败都只返回 ok=False，不影响专注记录落库。
+    note 只是与 goal_split.apply_focus 的参数对齐，不写进任务备注。
+    """
+    try:
+        task_id = int(task_id)
+    except (TypeError, ValueError):
+        return {'ok': False, 'message': '任务编号不对。'}
+    try:
+        minutes = max(0, min(1440, int(minutes or 0)))
+    except (TypeError, ValueError):
+        minutes = 0
+
+    try:
+        row = storage.get_record(user, task_id)
+    except storage.StorageUnavailable as exc:
+        return {'ok': False, 'message': str(exc)[:120]}
+    if not row or row.get('tool') != TOOL:
+        return {'ok': False, 'message': '这条任务已经不在了。'}
+
+    data = _shape(row.get('payload'))
+    now = storage.now_str()
+    data['focusMin'] += minutes
+    data['focusCount'] += 1
+    data['focusAt'] = str(at or '')[:19] or now
+    data['updatedAt'] = now
+    if mark_done and data['status'] != 'done':
+        data['status'] = 'done'
+        data['doneAt'] = now
+
+    try:
+        affected = storage.update_record(user, task_id, payload=data)
+    except storage.StorageUnavailable as exc:
+        return {'ok': False, 'message': str(exc)[:120]}
+    if not affected:
+        return {'ok': False, 'message': '这条任务已经不在了。'}
+
+    return {
+        'ok': True,
+        'focus_min': data['focusMin'],
+        'focus_count': data['focusCount'],
+        'status': data['status'],
+        'done': data['status'] == 'done',
+    }
 
 
 if __name__ == '__main__':

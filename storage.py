@@ -600,6 +600,47 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_content_lab_searches_user_time "
     "ON content_lab_searches(user, id DESC)",
+    # ---- AI 文生视频：方舟异步任务、远端任务编号和按秒计的额度账本 ----
+    """
+    CREATE TABLE IF NOT EXISTS video_gen_jobs(
+        id              TEXT PRIMARY KEY,
+        user            TEXT NOT NULL,
+        prompt          TEXT NOT NULL,
+        model           TEXT NOT NULL DEFAULT '',
+        ratio           TEXT NOT NULL DEFAULT '16:9',
+        resolution      TEXT NOT NULL DEFAULT '480p',
+        duration        INTEGER NOT NULL DEFAULT 5,
+        generate_audio  INTEGER NOT NULL DEFAULT 1,
+        watermark       INTEGER NOT NULL DEFAULT 0,
+        seed            INTEGER NOT NULL DEFAULT 0,
+        remote_task_id  TEXT NOT NULL DEFAULT '',
+        status          TEXT NOT NULL DEFAULT 'queued',
+        stage           TEXT NOT NULL DEFAULT 'queued',
+        progress        INTEGER NOT NULL DEFAULT 0,
+        file_name       TEXT NOT NULL DEFAULT '',
+        file_size       INTEGER NOT NULL DEFAULT 0,
+        error           TEXT NOT NULL DEFAULT '',
+        created_at      TEXT NOT NULL,
+        started_at      TEXT NOT NULL DEFAULT '',
+        finished_at     TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_video_gen_jobs_user "
+    "ON video_gen_jobs(user, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_video_gen_jobs_status "
+    "ON video_gen_jobs(status, created_at)",
+    """
+    CREATE TABLE IF NOT EXISTS video_gen_usage(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id     TEXT NOT NULL UNIQUE,
+        user       TEXT NOT NULL,
+        seconds    INTEGER NOT NULL DEFAULT 0,
+        resolution TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_video_gen_usage_user "
+    "ON video_gen_usage(user, created_at)",
 )
 
 
@@ -2036,6 +2077,231 @@ def video_upload_expired(user: str, before: str) -> list:
     finally:
         conn.close()
     return [_video_upload_row(row) for row in rows]
+
+
+# ---------------------------------------------------------------
+# video_gen_jobs / video_gen_usage：AI 文生视频（/video-gen）
+#   额度按「秒」记在独立账本里：任务删除、失败、过期都不返还。
+#   远端任务编号单独存：服务重启后可以继续查询同一任务，避免重复计费。
+# ---------------------------------------------------------------
+_VIDEO_GEN_JOB_FIELDS = {
+    'status', 'stage', 'progress', 'remote_task_id', 'file_name', 'file_size',
+    'error', 'started_at', 'finished_at',
+}
+
+
+def _video_gen_job_row(row) -> dict:
+    return dict(row)
+
+
+def video_gen_job_add(user: str, prompt: str, model: str, ratio: str,
+                      resolution: str, duration: int, generate_audio: bool,
+                      watermark: bool, seed: int, daily_limit=None,
+                      since: str = ''):
+    """在同一事务里扣每日秒数并落任务；超额返回 (None, 已用秒数)。"""
+    job_id = uuid.uuid4().hex
+    created = now_str()
+    seconds = int(duration)
+    conn = connect()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute(
+            'SELECT COALESCE(SUM(seconds), 0) AS n FROM video_gen_usage '
+            'WHERE user = ? AND created_at >= ?', (user, str(since or ''))).fetchone()
+        used = int(row['n'] or 0)
+        if daily_limit is not None and used + seconds > int(daily_limit):
+            conn.rollback()
+            return None, used
+        conn.execute(
+            'INSERT INTO video_gen_jobs(id, user, prompt, model, ratio, resolution, '
+            'duration, generate_audio, watermark, seed, remote_task_id, status, stage, '
+            "progress, file_name, file_size, error, created_at, started_at, finished_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,'','queued','queued',0,'',0,'',?,'','')",
+            (job_id, user, prompt, model, ratio, resolution, seconds,
+             1 if generate_audio else 0, 1 if watermark else 0, int(seed or 0), created))
+        conn.execute(
+            'INSERT INTO video_gen_usage(job_id, user, seconds, resolution, created_at) '
+            'VALUES(?,?,?,?,?)',
+            (job_id, user, seconds, resolution, created))
+        conn.commit()
+    except sqlite3.OperationalError as exc:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise StorageUnavailable('创建文生视频任务失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return {
+        'id': job_id, 'user': user, 'prompt': prompt, 'model': model,
+        'ratio': ratio, 'resolution': resolution, 'duration': seconds,
+        'generate_audio': 1 if generate_audio else 0,
+        'watermark': 1 if watermark else 0, 'seed': int(seed or 0),
+        'remote_task_id': '', 'status': 'queued', 'stage': 'queued', 'progress': 0,
+        'file_name': '', 'file_size': 0, 'error': '',
+        'created_at': created, 'started_at': '', 'finished_at': '',
+    }, used
+
+
+def video_gen_job_get(user: str, job_id: str):
+    conn = connect()
+    try:
+        rows = _rows(conn, 'SELECT * FROM video_gen_jobs WHERE id = ? AND user = ?',
+                     (str(job_id), user))
+    finally:
+        conn.close()
+    return _video_gen_job_row(rows[0]) if rows else None
+
+
+def video_gen_job_list(user: str, limit: int = 20) -> list:
+    limit = max(1, min(int(limit or 20), 100))
+    conn = connect()
+    try:
+        rows = _rows(conn, 'SELECT * FROM video_gen_jobs WHERE user = ? '
+                           'ORDER BY rowid DESC LIMIT ?', (user, limit))
+    finally:
+        conn.close()
+    return [_video_gen_job_row(row) for row in rows]
+
+
+def video_gen_job_claim_next():
+    """原子领取最早的一条 queued 任务；远端任务编号保留，供恢复时复用。"""
+    conn = connect()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute(
+            "SELECT * FROM video_gen_jobs WHERE status = 'queued' "
+            'ORDER BY rowid ASC LIMIT 1').fetchone()
+        if not row:
+            conn.rollback()
+            return None
+        started = now_str()
+        conn.execute(
+            "UPDATE video_gen_jobs SET status = 'running', stage = 'claimed', "
+            'progress = 5, started_at = ? WHERE id = ?', (started, row['id']))
+        conn.commit()
+        data = _video_gen_job_row(row)
+        data['status'] = 'running'
+        data['stage'] = 'claimed'
+        data['progress'] = 5
+        data['started_at'] = started
+        return data
+    except sqlite3.OperationalError as exc:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise StorageUnavailable('领取文生视频任务失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def video_gen_job_update(job_id: str, fields: dict) -> int:
+    sets, args = [], []
+    for key, value in (fields or {}).items():
+        if key not in _VIDEO_GEN_JOB_FIELDS:
+            continue
+        sets.append(key + ' = ?')
+        args.append(value)
+    if not sets:
+        return 0
+    args.append(str(job_id))
+    conn = connect()
+    try:
+        cur = conn.execute('UPDATE video_gen_jobs SET ' + ', '.join(sets)
+                           + ' WHERE id = ?', args)
+        conn.commit()
+        return cur.rowcount
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('更新文生视频任务失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def video_gen_job_delete_finished(user: str, job_id: str) -> int:
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'DELETE FROM video_gen_jobs WHERE id = ? AND user = ? '
+            "AND status NOT IN ('queued', 'running')", (str(job_id), user))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
+def video_gen_job_active_count(user: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM video_gen_jobs WHERE user = ? "
+            "AND status IN ('queued', 'running')", (user,)).fetchone()
+        return int(row['n'] or 0)
+    finally:
+        conn.close()
+
+
+def video_gen_job_queued_count(user: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM video_gen_jobs WHERE user = ? "
+            "AND status = 'queued'", (user,)).fetchone()
+        return int(row['n'] or 0)
+    finally:
+        conn.close()
+
+
+def video_gen_seconds_since(user: str, since: str) -> int:
+    """某用户从 since 起预留了多少秒；读 usage 而不是 jobs，删除任务不回血。"""
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT COALESCE(SUM(seconds), 0) AS n FROM video_gen_usage '
+            'WHERE user = ? AND created_at >= ?', (user, since)).fetchone()
+        return int(row['n'] or 0)
+    finally:
+        conn.close()
+
+
+def video_gen_job_recover_running(message: str) -> dict:
+    """重启恢复：有远端 ID 的重新排队查询，没有的直接失败。
+
+    有远端 ID 的任务不能重新创建，否则就是二次扣费；重新领取后
+    worker 只查询同一个方舟任务。
+    """
+    conn = connect()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        requeued = conn.execute(
+            "UPDATE video_gen_jobs SET status = 'queued', stage = 'resuming', "
+            "progress = 10, error = '', finished_at = '' "
+            "WHERE status = 'running' AND remote_task_id <> ''").rowcount
+        failed = conn.execute(
+            "UPDATE video_gen_jobs SET status = 'failed', stage = 'failed', "
+            'error = ?, finished_at = ? WHERE status = '
+            "'running'", (message, now_str())).rowcount
+        conn.commit()
+        return {'requeued': int(requeued or 0), 'failed': int(failed or 0)}
+    except sqlite3.OperationalError as exc:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise StorageUnavailable('恢复文生视频任务失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def video_gen_job_expired(user: str, before: str) -> list:
+    conn = connect()
+    try:
+        rows = _rows(conn, 'SELECT * FROM video_gen_jobs WHERE user = ? AND created_at < ? '
+                           "AND status NOT IN ('queued', 'running') "
+                           'ORDER BY rowid ASC', (user, before))
+    finally:
+        conn.close()
+    return [_video_gen_job_row(row) for row in rows]
 
 
 # ---------------------------------------------------------------

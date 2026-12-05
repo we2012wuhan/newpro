@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 学习模型助手：用户提出「想学什么」→ 分别用第一性原理 / 金字塔原理 / 贝叶斯定理
+# 思维导图助手：用户提出「想学什么」→ 分别用第一性原理 / 金字塔原理 / 贝叶斯定理
 # 对问题做拆分解读 → 返回三棵可绘制思维导图的树形数据，前端用 ECharts tree 展示。
 # 每次拆解存 SQLite（history 表，tool = 'study-assistant'），右侧历史可回看、清单可勾选。
 import json
@@ -388,7 +388,7 @@ async def study_assistant_plan_update(rid: int, request: Request) -> JSONRespons
     user = _user(request)
     try:
         row = storage.get_record(user, rid)
-        if not row:
+        if not row or row.get('tool') != TOOL:
             return JSONResponse({'ok': False, 'message': '找不到这条拆解。'}, status_code=404)
         data = row['payload'] if isinstance(row['payload'], dict) else {}
         if 'done' in patch:
@@ -404,8 +404,12 @@ async def study_assistant_plan_update(rid: int, request: Request) -> JSONRespons
 
 @router.delete('/study-assistant/api/plans/{rid}')
 def study_assistant_plan_delete(rid: int, request: Request) -> JSONResponse:
+    user = _user(request)
     try:
-        changed = storage.delete_record(_user(request), rid)
+        row = storage.get_record(user, rid)
+        if not row or row.get('tool') != TOOL:
+            return JSONResponse({'ok': False, 'message': '找不到这条拆解。'}, status_code=404)
+        changed = storage.delete_record(user, rid)
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'message': str(exc)}, status_code=500)
     if not changed:

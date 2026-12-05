@@ -18,6 +18,10 @@
   ARK_BASE_URL         方舟接口地址，默认北京区 v3                      可选
   ARK_IMAGE_MODEL      默认图片模型，默认 doubao-seedream-5-0-pro-260628   可选
   ARK_IMAGE_MODELS     页面可切换的模型清单，逗号分隔，留空用内置清单       可选
+  ARK_VIDEO_API_KEY    火山方舟（文生视频）的 Key，留空回退 ARK_API_KEY      可选
+  ARK_VIDEO_BASE_URL   方舟视频接口地址，留空回退 ARK_BASE_URL              可选
+  ARK_VIDEO_MODEL      默认视频模型，默认 doubao-seedance-2-5-flash-261115  可选
+  ARK_VIDEO_MODELS     页面可切换的视频模型清单，逗号分隔                   可选
   VOLC_TTS_API_KEY     火山引擎（豆包）语音合成的 Key，不填就只剩浏览器本地朗读   可选
   VOLC_TTS_VOICE       音色 ID，默认 zh_female_vv_uranus_bigtts           可选
   VOLC_TTS_RESOURCE_ID 资源 ID，默认 seed-tts-2.0                        可选
@@ -63,6 +67,13 @@ ENV_ARK_BASE = 'ARK_BASE_URL'
 ENV_ARK_IMAGE_MODEL = 'ARK_IMAGE_MODEL'
 ENV_ARK_IMAGE_MODELS = 'ARK_IMAGE_MODELS'
 
+# 文生视频（火山方舟 / Seedance）：和文生图同账号，Key / Base 都允许单独覆盖，
+# 不填就复用上面那把 ARK_API_KEY，避免用户重复配两份 Key。
+ENV_ARK_VIDEO_KEY = 'ARK_VIDEO_API_KEY'
+ENV_ARK_VIDEO_BASE = 'ARK_VIDEO_BASE_URL'
+ENV_ARK_VIDEO_MODEL = 'ARK_VIDEO_MODEL'
+ENV_ARK_VIDEO_MODELS = 'ARK_VIDEO_MODELS'
+
 # 朗读（火山引擎 / 豆包语音合成）：只有 Key 是必填，不填就回落到浏览器自带语音
 ENV_TTS_KEY = 'VOLC_TTS_API_KEY'
 ENV_TTS_VOICE = 'VOLC_TTS_VOICE'
@@ -107,6 +118,13 @@ _DEFAULT_ARK_IMAGE_MODELS = (
     ('doubao-seedream-5-0-flash-260915', 'Seedream 5.0 Flash', '速度快 · 约 ¥0.12/张'),
     ('doubao-seedream-4-5-251128', 'Seedream 4.5', '均衡 · 约 ¥0.25/张'),
     ('doubao-seedream-4-0-20260415', 'Seedream 4.0', '性价比高 · 约 ¥0.20/张'),
+)
+
+# 文生视频的默认模型。模型 ID 会滚动（带日期后缀），以方舟控制台为准；
+# 下线或改名时设 ARK_VIDEO_MODEL 覆盖即可，不用改代码。
+_DEFAULT_ARK_VIDEO_MODEL = 'doubao-seedance-2-5-flash-261115'
+_DEFAULT_ARK_VIDEO_MODELS = (
+    ('doubao-seedance-2-5-flash-261115', 'Seedance 2.5 Flash', '480p/720p · 4–30 秒'),
 )
 _DEFAULT_IQS_ENDPOINT = 'https://cloud-iqs.aliyuncs.com/search/unified'
 _DEFAULT_IQS_ENGINE_FAST = 'CNLiteBasic'
@@ -489,6 +507,65 @@ def image_gen_ready() -> bool:
 
 def image_gen_missing_hint() -> str:
     return '服务端没有配置火山方舟 Key（%s）' % ENV_ARK_KEY
+
+
+# ---------------- 文生视频（火山方舟 / Seedance） ----------------
+def ark_video_key() -> str:
+    """视频 Key 单独配置时优先，否则复用文生图那把 ARK_API_KEY。"""
+    return (os.environ.get(ENV_ARK_VIDEO_KEY, '').strip()
+            or ark_image_key())
+
+
+def ark_video_base() -> str:
+    return (os.environ.get(ENV_ARK_VIDEO_BASE, '').strip()
+            or ark_image_base()).rstrip('/')
+
+
+def ark_video_model() -> str:
+    return (os.environ.get(ENV_ARK_VIDEO_MODEL, '').strip()
+            or _DEFAULT_ARK_VIDEO_MODEL)
+
+
+def ark_video_models() -> list:
+    """页面能选的视频模型清单，格式同 ARK_IMAGE_MODELS。
+
+    默认模型（ARK_VIDEO_MODEL）不在清单里时自动补到第一项，
+    避免页面没有选项、任务却仍用它。
+    """
+    entries = _model_entries(os.environ.get(ENV_ARK_VIDEO_MODELS, ''),
+                             _DEFAULT_ARK_VIDEO_MODELS)
+    default_id = ark_video_model()
+    if not any(item['id'] == default_id for item in entries):
+        entries.insert(0, {'id': default_id, 'label': default_id,
+                           'note': '默认模型'})
+    seen = set()
+    models = []
+    for item in entries:
+        model_id = item['id']
+        if model_id in seen:
+            continue
+        seen.add(model_id)
+        models.append({
+            'id': model_id,
+            'label': item.get('label') or model_id,
+            'note': item.get('note') or '',
+            'default': model_id == default_id,
+        })
+    return models
+
+
+def ark_video_model_allowed(model_id: str) -> bool:
+    return any(item['id'] == model_id for item in ark_video_models())
+
+
+def video_gen_ready() -> bool:
+    return bool(ark_video_key())
+
+
+def video_gen_missing_hint() -> str:
+    """只说缺哪个变量，绝不返回 Key 本身。"""
+    return ('服务端没有配置火山方舟 Key（%s 或 %s），文生视频不可用'
+            % (ENV_ARK_VIDEO_KEY, ENV_ARK_KEY))
 
 
 # ---------------- 朗读（火山引擎豆包 TTS） ----------------
