@@ -751,17 +751,17 @@
       setStatus('已停止');
     };
     queryEl.onkeydown = function (event) {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-        event.preventDefault();
-        runSearch();
-      }
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      event.preventDefault();
+      runSearch();
     };
     followBtn.onclick = askFollowup;
     followInput.onkeydown = function (event) {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        askFollowup();
-      }
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      askFollowup();
     };
     copyBtn.onclick = copyAnswer;
     exportBtn.onclick = exportMarkdown;
