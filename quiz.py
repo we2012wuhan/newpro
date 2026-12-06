@@ -7,7 +7,7 @@
 #
 # 记录复用 history 表（tool = 'quiz'，按账号隔离），payload 结构：
 #   topic / title / level / material_len / questions[] / attempts[]
-#   questions: type/stem/options/answer/accept/explanation/optionWhy/point
+#   questions: type/stem/options/answer/accept/explanation/optionWhy/point/source
 #   attempts : at/answers/correct/score
 #
 # 错题库 / 收藏存 quiz_wrong、quiz_fav（每题一份快照，原题删了还能复习）：
@@ -15,10 +15,12 @@
 #   quiz_fav 由页面上的星标切换。
 #
 # 环境变量沿用 DEEPSEEK_*（见 model_config.py），不新增配置。
+import datetime
 import json
 import re
 import time
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import requests
@@ -47,6 +49,7 @@ OPTION_MAX = 160
 EXPLAIN_MAX = 800
 WHY_MAX = 200
 POINT_MAX = 80
+SOURCE_MAX = 60         # 来源摘录上限；提示词里要求 40 字以内
 BLANK_MAX = 60
 ACCEPT_MAX = 6
 HISTORY_PAGE = 10
@@ -73,12 +76,15 @@ SYSTEM_PROMPT = '\n'.join([
     '   而且不能所有选项都正确；判断题只判断正误；填空题用 ____ 表示空格，答案为短词或短语。',
     '3. 题干和选项不要出现「以上都对」「以上都不对」这类选项。',
     '4. 解析必须直接说明为什么对、为什么错，不要空话。单选和多选的每个错误选项都要写一句原因。',
-    '5. 不要编造具体引文、数据、人名、年份。资料不足时，出该主题公认的基础知识题，',
-    '   宁可简单也不要编。',
+    '5. 不要编造具体引文、数据、人名、年份；引文只能原样摘自用户给的资料。',
+    '   资料不足时，出该主题公认的基础知识题，宁可简单也不要编。',
     '6. 题目要有代表性：优先覆盖该主题最常考、最容易混淆的知识点，避免偏题怪题。',
     '7. 填空题的 answer 是「可接受答案」数组，第一个是标准答案，其余是等价写法',
     '   （例如中英文、缩写、简写）；不同含义的答案不要混进去。',
     '8. 面向中文用户，专有名词可以保留英文。',
+    '9. 每道题都要写 source（来源）：给了资料时，原样摘一句支撑这道题的原文（最多 40 字，',
+    '   可用「…」省略中间部分，不许改写、不许拼接）；没给资料时写「通用知识（未提供资料）」。',
+    '   source 不要复述题干，也不要写「资料中提到」这种空话。',
 ])
 
 _JSON_TYPES = ','.join('"%s"' % key for key in TYPE_KEYS)
@@ -193,14 +199,18 @@ def _build_prompt(topic, material, plan, level):
         '{"title":"一句话标题","questions":[',
         ' {"type":"single","stem":"题干","options":["选项1","选项2","选项3","选项4"],'
         '"answer":["A"],"explanation":"为什么 A 对、其他错",'
-        '"optionWhy":{"B":"B 为什么错","C":"C 为什么错","D":"D 为什么错"},"point":"考点"},',
+        '"optionWhy":{"B":"B 为什么错","C":"C 为什么错","D":"D 为什么错"},'
+        '"point":"考点","source":"资料原句或通用知识（未提供资料）"},',
         ' {"type":"multiple","stem":"题干","options":["选项1","选项2","选项3","选项4"],'
-        '"answer":["A","C"],"explanation":"...","optionWhy":{"B":"...","D":"..."},"point":"考点"},',
-        ' {"type":"judge","stem":"陈述句","answer":["A"],"explanation":"...","point":"考点"},',
+        '"answer":["A","C"],"explanation":"...","optionWhy":{"B":"...","D":"..."},'
+        '"point":"考点","source":"资料原句或通用知识（未提供资料）"},',
+        ' {"type":"judge","stem":"陈述句","answer":["A"],"explanation":"...",'
+        '"point":"考点","source":"资料原句或通用知识（未提供资料）"},',
         ' {"type":"blank","stem":"含有 ____ 的题干","answer":["标准答案","等价写法"],'
-        '"explanation":"...","point":"考点"}',
+        '"explanation":"...","point":"考点","source":"资料原句或通用知识（未提供资料）"}',
         ']}',
-        '题型只能是 %s 之一；answer 用选项字母；不要输出 JSON 以外的任何文字。' % _JSON_TYPES,
+        '题型只能是 %s 之一；answer 用选项字母；每题的 point 和 source 都要有；'
+        '不要输出 JSON 以外的任何文字。' % _JSON_TYPES,
     ]
     return '\n'.join(lines)
 
@@ -385,6 +395,8 @@ def _normalize_question(raw, allowed):
         'explanation': explanation,
         'optionWhy': _why_map(raw.get('optionWhy') or raw.get('why'), options),
         'point': _clean(raw.get('point') or raw.get('knowledge'), POINT_MAX),
+        'source': _clean(raw.get('source') or raw.get('origin') or raw.get('from'),
+                         SOURCE_MAX),
     }
     return question
 
@@ -455,6 +467,10 @@ def _generate_quiz(topic, material, types, count, level):
     if not data:
         raise QuizError('模型没有返回可读的题目，请重试一次。', 502)
     quiz = _normalize_quiz(data, types, count)
+    if not material:
+        # 没给资料时不允许摘「资料原句」，来源统一标成通用知识。
+        for question in quiz['questions']:
+            question['source'] = '通用知识（未提供资料）'
     quiz.update({
         'version': VERSION,
         'topic': topic,
@@ -528,6 +544,7 @@ def _snapshot(payload, rid, index, question):
         'explanation': question.get('explanation', ''),
         'optionWhy': question.get('optionWhy') or {},
         'point': question.get('point', ''),
+        'source': question.get('source', ''),
     }
 
 
@@ -552,6 +569,7 @@ def _entry_public(row, with_given=False):
         'explanation': data.get('explanation', ''),
         'optionWhy': data.get('optionWhy') or {},
         'point': data.get('point', ''),
+        'source': data.get('source', ''),
     }
     entry = {
         'id': row['id'],
@@ -670,6 +688,7 @@ def _grade_payload(payload, answers):
             'explanation': question.get('explanation', ''),
             'optionWhy': question.get('optionWhy') or {},
             'point': question.get('point', ''),
+            'source': question.get('source', ''),
         })
     total = len(questions)
     score = {
@@ -678,6 +697,329 @@ def _grade_payload(payload, answers):
         'percent': int(round(correct_count * 100.0 / total)) if total else 0,
     }
     return {'score': score, 'items': items, 'answers': stored}
+
+
+# ---------------------------------------------------------
+# 复盘分析：把错题 / 收藏汇总成一份可交给文章工具的资料摘要
+#   不调用模型，全部统计都由服务端按数据确定性计算，避免模型编数字。
+# ---------------------------------------------------------
+ANALYSIS_SOURCES = ('both', 'wrong', 'fav')
+ANALYSIS_SOURCE_LABEL = {'both': '错题 + 收藏', 'wrong': '只看错题', 'fav': '只看收藏'}
+ANALYSIS_PURPOSES = {
+    'review': ('错题复盘', '以这些错题和收藏为依据，复盘薄弱环节、易错模式和可能原因，'
+                          '最后给出具体、可执行的改进建议。'),
+    'knowledge': ('知识梳理', '以这些错题和收藏为线索，梳理相关知识点之间的结构、'
+                            '联系和易混淆之处。'),
+    'plan': ('复习计划', '把这些错题和收藏转化成接下来一到两周可执行的复习计划。'),
+}
+ANALYSIS_DIGEST_MAX = 6000
+ANALYSIS_SAMPLE_MAX = 5
+ANALYSIS_KEYWORD_MAX = 40
+
+
+def _parse_time(value):
+    text = str(value or '').strip()
+    if not text:
+        return None
+    try:
+        return datetime.datetime.strptime(text[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return None
+
+
+def _analysis_entry(row, kind):
+    """把错题 / 收藏行统一成分析用的条目。"""
+    entry = _entry_public(row, with_given=(kind == 'wrong'))
+    data = {
+        'quizId': int(entry['quizId']),
+        'index': int(entry['index']),
+        'title': entry.get('title', '') or entry.get('topic', ''),
+        'topic': entry.get('topic', ''),
+        'type': entry.get('type', ''),
+        'typeLabel': entry.get('typeLabel', ''),
+        'stem': entry.get('stem', ''),
+        'options': entry.get('options') or [],
+        'answer': entry.get('answer') or [],
+        'accept': entry.get('accept') or [],
+        'answerText': entry.get('answerText', ''),
+        'explanation': entry.get('explanation', ''),
+        'optionWhy': entry.get('optionWhy') or {},
+        'point': entry.get('point', ''),
+        'source': entry.get('source', ''),
+        'givenText': entry.get('givenText', '') if kind == 'wrong' else '',
+        'at': entry.get('at', ''),
+        'wrong': kind == 'wrong',
+        'fav': kind == 'fav',
+    }
+    return (data['quizId'], data['index']), data
+
+
+def _collect_analysis(user, sources):
+    """合并错题 / 收藏，按 (quizId, index) 去重；同题保留两边的来源标记。"""
+    buckets = {}
+    if sources in ('both', 'wrong'):
+        for row in storage.quiz_wrong_list(user):
+            key, data = _analysis_entry(row, 'wrong')
+            buckets[key] = data
+    if sources in ('both', 'fav'):
+        for row in storage.quiz_fav_list(user):
+            key, data = _analysis_entry(row, 'fav')
+            current = buckets.get(key)
+            if not current:
+                buckets[key] = data
+                continue
+            current['fav'] = True
+            if data['at'] > current['at']:
+                current['at'] = data['at']
+    return list(buckets.values())
+
+
+def _analysis_filter(entries, days, keyword):
+    needle = _norm_text(keyword)
+    cutoff = None
+    if days:
+        cutoff = datetime.datetime.now() - datetime.timedelta(days=days)
+    result = []
+    for entry in entries:
+        if cutoff:
+            when = _parse_time(entry['at'])
+            if not when or when < cutoff:
+                continue
+        if needle:
+            hay = ' '.join([
+                entry['stem'], entry['point'], entry['source'], entry['topic'],
+                entry['title'], entry['explanation'], entry['givenText'],
+            ] + [str(item.get('text', '')) for item in entry['options']])
+            if needle not in _norm_text(hay):
+                continue
+        result.append(entry)
+    return result
+
+
+def _analysis_stats(entries):
+    type_counts = Counter(entry['type'] for entry in entries)
+    quiz_map = {}
+    points = Counter()
+    for entry in entries:
+        quiz = quiz_map.setdefault(entry['quizId'], {
+            'id': entry['quizId'],
+            'title': entry['title'] or '未命名试卷',
+            'n': 0,
+        })
+        quiz['n'] += 1
+        if entry['point']:
+            points[entry['point']] += 1
+    quizzes = sorted(quiz_map.values(), key=lambda item: (-item['n'], item['title']))
+    times = [entry['at'] for entry in entries if entry['at']]
+    return {
+        'wrong': sum(1 for entry in entries if entry['wrong']),
+        'fav': sum(1 for entry in entries if entry['fav']),
+        'unique': len(entries),
+        'overlap': sum(1 for entry in entries if entry['wrong'] and entry['fav']),
+        'quizCount': len(quiz_map),
+        'typeCounts': [{'key': key, 'label': TYPE_LABEL.get(key, key),
+                        'n': type_counts[key]}
+                       for key in TYPE_KEYS if type_counts.get(key)],
+        'points': [{'text': text, 'n': n} for text, n in points.most_common(8)],
+        'quizzes': quizzes[:8],
+        'span': {'from': min(times)[:10] if times else '',
+                 'to': max(times)[:10] if times else ''},
+    }
+
+
+def _analysis_sample(entry):
+    return {
+        'stem': entry['stem'],
+        'typeLabel': entry['typeLabel'] or entry['type'],
+        'point': entry['point'],
+        'source': entry['source'],
+        'sources': [key for key in ('wrong', 'fav') if entry[key]],
+        'givenText': entry['givenText'],
+        'answerText': entry['answerText'],
+        'title': entry['title'],
+        'index': entry['index'] + 1,
+    }
+
+
+def _analysis_digest(entries, stats, sources, days, keyword, purpose):
+    purpose_label, purpose_hint = ANALYSIS_PURPOSES.get(
+        purpose, ANALYSIS_PURPOSES['review'])
+    scope = []
+    if keyword:
+        scope.append('关键词「%s」' % keyword)
+    scope.append('近 %d 天' % days if days else '全部时间')
+    lines = [
+        '【错题与收藏分析摘要】',
+        '生成时间：' + time.strftime('%Y-%m-%d %H:%M:%S'),
+        '筛选范围：%s；来源：%s' % ('，'.join(scope),
+                                  ANALYSIS_SOURCE_LABEL.get(sources, '错题 + 收藏')),
+        '样本：去重后共 %d 道题（错题 %d、收藏 %d，重叠 %d），来自 %d 套练习。'
+        % (stats['unique'], stats['wrong'], stats['fav'],
+           stats['overlap'], stats['quizCount']),
+    ]
+    if stats['typeCounts']:
+        lines.append('题型分布：' + '，'.join(
+            '%s %d' % (item['label'], item['n']) for item in stats['typeCounts']))
+    if stats['points']:
+        lines.append('高频考点：' + '，'.join(
+            '%s（%d 次）' % (item['text'], item['n'])
+            for item in stats['points'][:6]))
+    if stats['span']['from']:
+        lines.append('题目时间跨度：%s 至 %s。'
+                     % (stats['span']['from'], stats['span']['to']))
+    if stats['quizzes']:
+        parts = ['《%s》%d 道' % (item['title'], item['n'])
+                 for item in stats['quizzes'][:5]]
+        if stats['quizCount'] > 5:
+            parts.append('等 %d 套' % stats['quizCount'])
+        lines.append('涉及练习：' + '；'.join(parts) + '。')
+
+    lines += [
+        '',
+        '【数据口径】',
+        '1. 错题库只保留当前仍答错的题；某题答对后会自动移出，因此「错题数」是当前遗留量，'
+        '不是历史错误率，也不能反推曾经错过多。',
+        '2. 收藏没有记录收藏原因，收藏题不一定是错题；可以把收藏理解为「主动标记的重点」。',
+        '3. 日期取最近一次答错或收藏时间；筛选只影响摘要样本，不改变原始记录。',
+    ]
+    if stats['wrong']:
+        lines.append('4. 摘要里的「你的作答」来自最近一次答错；重复答错会覆盖旧作答。')
+    lines += [
+        '',
+        '【文章目标】%s：%s' % (purpose_label, purpose_hint),
+        '写文章时必须区分「样本事实」和「推断」：数字和题目都来自上面的样本，'
+        '不要编造样本之外的统计数据、分数、学习时长或研究结论。',
+    ]
+
+    leads = []
+    if stats['quizzes']:
+        top = stats['quizzes'][0]
+        if top['n'] >= 2:
+            leads.append('练习《%s》聚集了 %d 道题，可以单独展开分析。'
+                         % (top['title'], top['n']))
+    if stats['typeCounts']:
+        top_type = max(stats['typeCounts'], key=lambda item: item['n'])
+        leads.append('%s最多（%d 道），可讨论这类题型的易错点。'
+                     % (top_type['label'], top_type['n']))
+    if stats['points']:
+        leads.append('考点最集中在：%s。'
+                     % '、'.join(item['text'] for item in stats['points'][:4]))
+    if stats['overlap']:
+        leads.append('有 %d 道题既答错又收藏，可以作为重点中的重点。'
+                     % stats['overlap'])
+    if leads:
+        lines += ['', '【可用的分析线索】'] + ['- ' + item for item in leads]
+    lines.append('')
+
+    budget = ANALYSIS_DIGEST_MAX - 60
+    total = len('\n'.join(lines))
+
+    def push(block):
+        nonlocal total
+        size = sum(len(item) + 1 for item in block)
+        if total + size > budget:
+            return False
+        lines.extend(block)
+        total += size
+        return True
+
+    wrong_items = [entry for entry in entries if entry['wrong']]
+    fav_items = [entry for entry in entries if entry['fav'] and not entry['wrong']]
+    if wrong_items and push(['【代表性错题】']):
+        for number, entry in enumerate(wrong_items[:ANALYSIS_SAMPLE_MAX], 1):
+            block = [
+                '%d. [%s] %s' % (number, entry['typeLabel'] or entry['type'],
+                                 entry['stem']),
+                '   你的作答：' + (entry['givenText'] or '未作答'),
+                '   正确答案：' + (entry['answerText'] or ''),
+            ]
+            if entry['point']:
+                block.append('   考点：' + entry['point'])
+            if entry['source']:
+                block.append('   材料来源：' + entry['source'])
+            if entry['explanation']:
+                block.append('   解析：' + entry['explanation'][:160])
+            block.append('   题目：《%s》第 %d 题'
+                         % (entry['title'] or '未命名试卷', entry['index'] + 1))
+            if not push(block):
+                break
+        if len(wrong_items) > ANALYSIS_SAMPLE_MAX:
+            push(['（其余 %d 道错题未逐条展开，可用统计和考点分布归纳。）'
+                  % (len(wrong_items) - ANALYSIS_SAMPLE_MAX)])
+    if fav_items and push(['', '【代表性收藏】']):
+        for number, entry in enumerate(fav_items[:ANALYSIS_SAMPLE_MAX], 1):
+            block = [
+                '%d. [%s] %s' % (number, entry['typeLabel'] or entry['type'],
+                                 entry['stem']),
+                '   正确答案：' + (entry['answerText'] or ''),
+            ]
+            if entry['point']:
+                block.append('   考点：' + entry['point'])
+            if entry['source']:
+                block.append('   材料来源：' + entry['source'])
+            block.append('   题目：《%s》第 %d 题'
+                         % (entry['title'] or '未命名试卷', entry['index'] + 1))
+            if not push(block):
+                break
+
+    digest = '\n'.join(lines).strip()
+    if len(digest) > ANALYSIS_DIGEST_MAX:
+        digest = digest[:ANALYSIS_DIGEST_MAX - 1].rstrip() + '…'
+    return digest
+
+
+def _analysis_title(stats, keyword, days, purpose):
+    scope = keyword or ''
+    if not scope and stats['quizCount'] == 1 and stats['quizzes']:
+        scope = '《%s》' % stats['quizzes'][0]['title']
+    if not scope:
+        scope = '近 %d 天' % days if days else '我的练习'
+    if purpose == 'knowledge':
+        return '%s：从错题和收藏梳理考点' % scope
+    if purpose == 'plan':
+        return '%s：把错题变成复习计划' % scope
+    return '%s：错题复盘与薄弱点分析' % scope
+
+
+def _build_analysis_brief(user, sources, days, keyword, purpose):
+    entries = _collect_analysis(user, sources)
+    entries = _analysis_filter(entries, days, keyword)
+    entries.sort(key=lambda entry: (entry['at'] or '', entry['quizId'], entry['index']),
+                 reverse=True)
+    stats = _analysis_stats(entries)
+    digest = _analysis_digest(entries, stats, sources, days, keyword, purpose)
+    title = _analysis_title(stats, keyword, days, purpose)
+    warnings = []
+    if not entries:
+        warnings.append('没有符合条件的题目。可以先在错题库 / 收藏里攒几道，'
+                        '或者把时间范围和关键词放宽。')
+    elif stats['unique'] < 4:
+        warnings.append('样本只有 %d 道，文章里的结论只能当线索，不要写成普遍规律。'
+                        % stats['unique'])
+    if stats['wrong']:
+        warnings.append('错题库只保留当前仍答错的题，答对会自动移出；数量不是历史错误率。')
+    return {
+        'sources': sources,
+        'sourceLabel': ANALYSIS_SOURCE_LABEL.get(sources, '错题 + 收藏'),
+        'days': days,
+        'keyword': keyword,
+        'purpose': purpose,
+        'purposeLabel': ANALYSIS_PURPOSES.get(purpose, ANALYSIS_PURPOSES['review'])[0],
+        'genre': 'review',
+        'title': title,
+        'topic': title,
+        'stats': stats,
+        'samples': {
+            'wrong': [_analysis_sample(entry) for entry in entries
+                      if entry['wrong']][:ANALYSIS_SAMPLE_MAX],
+            'fav': [_analysis_sample(entry) for entry in entries
+                    if entry['fav'] and not entry['wrong']][:3],
+        },
+        'digest': digest,
+        'materialLen': len(digest),
+        'empty': not entries,
+        'warnings': warnings,
+    }
 
 
 # ---------------------------------------------------------
@@ -986,6 +1328,34 @@ def quiz_fav_delete(fid: int, request: Request):
     if not changed:
         return JSONResponse({'ok': False, 'msg': '找不到这条收藏。'}, status_code=404)
     return JSONResponse({'ok': True})
+
+
+@router.post('/quiz/api/analysis-brief')
+async def quiz_analysis_brief(request: Request):
+    """把当前账号的错题 / 收藏汇总成文章工具能直接用的摘要。"""
+    user = _user(request)
+    payload = await _body(request)
+    sources = str(payload.get('sources') or 'both').strip().lower()
+    if sources not in ANALYSIS_SOURCES:
+        return JSONResponse({'ok': False, 'msg': '分析范围参数不正确。'}, status_code=400)
+    try:
+        days = int(payload.get('days') or 0)
+    except (TypeError, ValueError, OverflowError):
+        days = 0
+    days = max(0, min(365, days))
+    keyword = _clean(payload.get('keyword'), ANALYSIS_KEYWORD_MAX)
+    purpose = str(payload.get('purpose') or 'review').strip().lower()
+    if purpose not in ANALYSIS_PURPOSES:
+        purpose = 'review'
+    try:
+        brief = await run_in_threadpool(
+            _build_analysis_brief, user, sources, days, keyword, purpose)
+    except storage.StorageUnavailable as exc:
+        return JSONResponse({'ok': False, 'msg': str(exc)}, status_code=503)
+    except Exception:
+        return JSONResponse({'ok': False, 'msg': '分析摘要生成失败，请稍后重试。'},
+                            status_code=500)
+    return JSONResponse({'ok': True, 'brief': brief})
 
 
 if __name__ == '__main__':

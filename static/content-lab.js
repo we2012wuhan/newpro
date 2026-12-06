@@ -10,6 +10,8 @@
     items: [],
     counts: {},
     history: [],
+    watchReviews: [],
+    watchReview: null,
     libFilter: '',
     statuses: [
       { id: 'idea', label: '灵感' },
@@ -66,20 +68,25 @@
 
   function cacheRefs() {
     [
-      'budgetPill', 'labBanner', 'budgetInfo', 'cacheInfo', 'llmInfo', 'callInfo',
-      'profileMini', 'profileOpen', 'profileDialog', 'profileForm', 'profileClose',
+      'labBanner', 'profileOpen', 'profileDialog', 'profileForm', 'profileClose',
       'profileCancel', 'pfNiche', 'pfAudience', 'pfStyle', 'pfTaboo', 'pfGoal',
       'pfPlatforms',
       'radarForm', 'radarKeyword', 'radarPlatforms', 'radarPlatformAll',
       'radarPlatformClear', 'radarDays', 'radarLimit',
-      'radarBtn', 'radarCostHint', 'radarPlatformHint', 'radarTitle', 'radarMeta', 'radarTopics',
+      'radarBtn', 'radarPlatformHint', 'radarTitle', 'radarMeta', 'radarTopics',
       'radarEmpty', 'radarList', 'breakdownForm', 'breakdownUrl', 'breakdownBtn',
       'breakdownStatus', 'breakdownResult', 'bdBadges', 'bdTitle', 'bdMeta',
       'bdOpen', 'bdWrite', 'bdForce', 'bdAnalysis', 'bdStatus', 'bdTags', 'bdNote',
       'bdSave', 'libFilters', 'libRefresh', 'libEmpty', 'libList', 'libCount',
+      'watchForm', 'watchUrl', 'watchPaste', 'watchTitle', 'watchVerdictPicks', 'watchConfidence',
+      'watchConfidenceVal', 'watchWatched', 'watchFirstTake', 'watchContent',
+      'watchContentCount', 'watchComments', 'watchBtn', 'watchEmpty', 'watchStatus',
+      'watchResult', 'watchBadges', 'watchTitleText', 'watchMeta', 'watchOpen',
+      'watchAnalysis', 'watchHistoryMeta', 'watchRefresh', 'watchHistoryEmpty',
+      'watchHistoryList',
       'histMeta', 'histRefresh', 'histClear', 'histEmpty', 'histList', 'histCount',
       'downloadForm', 'downloadUrl', 'downloadBtn', 'downloadDetected',
-      'downloadCostHint', 'downloadEmpty', 'downloadResult', 'dlBadges',
+      'downloadEmpty', 'downloadResult', 'dlBadges',
       'dlTitle', 'dlMeta', 'dlPreview', 'dlActions',
       'labToast',
     ].forEach((id) => { refs[id] = $(id); });
@@ -312,19 +319,6 @@
 
   function renderPlatformHint() {
     const specs = selectedSpecs();
-    if (refs.radarCostHint) {
-      if (!specs.length) {
-        refs.radarCostHint.textContent = '至少选一个平台才能扫描。';
-      } else if (specs.length === 1) {
-        refs.radarCostHint.textContent = specs[0].label + '约 ¥' + money(specs[0].searchCost) +
-          ' / 次；相同查询 6 小时内重复不计费。';
-      } else {
-        const total = specs.reduce((sum, spec) => sum + Number(spec.searchCost || 0), 0);
-        refs.radarCostHint.textContent = specs
-          .map((spec) => spec.label + ' ¥' + money(spec.searchCost)).join(' + ') +
-          '，合计约 ¥' + money(total) + ' / 次；缓存命中的平台不计费。';
-      }
-    }
     if (!refs.radarPlatformHint) return;
     if (!specs.length) {
       refs.radarPlatformHint.textContent = '至少选一个平台才能扫描。';
@@ -357,21 +351,6 @@
 
   function renderStatus() {
     const st = state.status || {};
-    const budget = Number(st.budget || 0);
-    const spent = Number(st.spentToday || 0);
-    if (budget > 0) {
-      refs.budgetPill.textContent = '今日 ¥' + money(spent) + ' / ¥' + money(budget);
-      refs.budgetInfo.textContent = '今日预算：已用 ¥' + money(spent) +
-        '，剩余 ¥' + money(st.remaining || 0);
-    } else {
-      refs.budgetPill.textContent = '今日 ¥' + money(spent) + ' · 不限';
-      refs.budgetInfo.textContent = '今日已花 ¥' + money(spent) + '（未设预算上限）';
-    }
-    refs.cacheInfo.textContent = '查询缓存 ' + (st.cacheHours || 6) + ' 小时';
-    refs.callInfo.textContent = '今日 ' + Number(st.callsToday || 0) + ' 次真实调用';
-    refs.llmInfo.textContent = st.llmReady
-      ? 'AI 拆解：文本模型可用'
-      : 'AI 拆解：未配文本模型，自动用规则版';
 
     if (refs.labBanner) {
       if (st.ready === false) {
@@ -392,16 +371,10 @@
     renderPlatformSelect();
     renderPlatformHint();
     renderPlatformPicks();
-    if (refs.downloadCostHint) {
-      const cost = Number(st.downloadCost || 0.06);
-      const maxMb = Number(st.downloadMaxMb || 2048);
-      refs.downloadCostHint.textContent = 'RedFox 下载解析约 ¥' + money(cost) +
-        ' / 次，单条最大 ' + maxMb + ' MB。支持抖音、B站、小红书、快手、视频号、微博；' +
-        '今日头条和海外平台暂未开放。小红书请粘贴 App 里「分享 → 复制链接」的完整文案。';
-    }
   }
 
   function renderProfileMini() {
+    if (!refs.profileMini) return;
     const p = state.profile || {};
     const bits = [];
     if (p.niche) bits.push(String(p.niche).slice(0, 36));
@@ -441,14 +414,14 @@
 
   // ---------------- 页签 ----------------
   function switchTab(tab, updateUrl = true) {
-    const valid = ['radar', 'breakdown', 'library', 'history', 'download'];
+    const valid = ['radar', 'breakdown', 'watch', 'library', 'history', 'download'];
     const next = valid.includes(tab) ? tab : 'radar';
     document.querySelectorAll('.lab-tab').forEach((button) => {
       const on = button.dataset.tab === next;
       button.classList.toggle('on', on);
       button.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    ['radar', 'breakdown', 'library', 'history', 'download'].forEach((key) => {
+    ['radar', 'breakdown', 'watch', 'library', 'history', 'download'].forEach((key) => {
       $('panel-' + key).hidden = key !== next;
     });
     if (updateUrl) {
@@ -457,6 +430,7 @@
       else url.searchParams.set('tab', next);
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
+    if (next === 'watch') loadWatchReviews();
     if (next === 'library') loadLibrary();
     if (next === 'history') loadHistory();
     if (next === 'download') renderDownloadDetect();
@@ -910,6 +884,353 @@
       return;
     }
     window.location.href = '/article?from=idea';
+  }
+
+  // ---------------- 观看判断 ----------------
+  function syncWatchVerdict() {
+    if (!refs.watchVerdictPicks) return;
+    refs.watchVerdictPicks.querySelectorAll('label').forEach((label) => {
+      const input = label.querySelector('input');
+      label.classList.toggle('on', !!(input && input.checked));
+    });
+  }
+
+  function syncWatchCount() {
+    if (!refs.watchContentCount) return;
+    refs.watchContentCount.textContent = refs.watchContent.value.length + ' / 6000';
+  }
+
+  function watchAlignPill(alignment) {
+    const align = alignment || {};
+    if (!align.key) return el('span', 'watch-align-pill', '未记录第一判断');
+    return el('span', 'watch-align-pill ' + align.key, align.label || '');
+  }
+
+  function watchScoreClass(score) {
+    if (score >= 4) return 'good';
+    if (score >= 3) return 'mid';
+    return 'low';
+  }
+
+  function renderWatchResult(data) {
+    const item = data.item || {};
+    const review = data.review || {};
+    refs.watchEmpty.hidden = true;
+    refs.watchStatus.hidden = true;
+    refs.watchResult.hidden = false;
+
+    clear(refs.watchBadges);
+    if (item.platform) refs.watchBadges.append(platformPill(item.platform, item.platformLabel));
+    else refs.watchBadges.append(el('span', 'pill', item.platformLabel || '手动输入'));
+    refs.watchBadges.append(el('span', 'pill', 'AI 校验'));
+    if (data.cached) refs.watchBadges.append(el('span', 'pill', '详情缓存'));
+    if (Number(data.cost || 0) > 0) {
+      refs.watchBadges.append(el('span', 'pill', '本次 ¥' + money(data.cost)));
+    }
+
+    refs.watchTitleText.textContent = item.title || '（无标题）';
+    clear(refs.watchMeta);
+    if (review.userVerdictLabel) {
+      refs.watchMeta.append(el('span', '',
+        '你的判断：' + review.userVerdictLabel + ' · 把握 ' + Number(review.confidence || 0) + '%'));
+    }
+    if (review.verdictLabel) refs.watchMeta.append(el('span', '', 'AI：' + review.verdictLabel));
+    if (review.watchedLabel) refs.watchMeta.append(el('span', '', '看到：' + review.watchedLabel));
+
+    const href = safeHref(item.url);
+    refs.watchOpen.href = href || '#';
+    refs.watchOpen.hidden = !href;
+
+    clear(refs.watchAnalysis);
+    if (review.verdictLabel || review.summary) {
+      const hero = el('div', 'watch-hero');
+      if (review.verdictLabel) {
+        hero.append(el('span', 'watch-verdict-pill', review.verdictLabel));
+      }
+      hero.append(el('p', '', review.summary || '材料不足，先不下结论。'));
+      refs.watchAnalysis.append(hero);
+    }
+
+    const align = review.alignment || {};
+    if (align.key) {
+      const box = el('div', 'watch-align ' + align.key);
+      box.append(el('b', '', '你和 AI：' + (align.label || '')));
+      box.append(el('span', '', align.note || ''));
+      refs.watchAnalysis.append(box);
+    }
+
+    if (Array.isArray(review.scores) && review.scores.length) {
+      const box = section('📊', '四个维度');
+      const list = el('div', 'watch-scores');
+      review.scores.forEach((row) => {
+        const score = Math.max(0, Math.min(5, Number(row.score || 0)));
+        const wrap = el('div');
+        const top = el('div', 'watch-score-top');
+        top.append(el('b', '', row.label || row.key || '维度'));
+        top.append(el('span', '', score + ' / 5'));
+        wrap.append(top);
+        const bar = el('div', 'watch-bar');
+        const fill = el('i', watchScoreClass(score));
+        fill.style.width = (score / 5 * 100).toFixed(1) + '%';
+        bar.append(fill);
+        wrap.append(bar);
+        wrap.append(el('p', 'watch-score-reason', row.reason || '材料未说明'));
+        list.append(wrap);
+      });
+      box.append(list);
+      refs.watchAnalysis.append(box);
+    }
+
+    const grid = el('div', 'list-grid');
+    if (Array.isArray(review.strengths) && review.strengths.length) {
+      const box = section('✅', '站得住的地方');
+      box.append(textList(review.strengths));
+      grid.append(box);
+    }
+    if (Array.isArray(review.weaknesses) && review.weaknesses.length) {
+      const box = section('⚠️', '站不住 / 要小心');
+      box.append(textList(review.weaknesses));
+      grid.append(box);
+    }
+    if (grid.childNodes.length) refs.watchAnalysis.append(grid);
+
+    if (Array.isArray(review.techniques) && review.techniques.length) {
+      const box = section('🎣', '它用了哪些说服手法');
+      review.techniques.forEach((row) => {
+        const line = el('div', 'watch-technique');
+        line.append(el('span', 'name', row.name || '手法'));
+        line.append(el('span', 'why', row.evidence || '材料里没有给出具体原话'));
+        box.append(line);
+      });
+      refs.watchAnalysis.append(box);
+    }
+
+    if (review.takeaway || review.verify) {
+      const tail = el('div', 'list-grid');
+      if (review.takeaway) {
+        const box = section('🧺', '看完能带走什么');
+        box.append(el('p', '', review.takeaway));
+        tail.append(box);
+      }
+      if (review.verify) {
+        const box = section('🔍', '最该核实的一件事');
+        box.append(el('p', '', review.verify));
+        tail.append(box);
+      }
+      refs.watchAnalysis.append(tail);
+    }
+    if (review.nextQuestion) {
+      const box = section('❓', '下次遇到同类内容，先问自己');
+      box.append(el('p', '', review.nextQuestion));
+      refs.watchAnalysis.append(box);
+    }
+
+    if (review.basis) {
+      refs.watchAnalysis.append(el('p', 'analysis-note', '判断依据：' + review.basis));
+    }
+    if (review.caveat) {
+      refs.watchAnalysis.append(el('p', 'analysis-note', '注意：' + review.caveat));
+    }
+  }
+
+  async function readWatchClipboard() {
+    const field = refs.watchUrl;
+    if (!field) return;
+    if (!window.isSecureContext || !navigator.clipboard ||
+        typeof navigator.clipboard.readText !== 'function') {
+      toast('当前页面不能读剪贴板，请长按链接栏手动粘贴', 'err');
+      field.focus();
+      return;
+    }
+    let text = '';
+    try {
+      text = await navigator.clipboard.readText();
+    } catch (error) {
+      toast('没拿到剪贴板权限，请长按链接栏手动粘贴', 'err');
+      field.focus();
+      return;
+    }
+    text = String(text || '').trim();
+    if (!text) {
+      toast('剪贴板是空的', 'err');
+      field.focus();
+      return;
+    }
+    field.value = text.slice(0, 2000);
+    field.focus();
+    try { field.setSelectionRange(field.value.length, field.value.length); } catch (error) { /* 忽略 */ }
+    toast('已读取剪贴板，可继续补视频转述');
+  }
+
+  async function runWatchReview() {
+    const picked = refs.watchVerdictPicks.querySelector(
+      'input[name="watchVerdict"]:checked');
+    if (!picked) {
+      toast('先选你的第一判断，再让 AI 校验', 'err');
+      return;
+    }
+    const content = refs.watchContent.value.trim();
+    if (content.length < 20) {
+      toast('把视频说了什么写下来（至少 20 字）', 'err');
+      refs.watchContent.focus();
+      return;
+    }
+    if (state.status && state.status.llmReady === false) {
+      toast('服务端还没有配置文本模型，观看判断暂时用不了', 'err');
+      return;
+    }
+    const body = {
+      url: refs.watchUrl.value.trim(),
+      title: refs.watchTitle.value.trim(),
+      content,
+      comments: refs.watchComments.value.trim(),
+      firstTake: refs.watchFirstTake.value.trim(),
+      userVerdict: picked.value,
+      confidence: Number(refs.watchConfidence.value),
+      watched: refs.watchWatched.value,
+    };
+    busy(refs.watchBtn, true, '判断中…');
+    refs.watchStatus.hidden = false;
+    refs.watchEmpty.hidden = true;
+    refs.watchResult.hidden = true;
+    clear(refs.watchStatus);
+    refs.watchStatus.append(el('b', '', body.url ? '正在读取作品，再做判断…' : '正在读你的转述…'));
+    refs.watchStatus.append(el('span', '',
+      '文本模型会按四个维度挑毛病；有链接时会先调用 RedFox 详情。通常需要几秒到半分钟。'));
+    try {
+      const data = await api('/content-lab/api/watch-review', {
+        method: 'POST',
+        body,
+      });
+      state.watchReview = data;
+      renderWatchResult(data);
+      syncWatchVerdict();
+      toast(data.cached ? '判断完成；详情读自缓存，本次不计费' : '判断完成，已存进观看记录');
+      loadWatchReviews();
+      loadStatus();
+    } catch (error) {
+      refs.watchResult.hidden = true;
+      refs.watchStatus.hidden = false;
+      clear(refs.watchStatus);
+      refs.watchStatus.append(el('b', '', '判断失败'));
+      refs.watchStatus.append(el('span', '', error.message));
+      toast(error.message, 'err');
+    } finally {
+      busy(refs.watchBtn, false);
+    }
+  }
+
+  async function loadWatchReviews() {
+    if (!refs.watchHistoryList) return;
+    try {
+      const data = await api('/content-lab/api/watch-reviews?limit=20');
+      state.watchReviews = Array.isArray(data.items) ? data.items : [];
+      const total = Number(data.total || 0);
+      refs.watchHistoryMeta.textContent = total
+        ? '共 ' + total + ' 条' +
+          (total > state.watchReviews.length
+            ? '（显示最近 ' + state.watchReviews.length + ' 条）' : '') +
+          ' · 点「查看这条」回看当时的判断'
+        : '还没有记录。';
+      renderWatchReviews();
+    } catch (error) {
+      refs.watchHistoryMeta.textContent = '读取失败：' + error.message;
+    }
+  }
+
+  function renderWatchReviews() {
+    clear(refs.watchHistoryList);
+    if (!state.watchReviews.length) {
+      refs.watchHistoryEmpty.hidden = false;
+      return;
+    }
+    refs.watchHistoryEmpty.hidden = true;
+    state.watchReviews.forEach((row) => refs.watchHistoryList.append(watchRecentCard(row)));
+  }
+
+  function watchRecentCard(row) {
+    const card = el('article', 'watch-item');
+    const top = el('div', 'lib-top');
+    const main = el('div');
+    const href = safeHref(row.url);
+    const title = el('h3', 'lib-title');
+    if (href) {
+      const link = el('a', '', row.title || '（无标题）');
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      title.append(link);
+    } else {
+      title.textContent = row.title || '（无标题）';
+    }
+    main.append(title);
+
+    const meta = el('div', 'lib-meta');
+    if (row.platform) meta.append(platformPill(row.platform, row.platformLabel));
+    else meta.append(el('span', 'pill', row.platformLabel || '手动输入'));
+    meta.append(el('span', '', '你：' + (row.userVerdictLabel || '未判断')));
+    meta.append(el('span', '', 'AI：' + (row.verdictLabel || '—')));
+    meta.append(watchAlignPill(row.alignment));
+    if (row.createdAt) meta.append(el('span', '', row.createdAt.slice(0, 16)));
+    main.append(meta);
+    top.append(main);
+    card.append(top);
+
+    if (row.summary) card.append(el('p', 'tagline', row.summary));
+
+    const actions = el('div', 'lib-actions');
+    const open = el('button', 'btn small', '查看这条');
+    open.type = 'button';
+    open.addEventListener('click', () => openWatchRecord(row.id, open));
+    actions.append(open);
+    card.append(actions);
+    return card;
+  }
+
+  function watchDetailToView(full) {
+    return {
+      item: {
+        platform: full.platform || '',
+        platformLabel: full.platformLabel || '',
+        title: full.title || '',
+        url: full.url || '',
+      },
+      review: {
+        verdict: full.verdict,
+        verdictLabel: full.verdictLabel,
+        summary: full.summary,
+        scores: full.scores,
+        strengths: full.strengths,
+        weaknesses: full.weaknesses,
+        techniques: full.techniques,
+        takeaway: full.takeaway,
+        verify: full.verify,
+        nextQuestion: full.nextQuestion,
+        alignment: full.alignment,
+        basis: full.basis,
+        caveat: full.caveat,
+        userVerdictLabel: full.userVerdictLabel,
+        confidence: Number(full.confidence || 0),
+        watchedLabel: full.watchedLabel,
+      },
+      cached: !!full.cached,
+      cost: Number(full.cost || 0),
+    };
+  }
+
+  async function openWatchRecord(recordId, button) {
+    const id = Number(recordId || 0);
+    if (!id) return;
+    if (button) busy(button, true, '读取中…');
+    try {
+      const data = await api('/content-lab/api/watch-reviews/' + id);
+      renderWatchResult(watchDetailToView(data.item || {}));
+      refs.watchResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      if (button) busy(button, false);
+    }
   }
 
   // ---------------- 选题库 ----------------
@@ -1501,6 +1822,21 @@
       runDownload();
     });
     refs.downloadUrl.addEventListener('input', renderDownloadDetect);
+    refs.watchForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      runWatchReview();
+    });
+    if (refs.watchPaste) {
+      refs.watchPaste.addEventListener('click', readWatchClipboard);
+    }
+    refs.watchVerdictPicks.querySelectorAll('input').forEach((input) => {
+      input.addEventListener('change', syncWatchVerdict);
+    });
+    refs.watchConfidence.addEventListener('input', () => {
+      refs.watchConfidenceVal.textContent = refs.watchConfidence.value + '%';
+    });
+    refs.watchContent.addEventListener('input', syncWatchCount);
+    refs.watchRefresh.addEventListener('click', loadWatchReviews);
     refs.bdForce.addEventListener('click', () => runBreakdown(true));
     refs.bdSave.addEventListener('click', saveBreakdownMeta);
     refs.bdWrite.addEventListener('click', () => {
@@ -1535,14 +1871,41 @@
   async function init() {
     cacheRefs();
     wire();
+    syncWatchCount();
     renderPlatformPicks();
     // 先用回退清单把平台多选画出来，/status 回来后再校正成本提示。
     renderPlatformSelect();
     renderPlatformHint();
     const params = new URLSearchParams(window.location.search);
-    switchTab(params.get('tab') || 'radar', false);
+    // ?share= 用于手机分享后直接落到观看判断：整段分享文案都塞在这里，
+    // 服务端提交时会自动取第一个链接。为了少一次点页签，带 share 就直接切到观看判断。
+    const shared = [params.get('share'), params.get('text'), params.get('url')]
+      .map((value) => String(value || '').trim())
+      .filter(Boolean)
+      .join('\n');
+    const initialTab = shared ? 'watch' : (params.get('tab') || 'radar');
+    switchTab(initialTab, false);
     await loadStatus();
     loadLibrary();
+    const recordId = Number(params.get('r') || 0);
+    if (initialTab === 'watch' && recordId) {
+      openWatchRecord(recordId);
+    } else if (initialTab === 'watch' && shared) {
+      refs.watchUrl.value = shared.slice(0, 2000);
+      const sharedTitle = (params.get('title') || '').trim();
+      if (sharedTitle && !refs.watchTitle.value.trim()) {
+        refs.watchTitle.value = sharedTitle.slice(0, 200);
+      }
+      // 分享文案已经放进输入框，别继续挂在地址栏里：刷新或再切页签时
+      // 不会重复带入，也不会把整段口令留在浏览器历史里。
+      try {
+        const clean = new URL(window.location.href);
+        ['share', 'text', 'url', 'title'].forEach((key) => clean.searchParams.delete(key));
+        clean.searchParams.set('tab', 'watch');
+        window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+      } catch (error) { /* 老浏览器不支持就留着，不影响已填入的内容 */ }
+      toast('已从分享链接带入，补上视频转述就能判断');
+    }
   }
 
   if (document.readyState === 'loading') {

@@ -227,6 +227,7 @@ function updateCounts() {
 }
 
 const HANDOFF_KEY = 'tb_article_idea';
+const QUIZ_HANDOFF_KEY = 'tb_article_quiz_brief';
 
 function handoffMaterial(idea) {
   const lines = [];
@@ -320,6 +321,52 @@ function applyIdeaHandoff() {
   window.history.replaceState({}, '', url.pathname + url.search + url.hash);
 }
 
+function applyQuizBrief(brief) {
+  if (!brief || !brief.title || !brief.material) return false;
+  topicEl.value = String(brief.title).slice(0, 200);
+  if (Array.from(genreEl.options).some((option) => option.value === 'review')) {
+    genreEl.value = 'review';
+  }
+  const block = String(brief.material);
+  const current = materialEl.value.trim();
+  if (!current.includes(block)) {
+    materialEl.value = (current ? current + '\n\n' : '') + block;
+  }
+  if (materialEl.value.length > 8000) {
+    materialEl.value = materialEl.value.slice(0, 8000);
+  }
+  // 摘要来自错题 / 收藏，不挂「来自选题」，避免历史记录误标。
+  state.sourceIdea = '';
+  const unique = Number(brief.unique) || 0;
+  ideaBannerText.textContent =
+    `已从错题 / 收藏带入 ${unique} 道题的分析摘要，文章类型已切到「复盘分析」；确认篇幅后生成大纲。`;
+  ideaBanner.hidden = false;
+  updateCounts();
+  updateStyleHint();
+  return true;
+}
+
+function applyQuizHandoff() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('from') !== 'quiz') return;
+  let brief = null;
+  try {
+    brief = JSON.parse(window.sessionStorage.getItem(QUIZ_HANDOFF_KEY) || 'null');
+    window.sessionStorage.removeItem(QUIZ_HANDOFF_KEY);
+  } catch (error) {
+    brief = null;
+  }
+  if (!applyQuizBrief(brief)) {
+    toast('没有找到错题分析摘要，请回出题页重新生成', 'err');
+  } else {
+    setMode('write');
+    toast('已带入错题分析摘要，确认篇幅后生成大纲', 'info');
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete('from');
+  window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+}
+
 // 给「选题」页签的脚本调用：同一个页面里直接切到写作，不再跳转。
 window.TBArticleAdoptIdea = adoptIdea;
 window.TBArticleToast = (message, kind) => toast(message, kind);
@@ -389,13 +436,13 @@ function syncSelects() {
   fillSelect(genreEl, state.genres, 'key', 'label');
   fillSelect(toneEl, state.tones, 'key', 'label');
   if (Array.isArray(state.imageModels) && state.imageModels.length) {
+    const previous = imageModelEl.value;
     fillSelect(imageModelEl, state.imageModels, 'id', 'label', 'note');
-    const wanted = state.defaultImageModel || state.imageModels[0].id;
-    const exists = Array.from(imageModelEl.options)
-      .some((option) => option.value === imageModelEl.value);
-    if (!exists && Array.from(imageModelEl.options)
-      .some((option) => option.value === wanted)) {
-      imageModelEl.value = wanted;
+    const has = (value) => Array.from(imageModelEl.options)
+      .some((option) => option.value === value);
+    if (!has(previous)) {
+      const wanted = state.defaultImageModel || state.imageModels[0].id;
+      imageModelEl.value = has(wanted) ? wanted : String(state.imageModels[0].id);
     }
   }
   updateStyleHint();
@@ -1410,6 +1457,7 @@ setHistFold(document.documentElement.getAttribute('data-hist-fold') === 'on', fa
 setMode(new URLSearchParams(window.location.search).get('tab') === 'ideas'
   ? 'ideas' : 'write', { updateUrl: false, scroll: false });
 applyIdeaHandoff();
+applyQuizHandoff();
 updateCounts();
 updateStyleHint();
 updateImageStyleHint();

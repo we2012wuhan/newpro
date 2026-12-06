@@ -489,7 +489,7 @@
     margin: 3px 0;
   }
   .why-list b { color: var(--ink); font-family: Georgia, serif; }
-  .point-line { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .point-line { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.7; }
 
   /* ---------- 页签 ---------- */
   .tabs {
@@ -731,6 +731,137 @@
   .gen-layout.is-folded { grid-template-columns: minmax(0, 1fr) 40px; }
   .gen-layout.is-folded .history { display: none; }
 
+  /* ---------- 复盘分析弹窗 ---------- */
+  .analysis-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 7vh 16px 24px;
+    background: rgba(20, 17, 13, .55);
+    overflow-y: auto;
+  }
+  .analysis-card {
+    width: min(720px, 100%);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--paper);
+    padding: 20px 22px 22px;
+    box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .55);
+  }
+  .analysis-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .analysis-head h2 { font-size: 18px; }
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+  }
+  .analysis-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .analysis-field select {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--field);
+    color: var(--ink);
+    padding: 9px 30px 9px 11px;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .analysis-field select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(158, 59, 46, .12);
+  }
+  .analysis-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+  .analysis-note { font-size: 12px; color: var(--muted); }
+  .analysis-result {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--line);
+  }
+  .analysis-stats { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  .analysis-chip {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--tint);
+    padding: 2px 9px;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .analysis-warn {
+    margin-top: 10px;
+    border: 1px solid var(--bad-line);
+    border-radius: var(--radius);
+    background: var(--bad-soft);
+    color: var(--bad);
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-line;
+  }
+  .analysis-block-title { margin: 12px 0 6px; font-size: 13px; }
+  .analysis-meta {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .analysis-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ink-soft);
+  }
+  .analysis-list li { margin: 4px 0; overflow-wrap: anywhere; }
+  .analysis-digest {
+    max-height: 190px;
+    margin: 0;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--tint);
+    color: var(--muted);
+    padding: 10px;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .toast {
     position: fixed;
     left: 50%;
@@ -779,6 +910,9 @@
       border-right: 0;
       border-bottom: 1px dashed var(--line);
     }
+    .analysis-mask { padding: 3vh 10px 16px; }
+    .analysis-card { padding: 16px 14px 18px; }
+    .analysis-grid { grid-template-columns: 1fr; gap: 10px; }
   }
 
   @media (max-width: 520px) {
@@ -939,6 +1073,7 @@
         <select id="wrongFilter" disabled></select>
       </label>
       <span class="collect-summary" id="wrongSummary"></span>
+      <button class="ghost small analysis-open" type="button" data-source="wrong">生成复盘分析</button>
     </div>
     <div class="sheet collect" id="wrongList"></div>
   </div>
@@ -950,15 +1085,70 @@
         <select id="favFilter" disabled></select>
       </label>
       <span class="collect-summary" id="favSummary"></span>
+      <button class="ghost small analysis-open" type="button" data-source="fav">生成复盘分析</button>
     </div>
     <div class="sheet collect" id="favList"></div>
   </div>
 </main>
 
+<div class="analysis-mask" id="analysisMask" hidden>
+  <div class="analysis-card" role="dialog" aria-modal="true" aria-labelledby="analysisTitle">
+    <div class="analysis-head">
+      <h2 id="analysisTitle">生成复盘分析</h2>
+      <button class="ghost small" id="analysisClose" type="button">关闭</button>
+    </div>
+    <div class="analysis-grid">
+      <label class="analysis-field" for="analysisSources">分析范围
+        <select id="analysisSources">
+          <option value="both">错题 + 收藏</option>
+          <option value="wrong">只看错题</option>
+          <option value="fav">只看收藏</option>
+        </select>
+      </label>
+      <label class="analysis-field" for="analysisDays">时间范围
+        <select id="analysisDays">
+          <option value="0">全部</option>
+          <option value="30">近 30 天</option>
+          <option value="90">近 90 天</option>
+        </select>
+      </label>
+      <label class="analysis-field" for="analysisKeyword">关键词（可选）
+        <input id="analysisKeyword" type="text" maxlength="40" autocomplete="off"
+               placeholder="例如：二次函数">
+      </label>
+      <label class="analysis-field" for="analysisPurpose">文章角度
+        <select id="analysisPurpose">
+          <option value="review">错题复盘</option>
+          <option value="knowledge">知识梳理</option>
+          <option value="plan">复习计划</option>
+        </select>
+      </label>
+    </div>
+    <div class="analysis-actions">
+      <button class="primary" id="analysisPreviewBtn" type="button">生成摘要预览</button>
+      <span class="analysis-note" id="analysisNote">先预览统计，再决定是否带去写作。</span>
+    </div>
+    <div class="analysis-result" id="analysisResult" hidden>
+      <div class="analysis-stats" id="analysisStats"></div>
+      <p class="analysis-warn" id="analysisWarn" hidden></p>
+      <h3 class="analysis-block-title" id="analysisWrongTitle" hidden>代表性错题</h3>
+      <ul class="analysis-list" id="analysisWrongList"></ul>
+      <h3 class="analysis-block-title" id="analysisFavTitle" hidden>代表性收藏</h3>
+      <ul class="analysis-list" id="analysisFavList"></ul>
+      <h3 class="analysis-block-title">将带入文章的摘要</h3>
+      <pre class="analysis-digest" id="analysisDigest"></pre>
+      <div class="analysis-actions">
+        <button class="primary" id="analysisWriteBtn" type="button">带去 AI 文章写作</button>
+        <button class="ghost" id="analysisAgainBtn" type="button">再调一下</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/auth-guard.js" defer></script>
-<script src="/static/quiz.js" defer></script>
+<script src="/static/quiz.js?v=3" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

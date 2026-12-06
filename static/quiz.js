@@ -637,8 +637,14 @@
       });
       feedback.append(list);
     }
-    if (item.point) {
-      feedback.append(el('p', 'point-line', '考点：' + item.point));
+    if (item.point || item.source) {
+      var pointLine = el('p', 'point-line');
+      if (item.point) { pointLine.append(document.createTextNode('考点：' + item.point)); }
+      if (item.source) {
+        pointLine.append(el('span', 'point-source',
+          (item.point ? ' · ' : '') + '来源：' + item.source));
+      }
+      feedback.append(pointLine);
     }
     card.append(feedback);
     return card;
@@ -942,6 +948,149 @@
     return btn;
   }
 
+  /* ---------- 复盘分析 ---------- */
+  var ANALYSIS_HANDOFF_KEY = 'tb_article_quiz_brief';
+  var analysisState = { brief: null, busy: false, opener: null };
+
+  function openAnalysis(source) {
+    analysisState.opener = document.activeElement;
+    if (source === 'wrong' || source === 'fav') {
+      $('analysisSources').value = source;
+    }
+    $('analysisResult').hidden = true;
+    $('analysisWarn').hidden = true;
+    $('analysisNote').textContent = '先预览统计，再决定是否带去写作。';
+    $('analysisMask').hidden = false;
+    $('analysisSources').focus();
+  }
+
+  function closeAnalysis() {
+    $('analysisMask').hidden = true;
+    var opener = analysisState.opener;
+    if (opener && typeof opener.focus === 'function') { opener.focus(); }
+  }
+
+  function analysisPayload() {
+    var days = parseInt($('analysisDays').value, 10);
+    if (!isFinite(days) || days < 0) { days = 0; }
+    return {
+      sources: $('analysisSources').value,
+      days: days,
+      keyword: $('analysisKeyword').value.trim(),
+      purpose: $('analysisPurpose').value
+    };
+  }
+
+  function analysisChip(text) {
+    return el('span', 'analysis-chip', text);
+  }
+
+  function fillAnalysisSamples(title, list, items) {
+    title.hidden = !items.length;
+    list.textContent = '';
+    items.forEach(function (item) {
+      var li = el('li');
+      li.append(el('span', '', '[' + (item.typeLabel || '题目') + '] ' + item.stem));
+      var meta = [];
+      var sources = (item.sources || []).map(function (key) {
+        return key === 'wrong' ? '错题' : '收藏';
+      });
+      if (sources.length) { meta.push(sources.join(' + ')); }
+      if (item.givenText) { meta.push('你的作答：' + item.givenText); }
+      if (item.answerText) { meta.push('正确答案：' + item.answerText); }
+      if (item.point) { meta.push('考点：' + item.point); }
+      if (item.source) { meta.push('来源：' + item.source); }
+      meta.push('《' + (item.title || '未命名试卷') + '》第 ' + item.index + ' 题');
+      li.append(el('span', 'analysis-meta', '（' + meta.join('；') + '）'));
+      list.append(li);
+    });
+  }
+
+  function renderAnalysisBrief(brief) {
+    var stats = brief.stats || {};
+    $('analysisResult').hidden = false;
+    $('analysisNote').textContent = '已汇总 ' + (stats.unique || 0) +
+      ' 道题，摘要 ' + (brief.materialLen || 0) + ' 字。';
+
+    var statsBox = $('analysisStats');
+    statsBox.textContent = '';
+    statsBox.append(
+      analysisChip('去重题目 ' + (stats.unique || 0)),
+      analysisChip('错题 ' + (stats.wrong || 0)),
+      analysisChip('收藏 ' + (stats.fav || 0))
+    );
+    if (stats.overlap) { statsBox.append(analysisChip('既错又收藏 ' + stats.overlap)); }
+    statsBox.append(analysisChip('练习 ' + (stats.quizCount || 0) + ' 套'));
+    (stats.typeCounts || []).forEach(function (item) {
+      statsBox.append(analysisChip(item.label + ' ' + item.n));
+    });
+    (stats.points || []).slice(0, 4).forEach(function (item) {
+      statsBox.append(analysisChip('考点 ' + item.text + ' ×' + item.n));
+    });
+
+    var warnings = brief.warnings || [];
+    var warn = $('analysisWarn');
+    warn.textContent = warnings.join('\n');
+    warn.hidden = !warnings.length;
+
+    var samples = brief.samples || {};
+    fillAnalysisSamples($('analysisWrongTitle'), $('analysisWrongList'),
+      samples.wrong || []);
+    fillAnalysisSamples($('analysisFavTitle'), $('analysisFavList'),
+      samples.fav || []);
+    $('analysisDigest').textContent = brief.digest || '';
+
+    var writeBtn = $('analysisWriteBtn');
+    writeBtn.disabled = !!brief.empty;
+    writeBtn.textContent = brief.empty ? '没有可用的题目' : '带去 AI 文章写作';
+  }
+
+  async function previewAnalysis() {
+    if (analysisState.busy) { return; }
+    analysisState.busy = true;
+    var btn = $('analysisPreviewBtn');
+    btn.disabled = true;
+    btn.textContent = '正在汇总…';
+    $('analysisNote').textContent = '正在读取错题和收藏，数字都由服务端直接统计。';
+    try {
+      var data = await api(API + '/analysis-brief', {
+        method: 'POST',
+        body: JSON.stringify(analysisPayload())
+      });
+      analysisState.brief = data.brief;
+      renderAnalysisBrief(data.brief);
+    } catch (err) {
+      if (err.status === 401) { return; }
+      analysisState.brief = null;
+      $('analysisResult').hidden = true;
+      $('analysisNote').textContent = err.message || '汇总失败，请重试。';
+    } finally {
+      analysisState.busy = false;
+      btn.disabled = false;
+      btn.textContent = '重新生成预览';
+    }
+  }
+
+  function handoffAnalysis() {
+    var brief = analysisState.brief;
+    if (!brief || brief.empty) {
+      toast('还没有可用的题目，先攒几道再生成。');
+      return;
+    }
+    try {
+      sessionStorage.setItem(ANALYSIS_HANDOFF_KEY, JSON.stringify({
+        title: brief.topic || brief.title,
+        material: brief.digest,
+        genre: 'review',
+        unique: (brief.stats || {}).unique || 0
+      }));
+    } catch (err) {
+      toast('浏览器存储不可用，没法把摘要带到写作页。');
+      return;
+    }
+    location.href = '/article?from=quiz';
+  }
+
   /* ---------- 历史 ---------- */
   async function loadHistory(page) {
     var want = parseInt(page, 10);
@@ -1116,6 +1265,25 @@
     $('refreshHistory').addEventListener('click', function () { loadHistory(); });
     foldHistory.addEventListener('click', function () { applyHistoryFold(!historyFolded, true); });
     historyRail.addEventListener('click', function () { applyHistoryFold(false, true); });
+    document.querySelectorAll('.analysis-open').forEach(function (button) {
+      button.addEventListener('click', function () {
+        openAnalysis(button.dataset.source || '');
+      });
+    });
+    $('analysisClose').addEventListener('click', closeAnalysis);
+    $('analysisMask').addEventListener('click', function (event) {
+      if (event.target === this) { closeAnalysis(); }
+    });
+    $('analysisPreviewBtn').addEventListener('click', previewAnalysis);
+    $('analysisWriteBtn').addEventListener('click', handoffAnalysis);
+    $('analysisAgainBtn').addEventListener('click', function () {
+      $('analysisResult').hidden = true;
+      $('analysisNote').textContent = '调整条件后再生成一次预览。';
+      $('analysisSources').focus();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !$('analysisMask').hidden) { closeAnalysis(); }
+    });
     var folded = false;
     try { folded = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { folded = false; }
     applyHistoryFold(folded, false);

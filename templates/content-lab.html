@@ -60,7 +60,7 @@ a{color:var(--acc)}
   font-size:12.5px;white-space:nowrap}
 .back:hover{color:var(--ink);border-color:var(--acc-line)}
 .wrap{max-width:1320px;margin:0 auto;padding:20px 18px calc(46px + env(safe-area-inset-bottom))}
-.lab-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+.lab-head{display:flex;align-items:flex-end;justify-content:flex-end;gap:16px;flex-wrap:wrap;
   margin-bottom:14px}
 .lab-head h1{margin:0;font-size:24px;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
 .lab-head h1 .tag{font-size:10.5px;vertical-align:middle;margin-left:7px;padding:2px 8px;
@@ -92,6 +92,10 @@ a{color:var(--acc)}
 .radar-form .hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
 .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
 .field label,.lib-field label{font-size:11.5px;color:var(--muted);font-weight:600}
+.field-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}
+.field-head label{flex:1;min-width:0}
+.field-head .btn.small{min-height:32px;padding:5px 10px}
+@media(max-width:720px){.field-head .btn.small{min-height:36px}}
 input,select,textarea{width:100%;border:1px solid var(--line);background:var(--field);
   color:var(--ink);border-radius:10px;padding:9px 10px;outline:none;min-height:38px}
 input:focus,select:focus,textarea:focus{border-color:var(--acc-line);
@@ -196,6 +200,68 @@ textarea{resize:vertical;min-height:74px}
 .download-note{flex:1;min-width:180px;font-size:12.5px;color:var(--muted);line-height:1.75}
 .download-actions{padding:14px 16px;display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:760px){.download-layout{grid-template-columns:1fr}.download-form{position:static}}
+.watch-layout{display:grid;grid-template-columns:380px minmax(0,1fr);gap:14px;align-items:start}
+.watch-form{padding:15px;position:sticky;top:72px}
+.watch-form h2{font-size:13px;color:var(--ink);margin:0 0 2px;font-weight:720}
+.watch-form .hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
+.watch-form .hint.below{margin:9px 0 0}
+.watch-form textarea{min-height:92px}
+.watch-form textarea#watchContent{min-height:150px}
+.req{color:var(--amber);font-weight:650;font-size:10.5px;margin-left:3px}
+.verdict-picks{display:flex;gap:6px;flex-wrap:wrap}
+.verdict-picks label{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:1 1 0;
+  min-width:86px;border:1px solid var(--line);border-radius:10px;background:var(--field);padding:7px 6px;
+  font-size:12px;cursor:pointer;color:var(--text);text-align:center}
+.verdict-picks input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.verdict-picks label.on{border-color:var(--acc-line);background:var(--acc-l);color:var(--acc);font-weight:700}
+.verdict-picks label:focus-within{outline:2px solid var(--acc-line);outline-offset:1px}
+.confidence-row{display:flex;align-items:center;gap:10px}
+.confidence-row input[type="range"]{flex:1;min-height:0;padding:0;accent-color:var(--acc)}
+#watchConfidenceVal{color:var(--acc);font-weight:700}
+.watch-count{text-align:right;font-size:10.5px;color:var(--muted);margin-top:-1px}
+.watch-status{margin-bottom:12px}
+.watch-results{min-width:0}
+.watch-hero{border:1px solid var(--acc-line);background:var(--acc-l);border-radius:12px;padding:11px 13px}
+.watch-verdict-pill{display:inline-flex;align-items:center;border-radius:999px;padding:2px 10px;
+  font-size:12px;font-weight:750;background:var(--acc);color:#fff;margin-bottom:5px}
+[data-theme="dark"] .watch-verdict-pill{background:var(--acc-d);color:#1a1329}
+.watch-hero p{margin:0;font-size:13px;line-height:1.7;color:var(--ink)}
+.watch-align{border:1px solid var(--line);border-radius:12px;padding:9px 12px;font-size:12.5px;
+  line-height:1.7;background:var(--field)}
+.watch-align b{display:block;font-size:12px;margin-bottom:2px;color:var(--ink)}
+.watch-align.agree{border-color:var(--ok-line);background:var(--ok-l)}
+.watch-align.agree b{color:var(--ok)}
+.watch-align.partial{border-color:var(--amber-line);background:var(--amber-l)}
+.watch-align.partial b{color:var(--amber)}
+.watch-align.disagree{border-color:var(--err-line);background:var(--err-l)}
+.watch-align.disagree b{color:var(--err)}
+.watch-scores{display:flex;flex-direction:column;gap:9px}
+.watch-score-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px}
+.watch-score-top b{color:var(--ink);font-weight:650}
+.watch-score-top span{color:var(--muted);font-size:11px;white-space:nowrap}
+.watch-bar{height:7px;border-radius:999px;background:var(--soft);overflow:hidden;margin:4px 0}
+.watch-bar i{display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,#8b5cf6,#6d28d9)}
+.watch-bar i.low{background:linear-gradient(90deg,#e07a82,#b8404a)}
+.watch-bar i.mid{background:linear-gradient(90deg,#e7b96a,#b45309)}
+.watch-bar i.good{background:linear-gradient(90deg,#63c79d,#237a57)}
+.watch-score-reason{margin:0;font-size:11.5px;line-height:1.65;color:var(--muted)}
+.watch-technique{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.65;padding:4px 0}
+.watch-technique .name{flex:none;border:1px solid var(--amber-line);background:var(--amber-l);
+  color:var(--amber);border-radius:6px;padding:0 6px;font-size:11px;margin-top:1px}
+.watch-technique .why{color:var(--text);min-width:0}
+.watch-history{margin-top:14px;padding:13px 16px 15px}
+.watch-list{display:flex;flex-direction:column;gap:9px}
+.watch-item{border:1px solid var(--line);border-radius:12px;background:var(--field);padding:10px 12px}
+.watch-item .lib-meta{margin:3px 0 4px}
+.watch-item .tagline{margin:0 0 7px;line-height:1.65}
+.watch-align-pill{font-size:10px;border-radius:999px;padding:1px 7px;border:1px solid var(--line);
+  background:var(--soft);color:var(--muted);white-space:nowrap}
+.watch-align-pill.agree{border-color:var(--ok-line);background:var(--ok-l);color:var(--ok)}
+.watch-align-pill.partial{border-color:var(--amber-line);background:var(--amber-l);color:var(--amber)}
+.watch-align-pill.disagree{border-color:var(--err-line);background:var(--err-l);color:var(--err)}
+.watch-item .lib-actions{margin-top:0}
+@media(max-width:1080px){.watch-layout{grid-template-columns:1fr}.watch-form{position:static}}
 .analysis{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .verdict{border:1px solid var(--acc-line);background:var(--acc-l);color:var(--acc-d);
   border-radius:12px;padding:11px 13px;font-size:13.5px;line-height:1.7;font-weight:600}
@@ -310,10 +376,8 @@ textarea{resize:vertical;min-height:74px}
     <div class="mark" aria-hidden="true">🧭</div>
     <div class="brand-text">
       <div class="ttl">内容实验室</div>
-      <div class="sub">RedFox 数据 · 找机会 → 拆爆款 → 存选题 → 去写作</div>
     </div>
     <div class="top-actions">
-      <div class="budget-pill" id="budgetPill" title="RedFox 调用预算">今日 ¥0.00</div>
       <div class="tb-mount"></div>
       <a class="back" href="/">← 工具箱</a>
     </div>
@@ -322,28 +386,17 @@ textarea{resize:vertical;min-height:74px}
 
 <main class="wrap">
   <section class="lab-head">
-    <div>
-      <h1>内容实验室 <span class="tag">RedFox</span></h1>
-      <p>先看数据信号，再拆可复用结构，最后接到现有的写作 / 视频 / 播客工具。</p>
-    </div>
     <div class="profile-mini">
-      <span class="who" id="profileMini">内容罗盘还没填</span>
       <button class="btn ghost small" id="profileOpen" type="button">编辑罗盘</button>
     </div>
   </section>
 
   <div class="banner" id="labBanner" hidden></div>
 
-  <div class="status-strip">
-    <span id="budgetInfo">预算读取中…</span>
-    <span id="cacheInfo">缓存 6 小时</span>
-    <span id="llmInfo">AI 拆解状态读取中…</span>
-    <span id="callInfo">今日 0 次调用</span>
-  </div>
-
   <nav class="lab-tabs" role="tablist" aria-label="内容实验室页签">
     <button class="lab-tab on" type="button" data-tab="radar" role="tab" aria-selected="true">机会雷达</button>
     <button class="lab-tab" type="button" data-tab="breakdown" role="tab" aria-selected="false">爆款拆解</button>
+    <button class="lab-tab" type="button" data-tab="watch" role="tab" aria-selected="false">观看判断</button>
     <button class="lab-tab" type="button" data-tab="library" role="tab" aria-selected="false">选题库 <span class="n" id="libCount">0</span></button>
     <button class="lab-tab" type="button" data-tab="history" role="tab" aria-selected="false">历史记录 <span class="n" id="histCount">0</span></button>
     <button class="lab-tab" type="button" data-tab="download" role="tab" aria-selected="false">视频下载</button>
@@ -352,8 +405,6 @@ textarea{resize:vertical;min-height:74px}
   <section class="panel-view" id="panel-radar" role="tabpanel">
     <div class="radar-layout">
       <form class="card radar-form" id="radarForm">
-        <h2>扫描今日机会</h2>
-        <p class="hint">按关键词拉最近一段时间的公开作品，用互动、低粉高互动、新鲜度和关键词命中算机会分。</p>
         <div class="field">
           <label for="radarKeyword">关键词</label>
           <input id="radarKeyword" name="keyword" maxlength="60" placeholder="例如：AI 副业 / 通勤穿搭" autocomplete="off">
@@ -391,14 +442,13 @@ textarea{resize:vertical;min-height:74px}
           </div>
         </div>
         <button class="btn primary full" id="radarBtn" type="submit">扫描机会</button>
-        <p class="hint" id="radarCostHint">选中的平台各计一次费用（约 ¥0.04~0.06 / 次）；相同查询 6 小时内重复不计费。</p>
       </form>
 
       <div class="radar-results">
         <div class="result-head">
           <div>
-            <div class="result-title" id="radarTitle">等待扫描</div>
-            <div class="result-meta" id="radarMeta">输入关键词后开始；结果会按机会分从高到低排。</div>
+            <div class="result-title" id="radarTitle"></div>
+            <div class="result-meta" id="radarMeta"></div>
           </div>
           <div class="chips" id="radarTopics"></div>
         </div>
@@ -414,13 +464,12 @@ textarea{resize:vertical;min-height:74px}
   <section class="panel-view" id="panel-breakdown" role="tabpanel" hidden>
     <form class="card breakdown-form" id="breakdownForm">
       <div class="field">
-        <label for="breakdownUrl">作品链接</label>
+        <label for="breakdownUrl">作品链接 / 分享文案</label>
         <div class="row">
-          <input id="breakdownUrl" maxlength="1000" placeholder="粘贴作品链接：小红书 / 抖音 / 快手 / 视频号 / B站 / 头条 / TikTok / YouTube / Instagram / X" autocomplete="off">
+          <input id="breakdownUrl" maxlength="2000" placeholder="粘贴作品链接或整段分享文案，会自动提取链接：小红书 / 抖音 / 快手 / 视频号 / B站 / 头条 / TikTok / YouTube / Instagram / X" autocomplete="off">
           <button class="btn primary" id="breakdownBtn" type="submit">开始拆解</button>
         </div>
       </div>
-      <p class="hint">支持按链接拆解：小红书、抖音、快手、视频号、B站、今日头条、TikTok、YouTube、Instagram、X。公众号、微博、知乎、百家号目前只在机会雷达里搜索和收藏。会调用 RedFox 作品详情（约 ¥0.04–0.06）和现有文本模型；同一作品拆过后直接读库，不重复扣费。没配模型时自动用规则版。</p>
     </form>
     <div class="empty breakdown-status" id="breakdownStatus">
       <b>把一条爆款放进来</b>
@@ -460,6 +509,99 @@ textarea{resize:vertical;min-height:74px}
     </article>
   </section>
 
+  <section class="panel-view" id="panel-watch" role="tabpanel" hidden>
+    <div class="watch-layout">
+      <form class="card watch-form" id="watchForm">
+        <div class="field">
+          <div class="field-head">
+            <label for="watchUrl">作品链接 / 分享文案（可选）</label>
+            <button class="btn ghost small" id="watchPaste" type="button">读取剪贴板</button>
+          </div>
+          <input id="watchUrl" maxlength="2000" placeholder="整段分享文案或链接都行，会自动提取作品链接" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="watchTitle">标题（可选）</label>
+          <input id="watchTitle" maxlength="200" placeholder="没有链接时手填" autocomplete="off">
+        </div>
+        <div class="field">
+          <label>你的第一判断<span class="req">必选</span></label>
+          <div class="verdict-picks" id="watchVerdictPicks" role="radiogroup" aria-label="你的第一判断">
+            <label><input type="radio" name="watchVerdict" value="worth"><span>值得看完</span></label>
+            <label><input type="radio" name="watchVerdict" value="skim"><span>快进看</span></label>
+            <label><input type="radio" name="watchVerdict" value="skip"><span>直接划走</span></label>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="watchConfidence">把握 <span id="watchConfidenceVal">60%</span></label>
+            <div class="confidence-row">
+              <input type="range" id="watchConfidence" min="0" max="100" step="5" value="60">
+            </div>
+          </div>
+          <div class="field">
+            <label for="watchWatched">看到哪</label>
+            <select id="watchWatched">
+              <option value="not-yet">还没看</option>
+              <option value="partial">看了一部分</option>
+              <option value="done">看完了</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="watchFirstTake">为什么这么判断（可选）</label>
+          <textarea id="watchFirstTake" maxlength="500" placeholder="一句话就行：哪一点让你觉得值得 / 不值得"></textarea>
+        </div>
+        <div class="field">
+          <label for="watchContent">视频说了什么<span class="req">至少 20 字</span></label>
+          <textarea id="watchContent" maxlength="6000" placeholder="转述要点、字幕或你的摘要。材料越具体，判断越靠谱。"></textarea>
+          <div class="watch-count" id="watchContentCount">0 / 6000</div>
+        </div>
+        <div class="field">
+          <label for="watchComments">评论区 / 补充材料（可选）</label>
+          <textarea id="watchComments" maxlength="3000" placeholder="高赞评论、作者主页信息、你查到的反例"></textarea>
+        </div>
+        <button class="btn primary full" id="watchBtn" type="submit">让 AI 校验我的判断</button>
+        <p class="hint below">有链接会调用 RedFox 作品详情（约 ¥0.04–0.06，缓存命中不计费）；没有链接只走文本模型。不会下载或识别视频画面。</p>
+      </form>
+
+      <div class="watch-results">
+        <div class="empty" id="watchEmpty">
+          <b>别先让 AI 替你判断</b>
+          先选「值得看完 / 快进看 / 直接划走」，写下理由，再把视频内容转述进来。AI 会指出你和材料之间的分歧，而不是直接给你一个标准答案。
+        </div>
+        <div class="empty watch-status" id="watchStatus" hidden></div>
+        <article class="card result-card" id="watchResult" hidden>
+          <div class="head">
+            <div>
+              <div class="chips" id="watchBadges"></div>
+              <h2 id="watchTitleText"></h2>
+              <div class="meta" id="watchMeta"></div>
+            </div>
+            <div class="actions">
+              <a class="btn ghost small" id="watchOpen" href="#" target="_blank" rel="noopener" hidden>打开原作品</a>
+            </div>
+          </div>
+          <div class="analysis" id="watchAnalysis"></div>
+        </article>
+
+        <section class="card watch-history">
+          <div class="library-head">
+            <div>
+              <div class="result-title">最近的观看判断</div>
+              <div class="result-meta" id="watchHistoryMeta">还没有记录。</div>
+            </div>
+            <button class="btn ghost small" id="watchRefresh" type="button">刷新</button>
+          </div>
+          <div class="empty" id="watchHistoryEmpty" hidden>
+            <b>还没有判断记录</b>
+            每次校验都会存在这里，过一段时间回看，能看出自己当时为什么判断错。
+          </div>
+          <div class="watch-list" id="watchHistoryList"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
   <section class="panel-view" id="panel-library" role="tabpanel" hidden>
     <div class="library-head">
       <div class="filters" id="libFilters"></div>
@@ -490,15 +632,12 @@ textarea{resize:vertical;min-height:74px}
   <section class="panel-view" id="panel-download" role="tabpanel" hidden>
     <div class="download-layout">
       <form class="card download-form" id="downloadForm">
-        <h2>视频下载</h2>
-        <p class="hint">粘贴作品链接或完整分享文案，自动识别平台后调用 RedFox 解析无水印直链，再由本站转发保存。</p>
         <div class="field">
           <label for="downloadUrl">链接 / 分享文案</label>
           <textarea id="downloadUrl" maxlength="2000" placeholder="例如：复制抖音分享文案，或粘贴 https://www.bilibili.com/video/BV..."></textarea>
         </div>
         <div class="chips" id="downloadDetected"></div>
         <button class="btn primary full" id="downloadBtn" type="submit">识别并解析</button>
-        <p class="hint" id="downloadCostHint">RedFox 下载解析约 ¥0.06 / 次。支持抖音、B站、小红书、快手、视频号、微博；今日头条和海外平台暂未开放。</p>
       </form>
 
       <div class="download-result">
@@ -572,6 +711,6 @@ textarea{resize:vertical;min-height:74px}
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
-<script src="/static/content-lab.js?v=2" defer></script>
+<script src="/static/content-lab.js?v=6" defer></script>
 </body>
 </html>

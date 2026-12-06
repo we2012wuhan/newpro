@@ -107,6 +107,33 @@ STATUS_LABELS = {
 }
 STATUSES = storage.CONTENT_LAB_STATUSES
 
+# 观看判断：不写内容实验室的选题库，单独存成 watch-judge 的历史记录。
+WATCH_TOOL = 'watch-judge'
+WATCH_VERDICTS = {
+    'worth': '值得看完',
+    'skim': '快进看',
+    'skip': '直接划走',
+}
+WATCH_WATCHED = {
+    'not-yet': '还没看',
+    'partial': '看了一部分',
+    'done': '看完了',
+}
+WATCH_DIMENSIONS = (
+    ('signal', '信息增量'),
+    ('evidence', '证据与来源'),
+    ('logic', '逻辑严谨'),
+    ('action', '行动价值'),
+)
+WATCH_CONTENT_MIN = 20
+WATCH_CONTENT_MAX = 6000
+WATCH_COMMENTS_MAX = 3000
+WATCH_FIRST_TAKE_MAX = 500
+WATCH_CAVEAT = (
+    'AI 没有看视频画面和音频，只根据标题、你提供的文字和公开数据判断；'
+    '材料没写到的部分会标「材料未说明」，关键事实仍需自己核实。'
+)
+
 # 接口编号来自 RedFox 文档；费用是页面上的估算值，实际以控制台账单为准。
 INTERFACES = {
     'xhs_search': ('3X8FGEEM', '/story/api/xhs/search/search', 0.06),
@@ -1346,7 +1373,9 @@ _ID_REQUIRED = {
 
 
 def _work_ref(raw_url) -> dict:
-    url = _normalize_url(raw_url)
+    # 链接栏允许直接粘贴整段分享文案（各平台 App 的「复制链接」通常带标题、
+    # 话题和口令），统一先取其中第一个链接，避免要求用户手动抠出来。
+    url = _url_from_text(raw_url)
     platform = _detect_platform(url)
     if not platform:
         raise LabError('没识别出链接属于哪个平台', 400)
@@ -1884,6 +1913,333 @@ def _analyze(item: dict, profile: dict) -> tuple:
 
 
 # ---------------------------------------------------------------
+# 观看判断（观众视角，不写选题库）
+# ---------------------------------------------------------------
+def _watch_inputs(body: dict) -> dict:
+    raw_url = str(body.get('url') or '').strip()
+    url = ''
+    if raw_url:
+        try:
+            url = _url_from_text(raw_url)[:2048]
+        except LabError:
+            raise LabError('链接栏里有文字，但没找到能识别的作品链接。'
+                           '可以粘贴完整分享文案，或者清空链接栏后手动填写。', 400)
+    title = _text(body.get('title'), 200)
+    content = _multi_text(body.get('content'), WATCH_CONTENT_MAX)
+    if len(content) < WATCH_CONTENT_MIN:
+        raise LabError('把视频说了什么写下来（至少 %d 字），否则只能凭标题猜。'
+                       % WATCH_CONTENT_MIN, 400)
+    comments = _multi_text(body.get('comments'), WATCH_COMMENTS_MAX)
+    first_take = _multi_text(body.get('firstTake'), WATCH_FIRST_TAKE_MAX)
+    user_verdict = str(body.get('userVerdict') or '').strip().lower()
+    if user_verdict not in WATCH_VERDICTS:
+        user_verdict = ''
+    watched = str(body.get('watched') or '').strip().lower()
+    if watched not in WATCH_WATCHED:
+        watched = 'not-yet'
+    confidence = _int(body.get('confidence'), 50, 0, 100)
+    return {
+        'url': url,
+        'title': title,
+        'content': content,
+        'comments': comments,
+        'firstTake': first_take,
+        'userVerdict': user_verdict,
+        'watched': watched,
+        'confidence': confidence,
+    }
+
+
+def _manual_watch_item(data: dict) -> dict:
+    title = data.get('title') or _first_line(data.get('content'), 60) or '一条短视频'
+    return {
+        'platform': '',
+        'platformLabel': '手动输入',
+        'itemId': '',
+        'title': title,
+        'desc': '',
+        'url': '',
+        'cover': '',
+        'author': '',
+        'followers': 0,
+        'metrics': {},
+        'publishedAt': '',
+        'raw': {},
+    }
+
+
+def _watch_link_item(user: str, raw_url: str) -> tuple:
+    ref = _work_ref(raw_url)
+    spec = PLATFORM_SPECS.get(ref['platform']) or {}
+    kind = spec.get('detail') or ''
+    if not kind:
+        raise LabError('这个平台暂不支持按链接观看判断，可以清空链接后手动输入。', 400)
+    data, meta = _call_redfox(user, kind, _detail_body(ref))
+    if not data:
+        raise LabError('没有取到作品详情，换一个链接或清空链接后手动输入。', 404)
+    item = _detail_item(data, ref)
+    if not item.get('itemId'):
+        item['itemId'] = ref['itemId'] or ('url:' + hashlib.sha1(
+            ref['finalUrl'].encode('utf-8')).hexdigest()[:24])
+    return item, meta
+
+
+def _watch_basis(item: dict, data: dict) -> str:
+    parts = []
+    if item.get('title') or item.get('desc'):
+        parts.append('标题 / 文案')
+    if item.get('metrics'):
+        parts.append('公开互动数据')
+    parts.append('你的转述')
+    if data.get('comments'):
+        parts.append('你提供的高赞评论')
+    if data.get('firstTake') or data.get('userVerdict'):
+        parts.append('你的第一判断')
+    return ' + '.join(parts)
+
+
+def _watch_alignment(user_verdict: str, verdict: str, scores: list) -> dict:
+    if user_verdict not in WATCH_VERDICTS:
+        return {'key': '', 'label': '', 'note': ''}
+    order = {'worth': 0, 'skim': 1, 'skip': 2}
+    gap = abs(order.get(user_verdict, 1) - order.get(verdict, 1))
+    user_label = WATCH_VERDICTS[user_verdict]
+    ai_label = WATCH_VERDICTS[verdict]
+    if gap == 0:
+        return {
+            'key': 'agree', 'label': '判断一致',
+            'note': '你和 AI 都选「%s」。重点看下面各项依据，确认不是碰巧一致。' % user_label,
+        }
+    if gap == 1:
+        return {
+            'key': 'partial', 'label': '部分一致',
+            'note': '你选「%s」，AI 选「%s」。只差一档，重点看证据和行动价值的理由。'
+                    % (user_label, ai_label),
+        }
+    weakest = min(scores, key=lambda row: row['score']) if scores else None
+    reason = ''
+    if weakest:
+        reason = '，%d/5' % weakest['score']
+        if weakest.get('reason'):
+            reason += '：' + weakest['reason']
+    return {
+        'key': 'disagree', 'label': '判断不一致',
+        'note': '你选「%s」，AI 选「%s」。分歧主要在「%s」%s。先看这项理由，不必直接服从结论。'
+                % (user_label, ai_label, weakest['label'] if weakest else '证据', reason),
+    }
+
+
+def _clean_watch_techniques(value) -> list:
+    out = []
+    for raw in _as_list(value):
+        if isinstance(raw, dict):
+            name = _text(raw.get('name') or raw.get('technique')
+                        or raw.get('label'), 60)
+            evidence = _text(raw.get('evidence') or raw.get('text')
+                             or raw.get('detail'), 180)
+        else:
+            name = _text(raw, 60)
+            evidence = ''
+        if name:
+            out.append({'name': name, 'evidence': evidence})
+        if len(out) >= 5:
+            break
+    return out
+
+
+def _watch_messages(item: dict, data: dict) -> tuple:
+    metrics = _as_dict(item.get('metrics'))
+    user_label = WATCH_VERDICTS.get(data['userVerdict'], '还没判断')
+    watched_label = WATCH_WATCHED.get(data['watched'], '还没看')
+    lines = [
+        '平台：%s' % (item.get('platformLabel') or '手动输入'),
+        '标题：%s' % (item.get('title') or '（未提供）'),
+        '作者：%s（粉丝 %s）' % (item.get('author') or '未知',
+                              _human(item.get('followers'))),
+        '发布时间：%s' % (item.get('publishedAt') or '未知'),
+        '公开互动数据：%s' % json.dumps(metrics, ensure_ascii=False),
+        '视频文案 / 简介：%s' % (str(item.get('desc') or '')[:1600] or '（未提供）'),
+        '',
+        '用户看到哪一步：%s' % watched_label,
+        '用户第一判断：%s（把握 %d%%）' % (user_label, data['confidence']),
+        '用户为什么这么判断：%s' % (data.get('firstTake') or '（没写）'),
+        '',
+        '用户提供的视频内容 / 转述 / 字幕：',
+        data['content'],
+    ]
+    if data.get('comments'):
+        lines += ['', '用户提供的高赞评论 / 补充材料：', data['comments']]
+    system = (
+        '你是帮用户做信息摄入判断的审稿人，不是内容创作者，也不是流量教练。'
+        '你的任务是根据给出的材料，判断这条内容对用户是否值得花时间。'
+        '只输出一个 JSON 对象，不要 markdown、不要额外解释。字段：'
+        'verdict（worth / skim / skip 三选一）；summary（不超过 80 字）；'
+        'scores（对象，必须含 signal、evidence、logic、action，各为 0-5 的整数）；'
+        'scoreReasons（对象，对应四个键，各不超过 70 字）；'
+        'strengths 和 weaknesses（各 2-4 条字符串）；'
+        'techniques（0-5 条，每条 {"name": "手法", "evidence": "材料里的原话或依据"}）；'
+        'takeaway（不超过 100 字）；verify（不超过 100 字，写最该核实的一件事）；'
+        'nextQuestion（不超过 80 字，下次遇到同类内容先问自己的一个问题）。'
+        '规则：只依据给出的标题、文案、用户转述、评论和公开数据，不得声称看过视频画面、'
+        '音频或完整原文，不知道就写「材料未说明」；点赞、粉丝和播放量不能当质量证据；'
+        '重点找无来源数据、个例当普遍、绝对化、恐吓、身份焦虑、幸存者偏差、'
+        '隐藏带货或诱导互动，没有就少写，不要硬凑；优缺点必须具体到材料里的说法；'
+        '如果用户的判断与证据不一致，直接指出，不要迎合。'
+        '结论回答「对用户是否值得花时间」，不是「能不能爆」。'
+    )
+    return system, '\n'.join(lines)
+
+
+def _judge_watch(item: dict, data: dict) -> dict:
+    system, user_text = _watch_messages(item, data)
+    raw, error = _post_llm(system, user_text)
+    if not raw:
+        raise LabError('观看判断失败：' + (error or '模型没有返回结果'), 502)
+    parsed = _extract_json(raw)
+    if not parsed:
+        raise LabError('模型返回的观看判断格式异常，请重试。', 502)
+    verdict = str(parsed.get('verdict') or '').strip().lower()
+    if verdict not in WATCH_VERDICTS:
+        raise LabError('模型没有给出有效的观看结论，请重试。', 502)
+    summary = _text(parsed.get('summary'), 200)
+    if not summary:
+        raise LabError('模型没有给出观看结论摘要，请重试。', 502)
+    score_raw = _as_dict(parsed.get('scores'))
+    reasons_raw = _as_dict(parsed.get('scoreReasons'))
+    scores = []
+    for key, label in WATCH_DIMENSIONS:
+        if key not in score_raw:
+            raise LabError('模型返回的评分不完整，请重试。', 502)
+        score = _int(score_raw.get(key), 0, 0, 5)
+        reason = _text(reasons_raw.get(key), 120)
+        if not reason:
+            reason = '材料未说明' if score == 0 else '模型没有展开理由'
+        scores.append({'key': key, 'label': label, 'score': score, 'reason': reason})
+    strengths = _clean_text_list(parsed.get('strengths'), 4, 200)
+    weaknesses = _clean_text_list(parsed.get('weaknesses'), 4, 200)
+    takeaway = _text(parsed.get('takeaway'), 240) or \
+        '材料里没有提炼出可以带走的观点，先别急着收藏。'
+    verify = _text(parsed.get('verify'), 240) or \
+        '材料没有给出可核查的来源；遇到关键数字或结论，先自己搜一次。'
+    next_question = _text(parsed.get('nextQuestion'), 200) or \
+        '这条内容是在提供信息，还是在替我做决定？'
+    return {
+        'source': 'ai',
+        'verdict': verdict,
+        'verdictLabel': WATCH_VERDICTS[verdict],
+        'summary': summary,
+        'scores': scores,
+        'strengths': strengths,
+        'weaknesses': weaknesses,
+        'techniques': _clean_watch_techniques(parsed.get('techniques')),
+        'takeaway': takeaway,
+        'verify': verify,
+        'nextQuestion': next_question,
+        'alignment': _watch_alignment(data['userVerdict'], verdict, scores),
+        'userVerdict': data['userVerdict'],
+        'userVerdictLabel': WATCH_VERDICTS.get(data['userVerdict'], ''),
+        'confidence': data['confidence'],
+        'watched': data['watched'],
+        'watchedLabel': WATCH_WATCHED.get(data['watched'], '还没看'),
+        'basis': _watch_basis(item, data),
+        'caveat': WATCH_CAVEAT,
+    }
+
+
+def _watch_item_out(item: dict) -> dict:
+    return {
+        'platform': item.get('platform') or '',
+        'platformLabel': item.get('platformLabel') or '手动输入',
+        'title': item.get('title') or '',
+        'url': item.get('url') or '',
+        'author': item.get('author') or '',
+        'followers': _number(item.get('followers')),
+        'metrics': _as_dict(item.get('metrics')),
+        'publishedAt': item.get('publishedAt') or '',
+    }
+
+
+def _watch_review_out(row: dict) -> dict:
+    payload = _as_dict(row.get('payload'))
+    return {
+        'id': row.get('id'),
+        'title': row.get('title') or payload.get('title') or '观看判断',
+        'verdict': payload.get('verdict', ''),
+        'verdictLabel': payload.get('verdictLabel', ''),
+        'userVerdict': payload.get('userVerdict', ''),
+        'userVerdictLabel': payload.get('userVerdictLabel', ''),
+        'confidence': int(payload.get('confidence') or 0),
+        'alignment': _as_dict(payload.get('alignment')),
+        'summary': payload.get('summary', ''),
+        'platformLabel': payload.get('platformLabel', ''),
+        'url': payload.get('url', ''),
+        'createdAt': row.get('created_at', ''),
+    }
+
+
+def _watch_record_out(row: dict) -> dict:
+    payload = _as_dict(row.get('payload'))
+    return {
+        'id': row.get('id'),
+        'title': row.get('title') or payload.get('title') or '观看判断',
+        'createdAt': row.get('created_at', ''),
+        **payload,
+    }
+
+
+def _watch_submit(user: str, data: dict) -> dict:
+    meta = {'cached': False, 'cost': 0.0}
+    if data['url']:
+        item, meta = _watch_link_item(user, data['url'])
+    else:
+        item = _manual_watch_item(data)
+    title = data.get('title') or item.get('title') \
+        or _first_line(data.get('content'), 60) or '一条短视频'
+    item['title'] = title
+    review = _judge_watch(item, data)
+    payload = {
+        'version': 1,
+        'title': title,
+        'url': item.get('url') or '',
+        'platform': item.get('platform') or '',
+        'platformLabel': item.get('platformLabel') or '手动输入',
+        'userVerdict': review['userVerdict'],
+        'userVerdictLabel': review['userVerdictLabel'],
+        'confidence': review['confidence'],
+        'watched': review['watched'],
+        'watchedLabel': review['watchedLabel'],
+        'verdict': review['verdict'],
+        'verdictLabel': review['verdictLabel'],
+        'summary': review['summary'],
+        'scores': review['scores'],
+        'strengths': review['strengths'],
+        'weaknesses': review['weaknesses'],
+        'techniques': review['techniques'],
+        'takeaway': review['takeaway'],
+        'verify': review['verify'],
+        'nextQuestion': review['nextQuestion'],
+        'alignment': review['alignment'],
+        'basis': review['basis'],
+        'caveat': review['caveat'],
+        'firstTake': data.get('firstTake') or '',
+        'contentChars': len(data.get('content') or ''),
+        'commentsChars': len(data.get('comments') or ''),
+        'cost': round(float(meta.get('cost') or 0), 4),
+        'cached': bool(meta.get('cached')),
+    }
+    saved = storage.add_record(WATCH_TOOL, user, title, payload)
+    return {
+        'ok': True,
+        'item': _watch_item_out(item),
+        'review': review,
+        'recordId': saved.get('id'),
+        'saved': True,
+        'cached': bool(meta.get('cached')),
+        'cost': float(meta.get('cost') or 0),
+    }
+
+
+# ---------------------------------------------------------------
 # 选题库输出
 # ---------------------------------------------------------------
 def _item_out(row: dict) -> dict:
@@ -2384,6 +2740,47 @@ def content_lab_history_clear(request: Request):
         user = _need_user(request)
         deleted = storage.content_lab_search_clear(user)
         return {'ok': True, 'deleted': deleted, 'total': 0}
+    except storage.StorageUnavailable as exc:
+        raise HTTPException(503, str(exc))
+
+
+@router.post('/content-lab/api/watch-review')
+async def content_lab_watch_review(request: Request):
+    try:
+        user = _need_user(request)
+        body = await _body(request)
+        if not llm_ready():
+            raise LabError('观看判断需要文本模型，服务端还没有配置。', 503)
+        data = _watch_inputs(body)
+        return _watch_submit(user, data)
+    except LabError as exc:
+        raise HTTPException(exc.status, exc.message)
+    except storage.StorageUnavailable as exc:
+        raise HTTPException(503, str(exc))
+
+
+@router.get('/content-lab/api/watch-reviews')
+def content_lab_watch_reviews(request: Request, limit: int = 20):
+    try:
+        user = _need_user(request)
+        limit = max(1, min(int(limit or 20), 100))
+        rows = storage.list_records(WATCH_TOOL, user, limit)
+        return {'ok': True, 'items': [_watch_review_out(row) for row in rows],
+                'total': storage.count_records(WATCH_TOOL, user)}
+    except ValueError:
+        raise HTTPException(400, '条数不合法')
+    except storage.StorageUnavailable as exc:
+        raise HTTPException(503, str(exc))
+
+
+@router.get('/content-lab/api/watch-reviews/{record_id}')
+def content_lab_watch_review_detail(record_id: int, request: Request):
+    try:
+        user = _need_user(request)
+        row = storage.get_record(user, record_id)
+        if not row or row.get('tool') != WATCH_TOOL:
+            raise HTTPException(404, '这条观看判断不存在')
+        return {'ok': True, 'item': _watch_record_out(row)}
     except storage.StorageUnavailable as exc:
         raise HTTPException(503, str(exc))
 

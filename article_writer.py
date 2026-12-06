@@ -84,6 +84,9 @@ GENRES = {
     'story': ('故事', '用具体场景、人物和转折推进，少总结，多呈现。'),
     'news': ('资讯', '交代背景、关键变化和影响，区分事实与判断。'),
     'science': ('科普', '把复杂概念讲清楚，多用生活类比，专业词第一次出现要解释。'),
+    'review': ('复盘分析', '以错题、收藏或练习记录为依据做数据分析式复盘：先交代样本和口径，'
+                          '再归纳薄弱点与易错模式，最后给出可执行的改进建议；'
+                          '不把当前错题数量当成历史错误率。'),
 }
 
 TONES = {
@@ -368,6 +371,16 @@ def _outline_prompt(topic: str, material: str, genre: str, tone: str,
         '{"heading":"小标题","points":["要点1","要点2"],"imageIdea":"画面想法"}]}',
         '只输出 JSON 本身。',
     ]
+    if genre == 'review':
+        parts += [
+            '',
+            '【复盘分析写法】',
+            '1. 先交代样本来源、数量和口径；明确说明「错题库是当前遗留错题，不是历史错误率」。',
+            '2. 归纳薄弱点、易错模式和可能原因；每一条都要能对应参考资料里的题目或统计。',
+            '3. 不要把样本数量当成学习总时长、正确率或趋势，不要编造样本之外的数据。',
+            '4. 结构建议：数据概览 → 主要薄弱点 → 易错模式与原因 → 可执行的改进动作。',
+            '5. 改进动作要具体：复习什么、怎么练、如何验证已经掌握。',
+        ]
     if material:
         parts += ['', '【参考资料】', material[:6000]]
     return '\n'.join(parts)
@@ -498,9 +511,19 @@ def _section_prompt(job: dict, section: dict, index: int, previous_tail: str) ->
     ]
     if previous_tail:
         parts += ['', '【上一节结尾】' + previous_tail]
+    if (job.get('genre') or 'insight') == 'review':
+        parts += [
+            '',
+            '【复盘分析写法】',
+            '1. 只使用参考资料里出现的题目、统计和口径，不补充外部数据。',
+            '2. 区分事实（样本里有什么）和推断（可能的原因）；推断要写明「可能」。',
+            '3. 建议要具体到复习内容、练习方式和验证标准。',
+            '4. 不要把这组错题写成历史错误率、学习趋势或完整知识水平。',
+        ]
     material = str(job.get('material') or '')
     if material:
-        parts += ['', '【参考资料节选】', material[:3000]]
+        limit = 6000 if (job.get('genre') or 'insight') == 'review' else 3000
+        parts += ['', '【参考资料节选】', material[:limit]]
     parts += [
         '',
         '【输出格式】严格输出 JSON：',

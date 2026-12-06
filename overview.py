@@ -57,6 +57,7 @@ TOOL_META = {
     'article': {'name': 'AI 文章写作', 'ico': '📝', 'href': '/article', 'deep': False},
     'video-tools': {'name': '视频小工具', 'ico': '🎬', 'href': '/video-tools', 'deep': False},
     'content-lab': {'name': '内容实验室', 'ico': '🧭', 'href': '/content-lab', 'deep': False},
+    'watch-judge': {'name': '观看判断', 'ico': '🧐', 'href': '/content-lab?tab=watch', 'deep': True},
     'video-download': {'name': '视频下载', 'ico': '⬇️', 'href': '/video-download', 'deep': False},
     'quiz': {'name': '出题小工具', 'ico': '📋', 'href': '/quiz', 'deep': False},
     'kanban': {'name': '任务看板', 'ico': '📌', 'href': '/kanban', 'deep': False},
@@ -177,6 +178,8 @@ def _excerpt(tool: str, payload: dict) -> str:
     if tool == 'video-tools':
         return ((_text(payload.get('uploadName'), 60) or '视频') + ' · ' +
                 (_text(payload.get('kindLabel'), 20) or '视频处理'))
+    if tool == 'watch-judge':
+        return _text(payload.get('summary')) or _text(payload.get('verdictLabel'))
     if tool == 'content-lab':
         return _text(payload.get('title')) or _text(payload.get('verdict'))
     if tool == 'quiz':
@@ -288,6 +291,12 @@ def _status(tool: str, payload: dict) -> dict:
             size = 0
         if size > 0:
             label += ' · %.1f MB' % (size / 1048576.0)
+        return {'tracked': False, 'open': False, 'label': label}
+    if tool == 'watch-judge':
+        align = payload.get('alignment') if isinstance(payload.get('alignment'), dict) else {}
+        label = _text(align.get('label'), 20) or (
+            '%s → %s' % (payload.get('userVerdictLabel') or '未判断',
+                         payload.get('verdictLabel') or '—'))
         return {'tracked': False, 'open': False, 'label': label}
     if tool == 'content-lab':
         status = payload.get('status') or 'idea'
@@ -579,6 +588,22 @@ def _detail(tool: str, payload: dict) -> list:
         outputs = payload.get('outputs') if isinstance(payload.get('outputs'), list) else []
         add('产物', '、'.join(_text(x.get('name'), 40) for x in outputs
                               if isinstance(x, dict)), 200)
+    elif tool == 'watch-judge':
+        add('平台', payload.get('platformLabel'), 20)
+        add('你的判断', '%s（把握 %s%%）' % (
+            payload.get('userVerdictLabel') or '未判断',
+            payload.get('confidence') or 0), 60)
+        add('AI 判断', payload.get('verdictLabel'), 20)
+        align = payload.get('alignment') if isinstance(payload.get('alignment'), dict) else {}
+        add('一致度', align.get('label'), 20)
+        add('摘要', payload.get('summary'), 300)
+        scores = payload.get('scores') if isinstance(payload.get('scores'), list) else []
+        add('四个维度', ' / '.join(
+            '%s %s/5' % (_text(row.get('label'), 20), row.get('score'))
+            for row in scores if isinstance(row, dict)), 200)
+        add('看完带走', payload.get('takeaway'), 200)
+        add('该核实', payload.get('verify'), 200)
+        add('链接', payload.get('url'), 300)
     elif tool == 'content-lab':
         add('平台', payload.get('platformLabel'), 20)
         add('状态', {'idea': '灵感', 'researching': '调研中', 'writing': '写作中',
