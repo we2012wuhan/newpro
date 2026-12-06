@@ -3934,7 +3934,7 @@ def content_lab_search_add(user: str, platform: str, keyword: str,
         cur = conn.execute(
             'INSERT INTO content_lab_searches(user, platform, keyword, days, item_limit, '
             'result_count, cached, cost, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-            (user, str(platform or '').strip()[:40], keyword, max(0, int(days or 0)),
+            (user, str(platform or '').strip()[:200], keyword, max(0, int(days or 0)),
              max(0, int(item_limit or 0)), max(0, int(result_count or 0)),
              1 if cached else 0, round(max(0.0, float(cost or 0)), 4), now))
         conn.commit()

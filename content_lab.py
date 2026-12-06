@@ -22,6 +22,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html as html_lib
 import json
@@ -1911,11 +1912,16 @@ def _item_out(row: dict) -> dict:
 
 
 def _search_out(row: dict) -> dict:
-    platform = row.get('platform', '')
+    # 多平台搜索把平台 id 用逗号拼在一列里存，出参同时给列表和合并后的标签。
+    raw = str(row.get('platform') or '')
+    ids = [part for part in raw.split(',') if part]
+    platform = ids[0] if ids else ''
+    label = ' + '.join(PLATFORM_LABELS.get(key, key) for key in ids)
     return {
         'id': row.get('id'),
         'platform': platform,
-        'platformLabel': PLATFORM_LABELS.get(platform, platform),
+        'platforms': ids,
+        'platformLabel': label,
         'keyword': row.get('keyword', ''),
         'days': int(row.get('days') or 0),
         'limit': int(row.get('item_limit') or 0),
@@ -1931,6 +1937,25 @@ def _platform(value) -> str:
     if platform not in PLATFORM_SPECS:
         raise LabError('平台暂不支持，请从列表里选择一个', 400)
     return platform
+
+
+def _platforms(body: dict) -> list:
+    """机会雷达一次可以搜多个平台：优先读 platforms 数组，兼容旧的 platform 单值。"""
+    raw = body.get('platforms')
+    if isinstance(raw, str):
+        values = [part.strip() for part in raw.split(',') if part.strip()]
+    elif isinstance(raw, list):
+        values = [str(part).strip() for part in raw if str(part).strip()]
+    else:
+        values = []
+    if not values:
+        values = [body.get('platform') or 'xiaohongshu']
+    picked = []
+    for value in values:
+        key = _platform(value)
+        if key not in picked:
+            picked.append(key)
+    return picked
 
 
 def _budget_state(user: str) -> dict:
@@ -2022,6 +2047,23 @@ def content_lab_status(request: Request):
         raise HTTPException(503, str(exc))
 
 
+async def _radar_search(user: str, platform: str, keyword: str, days: int,
+                        limit: int, start_day: str, end_day: str) -> dict:
+    """搜一个平台。阻塞的 RedFox 调用丢进线程池，多平台才能同时发出去。"""
+    spec = PLATFORM_SPECS[platform]
+    payload = _radar_payload(platform, keyword, days, limit, start_day, end_day)
+    data, meta = await run_in_threadpool(_call_redfox, user, spec['search'], payload)
+    return {
+        'platform': platform,
+        'items': _radar_items(data, platform, keyword, limit),
+        'topics': _radar_topics(data) if platform == 'xiaohongshu' else [],
+        'tips': _radar_tips(data),
+        'cached': bool(meta.get('cached')),
+        'cost': float(meta.get('cost') or 0),
+        'expiresAt': meta.get('expiresAt', ''),
+    }
+
+
 @router.post('/content-lab/api/radar')
 async def content_lab_radar(request: Request):
     try:
@@ -2030,39 +2072,75 @@ async def content_lab_radar(request: Request):
         keyword = _text(body.get('keyword'), 60)
         if not keyword:
             raise LabError('先输入一个关键词，比如「AI 副业」', 400)
-        platform = _platform(body.get('platform') or 'xiaohongshu')
+        platforms = _platforms(body)
         days = _int(body.get('days'), 7, 1, 30)
         limit = _int(body.get('limit'), 20, 5, 50)
         start_day = (date.today() - timedelta(days=days - 1)).isoformat()
         end_day = date.today().isoformat()
-        spec = PLATFORM_SPECS[platform]
-        payload = _radar_payload(platform, keyword, days, limit, start_day, end_day)
-        data, meta = _call_redfox(user, spec['search'], payload)
-        items = _radar_items(data, platform, keyword, limit)
-        topics = _radar_topics(data) if platform == 'xiaohongshu' else []
-        tips = _radar_tips(data)
+        results = await asyncio.gather(*[
+            _radar_search(user, platform, keyword, days, limit, start_day, end_day)
+            for platform in platforms
+        ], return_exceptions=True)
+        items = []
+        topics = []
+        tips = []
+        errors = []
+        seen = set()
+        cached_all = True
+        cost_total = 0.0
+        expires = []
+        first_error = None
+        for platform, result in zip(platforms, results):
+            label = PLATFORM_LABELS[platform]
+            if isinstance(result, Exception):
+                # 单个平台出错不拖垮整次搜索；全部挂了才把错误抛给页面。
+                if first_error is None:
+                    first_error = result
+                message = result.message if isinstance(result, LabError) else str(result)
+                errors.append({'platform': platform, 'label': label, 'message': message})
+                cached_all = False
+                continue
+            for item in result['items']:
+                key = (item.get('platform'), item.get('itemId') or item.get('url'))
+                if key in seen:
+                    continue
+                seen.add(key)
+                items.append(item)
+            if result['topics']:
+                topics = result['topics']
+            cached_all = cached_all and result['cached']
+            cost_total += result['cost']
+            if result['expiresAt']:
+                expires.append(result['expiresAt'])
+            for tip in result['tips']:
+                tips.append((label + '：' + tip) if len(platforms) > 1 else tip)
+        if errors and len(errors) == len(platforms):
+            raise first_error
+        items.sort(key=lambda row: (-row.get('score', 0), -row.get('engagement', 0)))
         try:
             storage.content_lab_search_add(
-                user, platform, keyword, days, limit, len(items),
-                bool(meta.get('cached')), float(meta.get('cost') or 0))
+                user, ','.join(platforms), keyword, days, limit, len(items),
+                cached_all, round(cost_total, 4))
             history_count = storage.content_lab_search_count(user)
         except storage.StorageUnavailable:
             history_count = 0
         return {
             'ok': True,
-            'platform': platform,
-            'platformLabel': spec['label'],
+            'platform': platforms[0],
+            'platforms': platforms,
+            'platformLabel': ' + '.join(PLATFORM_LABELS[key] for key in platforms),
             'keyword': keyword,
             'days': days,
-            'dateFiltered': spec['dateFiltered'],
+            'dateFiltered': all(PLATFORM_SPECS[key]['dateFiltered'] for key in platforms),
             'startDate': start_day,
             'endDate': end_day,
             'items': items,
             'topics': topics,
             'tips': tips,
-            'cached': bool(meta.get('cached')),
-            'cost': float(meta.get('cost') or 0),
-            'expiresAt': meta.get('expiresAt', ''),
+            'errors': errors,
+            'cached': cached_all,
+            'cost': round(cost_total, 4),
+            'expiresAt': min(expires) if expires else '',
             'historyCount': history_count,
             **_budget_state(user),
         }

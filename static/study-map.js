@@ -1,4 +1,4 @@
-/* 思维导图助手 ·「我的导图」页签
+/* 思维导图助手 ·「思维导图」页签
    幕布式大纲编辑：Enter 同级 / Shift+Enter 子级 / Tab 缩进 / Shift+Tab 提升 /
    Alt+↑↓ 移动 / 空行 Backspace 删除；导图视图可直接点选、改字、加节点、删节点。
    独立 IIFE，不碰页面里已有的「学习拆解」逻辑。 */
@@ -10,6 +10,11 @@ var NODE_MAX = 500;
 var DEPTH_MAX = 10;
 var TEXT_MAX = 200;
 var LABEL_FULL_MAX = 10;
+/* 导图纵向放不下时叶子会叠在一起：按可见叶子数自动拉高画布，
+   每片叶子预留约 40px，超过上限才停（页面 / 全屏容器负责滚动）。 */
+var CHART_ROW = 40;
+var CHART_PAD = 60;
+var CHART_MAX = 12000;
 var TITLE_MAX = 80;
 var DEFAULT_TITLE = '未命名导图';
 var SAVE_DELAY = 800;
@@ -31,6 +36,8 @@ var S = {
   index: {},
   view: 'chart',
   chart: null,
+  chartTall: false,
+  depthLimit: 0,
   style: 'candy',
   selId: '',
   selHighlight: -1,
@@ -450,6 +457,7 @@ function loadMaps(){
 
 function showEmpty(){
   closeChartMenu();
+  closeExportMenu();
   clearTempDraft();
   S.current = null;
   S.dirty = false;
@@ -486,6 +494,7 @@ function adoptItem(item){
   if(!item){ return; }
   closeInlineEditor();
   closeChartMenu();
+  closeExportMenu();
   clearTempDraft();
   if(S.chart){ S.chart.dispose(); S.chart = null; }
   var nodes = Array.isArray(item.nodes) && item.nodes.length ? item.nodes : [newNode()];
@@ -818,6 +827,15 @@ function canAdd(){
 function refreshAfterEdit(focusId){
   renderOutline();
   if(!S.current){ return; }
+  /* 「只看两层」时新增的深层节点会落在隐藏层，自动回到全部展开，
+     避免出现「加了节点却看不见」。这只改视图，不写库。 */
+  if(focusId && S.depthLimit){
+    var focusInfo = locate(focusId);
+    if(focusInfo && focusInfo.depth >= S.depthLimit){
+      S.depthLimit = 0;
+      syncDepthUI();
+    }
+  }
   if(S.view === 'chart'){
     var target = focusId || '';
     if(!target){
@@ -1279,17 +1297,25 @@ function fitLabelText(text, max){
   return (out || '') + '…';
 }
 
-function chartItem(node, depth, branchIndex, cfg, childMode, maxLabel, leafMax, maxDepth){
-  var children = node.children || [];
-  var collapsed = !!node.collapsed;
-  var isLeaf = collapsed || !children.length;
+/* 画图时真正会展开的孩子：折叠节点不展开；「只看两层」把更深的一层当叶子。 */
+function visibleChildren(node, level, limit){
+  if(!node || node.collapsed){ return []; }
+  var kids = node.children;
+  if(!kids || !kids.length){ return []; }
+  if(limit && level + 1 >= limit){ return []; }
+  return kids;
+}
+
+function chartItem(node, depth, level, branchIndex, cfg, childMode, maxLabel, leafMax, maxDepth, limit){
+  var children = visibleChildren(node, level, limit);
+  var isLeaf = !children.length;
   var color = cfg.branch(branchIndex);
   var text = node.text || '';
   /* 只有最深一列的叶子可以放宽到右留白；中间列的叶子若也放宽，
      会伸进下一列，和那边的节点框叠在一起。 */
-  var limit = (isLeaf && depth >= maxDepth ? (leafMax || maxLabel) : maxLabel) || 200;
+  var labelLimit = (isLeaf && depth >= maxDepth ? (leafMax || maxLabel) : maxLabel) || 200;
   /* 10 个字以内完整显示；更长的仍按当前列宽截断，超出部分用省略号。 */
-  var shown = !text ? ' ' : (text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, limit));
+  var shown = !text ? ' ' : (text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, labelLimit));
   var label = cfg.label(depth, isLeaf, color);
   label.formatter = function(){ return shown; };
   var item = {
@@ -1300,22 +1326,22 @@ function chartItem(node, depth, branchIndex, cfg, childMode, maxLabel, leafMax, 
     }),
     lineStyle: cfg.edge(color, depth)
   };
-  if(!collapsed && children.length){
+  if(children.length){
     item.children = children.map(function(child, index){
-      return chartItem(child, depth + 1,
+      return chartItem(child, depth + 1, level + 1,
                        childMode === 'bySibling' ? index : branchIndex, cfg, null,
-                       maxLabel, leafMax, maxDepth);
+                       maxLabel, leafMax, maxDepth, limit);
     });
   }
   return item;
 }
 
-function buildChartRoot(cfg, maxLabel, leafMax, maxDepth){
+function buildChartRoot(cfg, maxLabel, leafMax, maxDepth, limit){
   var roots = S.current.nodes || [];
   if(roots.length === 1){
     /* 只有一个根时直接把它当导图根：落在最左边，文字向右展开；
        这样新建导图时第一个节点不会空出最左一列。 */
-    return chartItem(roots[0], 0, 0, cfg, 'bySibling', maxLabel, leafMax, maxDepth);
+    return chartItem(roots[0], 0, 0, 0, cfg, 'bySibling', maxLabel, leafMax, maxDepth, limit);
   }
   /* 多根时用虚拟根挂第一层节点；虚拟根不画，出线也整组藏掉。 */
   return {
@@ -1324,25 +1350,62 @@ function buildChartRoot(cfg, maxLabel, leafMax, maxDepth){
     label: { show: false },
     lineStyle: { opacity: 0 },
     children: roots.map(function(node, index){
-      return chartItem(node, 1, index, cfg, null, maxLabel, leafMax, maxDepth);
+      return chartItem(node, 1, 0, index, cfg, null, maxLabel, leafMax, maxDepth, limit);
     })
   };
 }
 
 /* 可见树的最大深度，用来限制浅树的横向间距，避免新加一个节点拖出很长的线。 */
-function forestChartDepth(){
-  function walk(node){
-    var kids = node && node.children;
-    if(!kids || !kids.length){ return 0; }
+function forestChartDepth(limit){
+  function walk(node, level){
+    var kids = visibleChildren(node, level, limit);
+    if(!kids.length){ return 0; }
     var max = 0;
-    for(var i = 0; i < kids.length; i++){ max = Math.max(max, walk(kids[i])); }
+    for(var i = 0; i < kids.length; i++){ max = Math.max(max, walk(kids[i], level + 1)); }
     return max + 1;
   }
   var roots = (S.current && S.current.nodes) || [];
   var max = 0;
-  for(var i = 0; i < roots.length; i++){ max = Math.max(max, walk(roots[i])); }
+  for(var i = 0; i < roots.length; i++){ max = Math.max(max, walk(roots[i], 0)); }
   if(!roots.length){ return 0; }
   return roots.length === 1 ? max : max + 1;
+}
+
+/* 当前视图里真正落到最右边的叶子数，决定纵向需要多少高度。 */
+function visibleLeafCount(limit){
+  var leaves = 0;
+  function walk(list, level){
+    for(var i = 0; i < list.length; i++){
+      var node = list[i];
+      if(!node || typeof node !== 'object'){ continue; }
+      var kids = visibleChildren(node, level, limit);
+      if(kids.length){ walk(kids, level + 1); }else{ leaves++; }
+    }
+  }
+  walk((S.current && S.current.nodes) || [], 0);
+  return Math.max(1, leaves);
+}
+
+function chartBaseHeight(){
+  if(isFullscreen()){
+    var wrap = $('mapChart') ? $('mapChart').parentNode : null;
+    var avail = wrap ? wrap.clientHeight : 0;
+    return Math.max(420, avail || (window.innerHeight - 190));
+  }
+  var ratio = window.innerWidth <= 900 ? 0.56 : 0.58;
+  return Math.max(340, Math.min(window.innerHeight * ratio, 640));
+}
+
+/* 把画布拉高到叶子不重叠；返回是否超过了基准高度（用于滚轮让路）。 */
+function applyChartHeight(leaves){
+  var box = $('mapChart');
+  if(!box){ return false; }
+  var base = chartBaseHeight();
+  var need = CHART_PAD + (Math.max(1, leaves) - 1) * CHART_ROW;
+  var height = Math.max(base, Math.min(CHART_MAX, Math.round(need)));
+  S.chartTall = height > base + 1;
+  box.style.height = height + 'px';
+  return S.chartTall;
 }
 
 function chartGeometry(width, depth){
@@ -2062,14 +2125,22 @@ function renderChart(clean){
       openChartMenu(id, p);
     });
   }
+  /* 选中节点被「只看两层」或折叠藏起来后，操作条不应该还对着看不见的节点。 */
+  if(S.selId && !nodeVisibleForChart(S.selId)){
+    S.selId = '';
+    chartClearSelect();
+    syncNodeBar();
+  }
   var cfg = styleConfig();
-  var depth = forestChartDepth();
+  var limit = S.depthLimit;
+  var depth = forestChartDepth(limit);
+  applyChartHeight(visibleLeafCount(limit));
   var geo = chartGeometry(box.clientWidth, depth);
   if(clean){
     try{ chart.clear(); }catch(e){}
     S.selHighlight = -1;
   }
-  chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth), cfg, geo), true);
+  chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth, limit), cfg, geo), true);
   S.selHighlight = -1;
   widenChartRoam(chart);
   chart.resize();
@@ -2079,6 +2150,64 @@ function renderChart(clean){
   if(S.selId){
     var sid = S.selId;
     setTimeout(function(){ if(S.chart){ chartSelect(sid); } }, 20);
+  }
+}
+
+/* 节点在当前视图里是否可见：层级限制和折叠祖先都会藏掉它。 */
+function nodeVisibleForChart(id){
+  var info = locate(id);
+  if(!info){ return false; }
+  if(S.depthLimit && info.depth >= S.depthLimit){ return false; }
+  return !info.ancestors.some(function(anc){ return anc.collapsed; });
+}
+
+/* 视图层级的「全部展开 / 只看两层」开关：只影响画图，不改节点折叠状态。 */
+function syncDepthUI(){
+  Array.prototype.forEach.call(document.querySelectorAll('.map-depth-seg [data-depth]'), function(btn){
+    var want = btn.getAttribute('data-depth') === '2' ? 2 : 0;
+    var on = want === S.depthLimit;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+}
+
+function setDepthLimit(limit){
+  limit = limit === 2 ? 2 : 0;
+  if(S.depthLimit === limit){ return; }
+  S.depthLimit = limit;
+  syncDepthUI();
+  if(S.depthLimit && S.selId && !nodeVisibleForChart(S.selId)){
+    S.selId = '';
+    chartClearSelect();
+    syncNodeBar();
+  }
+  if(S.current && S.tab === 'maps' && S.view === 'chart'){ renderChart(true); }
+}
+
+function initDepthToggle(){
+  Array.prototype.forEach.call(document.querySelectorAll('.map-depth-seg [data-depth]'), function(btn){
+    btn.addEventListener('click', function(){
+      setDepthLimit(btn.getAttribute('data-depth') === '2' ? 2 : 0);
+    });
+  });
+  syncDepthUI();
+}
+
+/* 画布被自动拉高后，ECharts 原本会用滚轮缩放，页面反而滚不动。
+   这种状态下把普通滚轮让给页面 / 全屏容器，Ctrl+滚轮仍交给 ECharts 缩放。 */
+function onChartWheel(e){
+  if(!S.chartTall || e.ctrlKey || e.metaKey){ return; }
+  var box = $('mapChart');
+  if(!box){ return; }
+  e.preventDefault();
+  e.stopPropagation();
+  var delta = e.deltaY || 0;
+  if(!delta){ return; }
+  var wrap = box.parentNode;
+  if(wrap && wrap.scrollHeight > wrap.clientHeight + 2){
+    wrap.scrollTop += delta;
+  }else{
+    window.scrollBy(0, delta);
   }
 }
 
@@ -2099,10 +2228,11 @@ function setView(name){
   if(name !== 'chart'){
     closeInlineEditor();
     closeChartMenu();
+    closeExportMenu();
     clearTempDraft();
   }
   S.view = name === 'chart' ? 'chart' : 'outline';
-  var segs = document.querySelectorAll('.seg-btn');
+  var segs = document.querySelectorAll('.seg-btn[data-view]');
   Array.prototype.forEach.call(segs, function(btn){
     var on = btn.getAttribute('data-view') === S.view;
     btn.classList.toggle('is-on', on);
@@ -2124,11 +2254,15 @@ function setView(name){
 /* ---------------- 页签 / 深链 ---------------- */
 
 function parseDeepLink(){
-  var out = { tab:'assistant', mapId:'' };
+  /* 默认进入「思维导图」；?tab=assistant 或没有 m、只有 r 的旧拆解记录深链回「学习拆解」。 */
+  var out = { tab:'maps', mapId:'' };
   try{
     var query = new URLSearchParams(window.location.search || '');
+    var tab = query.get('tab') || '';
     var raw = query.get('m') || query.get('r') || '';
-    if(query.get('tab') === 'maps' || query.get('m')){
+    if(tab === 'assistant' || (!tab && !query.get('m') && query.get('r'))){
+      out.tab = 'assistant';
+    }else{
       out.tab = 'maps';
       out.mapId = /^[0-9]+$/.test(raw) ? raw : '';
     }
@@ -2141,6 +2275,8 @@ function syncUrl(mapId){
     var url = window.location.pathname;
     if(S.tab === 'maps'){
       url += '?tab=maps' + (mapId ? '&m=' + encodeURIComponent(mapId) : '');
+    }else{
+      url += '?tab=assistant';
     }
     window.history.replaceState(null, '', url + (window.location.hash || ''));
   }catch(e){}
@@ -2175,6 +2311,7 @@ function setTab(name, opts){
   }else{
     closeInlineEditor();
     closeChartMenu();
+    closeExportMenu();
     clearTempDraft();
     saveDraft();
     saveNow();
@@ -2212,27 +2349,223 @@ function initTitle(){
 }
 
 function applyStyleUI(){
-  Array.prototype.forEach.call(document.querySelectorAll('#mapStylePick .style-chip'), function(chip){
-    var on = chip.getAttribute('data-style') === S.style;
-    chip.classList.toggle('is-on', on);
-    chip.setAttribute('aria-pressed', String(on));
-  });
+  var pick = $('mapStylePick');
+  if(pick && pick.value !== S.style){ pick.value = S.style; }
   var panel = $('mapViewChart');
   if(panel){ panel.setAttribute('data-map-style', S.style); }
 }
 
 function initStylePicker(){
-  Array.prototype.forEach.call(document.querySelectorAll('#mapStylePick .style-chip'), function(chip){
-    chip.addEventListener('click', function(){
-      var name = chip.getAttribute('data-style');
-      if(STYLE_NAMES.indexOf(name) < 0 || name === S.style){ return; }
-      S.style = name;
-      saveMapStyle(name);
-      applyStyleUI();
-      if(S.view === 'chart'){ renderChart(); }
-    });
+  var pick = $('mapStylePick');
+  if(!pick){ return; }
+  pick.addEventListener('change', function(){
+    var name = pick.value;
+    if(STYLE_NAMES.indexOf(name) < 0){
+      pick.value = S.style;
+      return;
+    }
+    if(name === S.style){ return; }
+    S.style = name;
+    saveMapStyle(name);
+    applyStyleUI();
+    if(S.view === 'chart'){ renderChart(); }
   });
   applyStyleUI();
+}
+
+/* ---------------- 导出当前导图（PNG / SVG） ----------------
+   导出的是「此刻看到的」结构：折叠、只看两层、当前样式都会生效。
+   另外开一张离屏图表重画，不把画布上的缩放 / 拖动位置带进文件。 */
+
+function exportMenuOpen(){
+  var menu = $('mapExportMenu');
+  return !!(menu && !menu.hidden);
+}
+
+function closeExportMenu(refocus){
+  var menu = $('mapExportMenu');
+  var btn = $('mapExportBtn');
+  if(menu){ menu.hidden = true; }
+  if(btn){
+    btn.setAttribute('aria-expanded', 'false');
+    if(refocus){
+      try{ btn.focus({ preventScroll:true }); }catch(e){ btn.focus(); }
+    }
+  }
+}
+
+function positionExportMenu(){
+  var menu = $('mapExportMenu');
+  var btn = $('mapExportBtn');
+  var panel = $('mapViewChart');
+  if(!menu || !btn || !panel || menu.hidden){ return; }
+  var br = btn.getBoundingClientRect();
+  var pr = panel.getBoundingClientRect();
+  var menuW = menu.offsetWidth || 154;
+  var menuH = menu.offsetHeight || 80;
+  var left = Math.round(br.left - pr.left);
+  left = Math.max(8, Math.min(panel.clientWidth - menuW - 8, left));
+  var top = Math.round(br.bottom - pr.top + 6);
+  if(top + menuH > panel.clientHeight - 8){
+    var above = Math.round(br.top - pr.top - menuH - 6);
+    top = above >= 8 ? above : Math.max(8, panel.clientHeight - menuH - 8);
+  }
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
+function toggleExportMenu(){
+  var menu = $('mapExportMenu');
+  var btn = $('mapExportBtn');
+  if(!menu || !btn){ return; }
+  if(!S.current){ toast('先打开一张导图'); return; }
+  if(!menu.hidden){ closeExportMenu(); return; }
+  menu.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  positionExportMenu();
+  var first = menu.querySelector('[data-export]');
+  if(first){
+    try{ first.focus({ preventScroll:true }); }catch(e){ first.focus(); }
+  }
+}
+
+function exportBackground(){
+  var box = $('mapChart');
+  var bg = '';
+  try{ bg = getComputedStyle(box).backgroundColor; }catch(e){}
+  if(!bg || bg === 'transparent' || bg.replace(/\s+/g, '') === 'rgba(0,0,0,0)'){
+    bg = tb('--tb-field', isDarkTheme() ? '#111827' : '#ffffff');
+  }
+  if(S.style === 'blueprint'){ bg = '#07172c'; }
+  if(S.style === 'neon'){ bg = '#070b16'; }
+  return bg || '#ffffff';
+}
+
+function exportFileName(ext){
+  var title = String((S.current && S.current.title) || DEFAULT_TITLE)
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40) || '思维导图';
+  var d = new Date();
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate())
+            + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  return title + '-' + stamp + '.' + ext;
+}
+
+function downloadFromUrl(url, name){
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ if(a.parentNode){ a.parentNode.removeChild(a); } }, 500);
+}
+
+function downloadText(text, mime, name){
+  var blob = new Blob([text], { type: mime });
+  var url = URL.createObjectURL(blob);
+  downloadFromUrl(url, name);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+}
+
+function exportChart(format){
+  if(!S.current){ toast('先打开一张导图'); return; }
+  var box = $('mapChart');
+  if(!box || !box.clientWidth || !box.clientHeight){
+    toast('导图画布还没准备好');
+    return;
+  }
+  var width = Math.max(360, Math.round(box.clientWidth));
+  var leaves = visibleLeafCount(S.depthLimit);
+  var need = CHART_PAD + (Math.max(1, leaves) - 1) * CHART_ROW;
+  var height = Math.max(320, Math.round(box.clientHeight),
+                       Math.min(CHART_MAX, Math.round(need)));
+  var cfg = styleConfig();
+  var limit = S.depthLimit;
+  var depth = forestChartDepth(limit);
+  var geo = chartGeometry(width, depth);
+  var bg = exportBackground();
+  var host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;';
+  host.style.width = width + 'px';
+  host.style.height = height + 'px';
+  document.body.appendChild(host);
+  var chart = null;
+  try{
+    chart = window.echarts.init(host, null, {
+      renderer: format === 'svg' ? 'svg' : 'canvas',
+      width: width,
+      height: height
+    });
+    var opt = treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth, limit), cfg, geo);
+    opt.backgroundColor = bg;
+    opt.animation = false;
+    opt.animationDuration = 0;
+    opt.tooltip = { show: false };
+    var series = opt.series[0];
+    series.roam = false;
+    series.animation = false;
+    series.animationDuration = 0;
+    chart.setOption(opt, true);
+    if(format === 'svg'){
+      var svgEl = host.querySelector('svg');
+      if(!svgEl){ throw new Error('没有生成 SVG'); }
+      svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      var svg = '<?xml version="1.0" encoding="UTF-8"?>\n'
+              + new XMLSerializer().serializeToString(svgEl);
+      downloadText(svg, 'image/svg+xml;charset=utf-8', exportFileName('svg'));
+      toast('已导出 SVG 矢量图');
+    }else{
+      /* 很长的导图降低倍率，避免浏览器画布太大导出失败。 */
+      var ratio = height > 6000 ? 1 : 2;
+      var dataUrl = chart.getDataURL({ type:'png', pixelRatio:ratio, backgroundColor:bg });
+      if(!dataUrl || dataUrl.indexOf('data:image/png') !== 0){
+        throw new Error('没有生成 PNG');
+      }
+      downloadFromUrl(dataUrl, exportFileName('png'));
+      toast('已导出 PNG 图片');
+    }
+  }catch(err){
+    if(window.console && console.error){ console.error('导出思维导图失败：', err); }
+    toast('导出失败，请重试');
+  }finally{
+    if(chart){ try{ chart.dispose(); }catch(e){} }
+    if(host.parentNode){ host.parentNode.removeChild(host); }
+  }
+}
+
+function initExport(){
+  var btn = $('mapExportBtn');
+  var menu = $('mapExportMenu');
+  if(!btn || !menu){ return; }
+  btn.addEventListener('click', function(e){
+    e.preventDefault();
+    e.stopPropagation();
+    toggleExportMenu();
+  });
+  Array.prototype.forEach.call(menu.querySelectorAll('[data-export]'), function(item){
+    item.addEventListener('click', function(e){
+      e.preventDefault();
+      e.stopPropagation();
+      var format = item.getAttribute('data-export');
+      closeExportMenu(true);
+      if(format === 'png' || format === 'svg'){ exportChart(format); }
+    });
+  });
+  menu.addEventListener('keydown', function(e){
+    if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp'){ return; }
+    e.preventDefault();
+    var items = Array.prototype.slice.call(menu.querySelectorAll('[data-export]'));
+    var idx = items.indexOf(document.activeElement);
+    if(idx < 0){ idx = 0; }
+    idx = (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    try{ items[idx].focus({ preventScroll:true }); }catch(err){ items[idx].focus(); }
+  });
 }
 
 function isFullscreen(){
@@ -2242,7 +2575,7 @@ function isFullscreen(){
 function syncFullscreenBtn(){
   var btn = $('mapFullscreenBtn');
   if(btn){
-    btn.textContent = isFullscreen() ? '⛶ 退出全屏' : '⛶ 全屏编辑';
+    btn.textContent = isFullscreen() ? '⛶ 退出全屏' : '⛶ 全屏';
     btn.setAttribute('aria-pressed', String(isFullscreen()));
   }
 }
@@ -2261,6 +2594,7 @@ function scheduleChartRender(delay){
 
 function afterFullscreenChange(){
   syncFullscreenBtn();
+  closeExportMenu();
   setTimeout(function(){
     if(S.view === 'chart' && S.chart){ S.chart.resize(); }
   }, 90);
@@ -2418,15 +2752,15 @@ function renderAiPreview(nodes){
   var geo = chartGeometry(box.clientWidth || 720, depth);
   var root;
   if(nodes.length === 1){
-    root = chartItem(nodes[0], 0, 0, cfg, 'bySibling',
-                     geo.maxLabel, geo.leafMax, depth);
+    root = chartItem(nodes[0], 0, 0, 0, cfg, 'bySibling',
+                     geo.maxLabel, geo.leafMax, depth, 0);
   }else{
     root = {
       name: '预览', symbol: 'none', label: { show: false },
       lineStyle: { opacity: 0 },
       children: nodes.map(function(node, index){
-        return chartItem(node, 1, index, cfg, null,
-                         geo.maxLabel, geo.leafMax, depth);
+        return chartItem(node, 1, 0, index, cfg, null,
+                         geo.maxLabel, geo.leafMax, depth, 0);
       })
     };
   }
@@ -2564,20 +2898,26 @@ function initEvents(){
       if(picker.value){ openMap(picker.value); }
     });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('.seg-btn'), function(btn){
+  Array.prototype.forEach.call(document.querySelectorAll('.seg-btn[data-view]'), function(btn){
     btn.addEventListener('click', function(){ setView(btn.getAttribute('data-view')); });
   });
 
   initTitle();
   initNodeBar();
   initStylePicker();
+  initDepthToggle();
   initFullscreen();
+  initExport();
 
   var chartBox = $('mapChart');
-  if(chartBox){ chartBox.addEventListener('dblclick', onChartDblclick); }
+  if(chartBox){
+    chartBox.addEventListener('dblclick', onChartDblclick);
+    chartBox.addEventListener('wheel', onChartWheel, { passive:false, capture:true });
+  }
 
   window.addEventListener('resize', function(){
     growAll();
+    closeExportMenu();
     if(S.tab === 'maps' && S.view === 'chart'){ scheduleChartRender(180); }
     if(aiState.open && aiState.chart){ aiState.chart.resize(); }
   });
@@ -2597,10 +2937,18 @@ function initEvents(){
 
   document.addEventListener('mousedown', function(e){
     if(chartMenu && !chartMenu.contains(e.target)){ closeChartMenu(); }
+    var exportMenu = $('mapExportMenu');
+    var exportBtn = $('mapExportBtn');
+    if(exportMenu && !exportMenu.hidden
+        && !exportMenu.contains(e.target)
+        && !(exportBtn && (e.target === exportBtn || exportBtn.contains(e.target)))){
+      closeExportMenu();
+    }
   });
   document.addEventListener('keydown', function(e){
     if(e.isComposing || e.keyCode === 229){ return; }
     if(e.key === 'Escape'){
+      if(exportMenuOpen()){ closeExportMenu(true); return; }
       if(aiState.open){ aiClose(); return; }
       if(chartMenu){ closeChartMenu(); }
       if(S.draft){ clearTempDraft(); }

@@ -142,7 +142,7 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
 .hide{display:none!important}
 .fadein{animation:fadein .5s ease both}
 </style>
-<link rel="stylesheet" href="/static/study-map.css?v=16">
+<link rel="stylesheet" href="/static/study-map.css?v=19">
 <script src="/static/auth-guard.js"></script>
 <script src="/static/quick-ai.js" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
@@ -159,16 +159,17 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
         <p class="sub">描述你想学什么 · AI 从三种思维模型拆解成三张学习导图 · 也可以自己画</p>
       </div>
     </div>
-    <div class="top-right">
+    <!-- 主题切换和语音导航共用这一栏，voice-nav.js 会优先把 🎤 挂进 .top-actions。 -->
+    <div class="top-right top-actions">
       <span class="tb-mount"></span>
     </div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="思维导图助手">
-    <button class="tab is-on" id="tabBtnAssistant" type="button" role="tab"
-            data-tab="assistant" aria-selected="true" aria-controls="tabAssistant">学习拆解</button>
-    <button class="tab" id="tabBtnMaps" type="button" role="tab"
-            data-tab="maps" aria-selected="false" aria-controls="tabMaps">我的导图</button>
+    <button class="tab is-on" id="tabBtnMaps" type="button" role="tab"
+            data-tab="maps" aria-selected="true" aria-controls="tabMaps">思维导图</button>
+    <button class="tab" id="tabBtnAssistant" type="button" role="tab"
+            data-tab="assistant" aria-selected="false" aria-controls="tabAssistant">学习拆解</button>
   </nav>
 
   <div class="tab-panel" id="tabAssistant" role="tabpanel" aria-labelledby="tabBtnAssistant">
@@ -240,7 +241,7 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
           <input class="map-title" id="mapTitle" maxlength="80" autocomplete="off"
                  aria-label="导图标题" placeholder="未命名导图">
           <span class="map-save" id="mapSaveState"></span>
-          <button class="btn btn-ghost btn-sm" id="mapRetryBtn" type="button" hidden>重试保存</button>
+          <button class="btn btn-ghost btn-sm" id="mapRetryBtn" type="button" hidden>保存</button>
           <div class="seg" role="group" aria-label="视图">
             <button class="seg-btn" type="button" data-view="outline">大纲</button>
             <button class="seg-btn is-on" type="button" data-view="chart">导图</button>
@@ -262,27 +263,40 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
           <div class="map-view" id="mapViewChart" data-map-style="candy">
             <div class="map-stylebar">
               <span class="map-style-label">样式</span>
-              <div class="style-chips" id="mapStylePick" role="group" aria-label="导图样式">
-                <button class="style-chip is-on" type="button" data-style="candy" aria-pressed="true"><i class="style-dot"></i>糖果</button>
-                <button class="style-chip" type="button" data-style="minimal" aria-pressed="false"><i class="style-dot"></i>极简</button>
-                <button class="style-chip" type="button" data-style="blueprint" aria-pressed="false"><i class="style-dot"></i>蓝图</button>
-                <button class="style-chip" type="button" data-style="neon" aria-pressed="false"><i class="style-dot"></i>霓虹</button>
+              <select class="map-style-select" id="mapStylePick" aria-label="导图样式">
+                <option value="candy" selected>糖果</option>
+                <option value="minimal">极简</option>
+                <option value="blueprint">蓝图</option>
+                <option value="neon">霓虹</option>
+              </select>
+              <div class="map-export">
+                <button class="btn btn-ghost btn-sm map-export-btn" id="mapExportBtn" type="button"
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="mapExportMenu">⤓ 导出</button>
+              </div>
+              <span class="map-style-label">显示</span>
+              <div class="seg map-depth-seg" role="group" aria-label="显示层级">
+                <button class="seg-btn is-on" type="button" data-depth="all" aria-pressed="true">全部展开</button>
+                <button class="seg-btn" type="button" data-depth="2" aria-pressed="false">只看两层</button>
               </div>
               <div class="map-nodebar" id="mapNodeBar">
                 <div class="map-nodebar-row">
-                  <button class="btn btn-ghost btn-sm" id="mapNodeLocateBtn" type="button" disabled>回大纲定位</button>
+                  <button class="btn btn-ghost btn-sm" id="mapNodeLocateBtn" type="button" disabled>大纲定位</button>
                   <button class="btn btn-ghost btn-sm" id="mapAddSiblingBtn" type="button" disabled>＋ 同级</button>
                   <button class="btn btn-ghost btn-sm" id="mapAddChildBtn" type="button" disabled>＋ 子节点</button>
                   <button class="btn btn-ghost btn-sm" id="mapUndoBtn" type="button" disabled title="撤销上一次删除（Ctrl+Z）">↶ 撤销</button>
                   <button class="btn btn-ghost btn-sm map-del" id="mapNodeDelBtn" type="button" disabled>删除</button>
                 </div>
               </div>
-              <button class="btn btn-ghost btn-sm map-fs-btn" id="mapFullscreenBtn" type="button">⛶ 全屏编辑</button>
+              <button class="btn btn-ghost btn-sm map-fs-btn" id="mapFullscreenBtn" type="button">⛶ 全屏</button>
+            </div>
+            <div class="map-export-menu" id="mapExportMenu" role="menu" aria-label="导出格式" hidden>
+              <button class="map-export-item" type="button" role="menuitem" data-export="png">PNG 图片</button>
+              <button class="map-export-item" type="button" role="menuitem" data-export="svg">SVG 矢量图</button>
             </div>
             <div class="map-chart-wrap">
               <div class="map-chart" id="mapChart"></div>
             </div>
-            <p class="map-hint">点节点选中，双击节点直接改字；右键弹出菜单，有子节点的节点可以折叠 / 展开，也能删除。空白处双击生成一个临时节点，按住「⠿」拖到别的节点旁边，目标节点会被橙色框标出并提示「松手，放到「…」的下级」，这时松手即可，× 或 Esc 取消。选中后按 Tab 或点上方按钮加子节点，也能加同级 / 删除，删错了点「↶ 撤销」或按 Ctrl+Z 恢复。拖动画布移动，滚轮缩放。</p>
+            <p class="map-hint">点节点选中，双击节点直接改字；右键弹出菜单，有子节点的节点可以折叠 / 展开，也能删除。空白处双击生成一个临时节点，按住「⠿」拖到别的节点旁边，目标节点会被橙色框标出并提示「松手，放到「…」的下级」，这时松手即可，× 或 Esc 取消。选中后按 Tab 或点上方按钮加子节点，也能加同级 / 删除，删错了点「↶ 撤销」或按 Ctrl+Z 恢复。拖动画布移动；节点少时滚轮缩放，画布被节点撑高后滚轮上下查看；节点太密可切「只看两层」先看主干；点「⤓ 导出」可把当前看到的导图下载成 PNG 图片或 SVG 矢量图。</p>
           </div>
         </div>
       </section>
@@ -350,19 +364,23 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
 <div class="toast" id="toast"></div>
 
 <script>
-/* 深链先切面板，避免先闪一下「学习拆解」再跳「我的导图」。 */
+/* 默认打开「思维导图」；带 ?r= 的旧记录深链和 ?tab=assistant 先切回「学习拆解」，
+   避免先闪一下导图面板再跳过去。 */
 (function(){
   try{
     var q = new URLSearchParams(window.location.search || '');
-    if(q.get('tab') === 'maps' || q.get('m')){
-      document.getElementById('tabAssistant').hidden = true;
-      document.getElementById('tabMaps').hidden = false;
+    var tab = q.get('tab') || '';
+    var wantAssistant = tab === 'assistant' ||
+      (!tab && !q.get('m') && q.get('r'));
+    if(wantAssistant){
+      document.getElementById('tabAssistant').hidden = false;
+      document.getElementById('tabMaps').hidden = true;
       var ba = document.getElementById('tabBtnAssistant');
       var bm = document.getElementById('tabBtnMaps');
-      ba.classList.remove('is-on');
-      ba.setAttribute('aria-selected', 'false');
-      bm.classList.add('is-on');
-      bm.setAttribute('aria-selected', 'true');
+      bm.classList.remove('is-on');
+      bm.setAttribute('aria-selected', 'false');
+      ba.classList.add('is-on');
+      ba.setAttribute('aria-selected', 'true');
     }
   }catch(e){}
 })();
@@ -372,7 +390,7 @@ input.opt-in:focus{border-color:rgba(139,92,246,.7);box-shadow:0 0 0 3px rgba(13
 (function(){
 'use strict';
 /* 「记录总览」直接跳过来用的：地址上带 ?r=<记录 id> 就打开那一条。
-   「我的导图」页签的地址会带 ?tab=maps&m=<导图 id>（记录总览给的是 &r=），
+   「思维导图」页签的地址会带 ?tab=maps&m=<导图 id>（记录总览给的是 &r=），
    这时 r 不是拆解记录 id，不能拿去请求 /api/plans。 */
 var deepOpened = false;
 function wantRecId(){
@@ -788,7 +806,7 @@ function init(){
 init();
 })();
 </script>
-<script src="/static/study-map.js?v=21" defer></script>
+<script src="/static/study-map.js?v=25" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

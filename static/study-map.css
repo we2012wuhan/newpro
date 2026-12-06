@@ -1,4 +1,4 @@
-/* 学习模型助手「我的导图」：页签 + 幕布式大纲编辑器 + 可点选编辑的导图视图。
+/* 思维导图助手「思维导图」：页签 + 幕布式大纲编辑器 + 可点选编辑的导图视图。
    颜色全部走主题变量，深浅色自动切换；导图另有糖果 / 极简 / 蓝图 / 霓虹四套外观。 */
 .tabs{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .tab{appearance:none;border:0;background:transparent;color:var(--muted);font-family:inherit;
@@ -94,20 +94,26 @@
 .map-hint{font-size:11.5px;color:var(--muted);line-height:1.7;margin:10px 2px 0}
 .map-stat{font-size:11.5px;color:var(--muted);margin-top:4px}
 
+#mapViewChart{position:relative}
 .map-stylebar{display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap}
 .map-style-label{font-size:12px;color:var(--muted)}
+.map-depth-seg .seg-btn{white-space:nowrap}
 .map-fs-btn{flex:0 0 auto}
-.style-chips{display:flex;gap:6px;flex-wrap:wrap}
-.style-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;
-  background:var(--tb-field);color:var(--muted);font-family:inherit;font-size:12px;padding:5px 11px;cursor:pointer;
-  transition:color .15s,border-color .15s,background .15s}
-.style-chip:hover{color:var(--text)}
-.style-chip.is-on{color:var(--text);border-color:rgba(139,92,246,.5);background:rgba(139,92,246,.1)}
-.style-dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:#a78bfa;flex:0 0 auto}
-.style-chip[data-style="candy"] .style-dot{background:linear-gradient(135deg,#f472b6,#fbbf24)}
-.style-chip[data-style="minimal"] .style-dot{background:transparent;border:1.5px solid #94a3b8}
-.style-chip[data-style="blueprint"] .style-dot{background:#67e8f9;border-radius:2px;transform:rotate(45deg);width:8px;height:8px}
-.style-chip[data-style="neon"] .style-dot{background:#22d3ee;box-shadow:0 0 7px #22d3ee}
+.map-style-select{flex:0 0 auto;min-height:34px;padding:0 26px 0 11px;border:1px solid var(--line);
+  border-radius:9px;background:var(--tb-field);color:var(--text);font-family:inherit;font-size:13px;
+  line-height:1.2;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.map-style-select:hover{border-color:rgba(139,92,246,.55)}
+.map-style-select:focus-visible{outline:none;border-color:rgba(139,92,246,.8);
+  box-shadow:0 0 0 3px rgba(139,92,246,.16)}
+/* 导出按钮就在样式下拉框旁边；菜单按按钮位置浮层显示。 */
+.map-export{display:flex;flex:0 0 auto}
+.map-export-btn{white-space:nowrap}
+.map-export-menu{position:absolute;z-index:20;min-width:154px;padding:4px;border-radius:10px;
+  background:var(--tb-menu-bg);border:1px solid var(--tb-line-2);box-shadow:0 14px 34px var(--tb-shadow)}
+.map-export-menu[hidden]{display:none!important}
+.map-export-item{display:block;width:100%;border:0;border-radius:7px;background:transparent;color:var(--text);
+  font-family:inherit;font-size:13px;text-align:left;padding:8px 11px;cursor:pointer;white-space:nowrap}
+.map-export-item:hover,.map-export-item:focus-visible{background:var(--tb-hover);outline:none}
 
 .map-nodebar{display:flex;align-items:center;margin-left:auto}
 .map-nodebar-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -172,8 +178,9 @@
 }
 #mapViewChart:fullscreen{background:var(--tb-bg);padding:16px;display:flex;flex-direction:column;
   gap:10px;overflow:hidden}
-#mapViewChart:fullscreen .map-chart-wrap{flex:1 1 auto;min-height:0}
-#mapViewChart:fullscreen .map-chart{flex:1 1 auto;height:auto;min-height:0}
+/* 全屏时画布仍按内容自动拉高，放不下就在包裹层里上下滚动。 */
+#mapViewChart:fullscreen .map-chart-wrap{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+#mapViewChart:fullscreen .map-chart{flex:0 0 auto;min-height:0}
 #mapViewChart:fullscreen .map-hint{display:none}
 #mapViewChart[data-map-style="candy"] .map-chart{
   background-image:radial-gradient(rgba(139,92,246,.11) 1px, transparent 1.2px);
@@ -216,7 +223,7 @@
   .outline-acts{opacity:1}
 }
 @media (prefers-reduced-motion:reduce){
-  .tab,.outline-acts,.style-chip{transition:none!important}
+  .tab,.outline-acts,.map-style-select{transition:none!important}
 }
 
 /* ---------------- AI 生成导图 ---------------- */

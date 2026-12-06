@@ -70,7 +70,8 @@
       'profileMini', 'profileOpen', 'profileDialog', 'profileForm', 'profileClose',
       'profileCancel', 'pfNiche', 'pfAudience', 'pfStyle', 'pfTaboo', 'pfGoal',
       'pfPlatforms',
-      'radarForm', 'radarKeyword', 'radarPlatform', 'radarDays', 'radarLimit',
+      'radarForm', 'radarKeyword', 'radarPlatforms', 'radarPlatformAll',
+      'radarPlatformClear', 'radarDays', 'radarLimit',
       'radarBtn', 'radarCostHint', 'radarPlatformHint', 'radarTitle', 'radarMeta', 'radarTopics',
       'radarEmpty', 'radarList', 'breakdownForm', 'breakdownUrl', 'breakdownBtn',
       'breakdownStatus', 'breakdownResult', 'bdBadges', 'bdTitle', 'bdMeta',
@@ -222,52 +223,123 @@
     renderPlatformHint();
   }
 
+  const RADAR_PLATFORM_KEY = 'tb_content_lab_platforms';
+  const RADAR_PLATFORM_DEFAULT = ['xiaohongshu'];
+
+  function syncPlatformChip(input) {
+    const label = input.closest ? input.closest('label') : null;
+    if (label) label.classList.toggle('on', input.checked);
+  }
+
+  function selectedPlatforms() {
+    if (!refs.radarPlatforms) return [];
+    return Array.from(refs.radarPlatforms.querySelectorAll('input[type="checkbox"]'))
+      .filter((input) => input.checked)
+      .map((input) => input.value);
+  }
+
+  function selectedSpecs() {
+    return selectedPlatforms().map((id) => platformSpec(id))
+      .filter((spec) => spec.id);
+  }
+
+  /* 多选清单只建一次；之后只切 checked，历史回放和「记住上次选择」都走这里。 */
+  function setPlatformSelection(list) {
+    if (!refs.radarPlatforms) return;
+    const want = new Set((Array.isArray(list) ? list : [])
+      .filter((id) => platformSpec(id).id));
+    refs.radarPlatforms.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+      input.checked = want.has(input.value);
+      syncPlatformChip(input);
+    });
+  }
+
+  function readPlatformPref() {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(RADAR_PLATFORM_KEY) || '[]');
+      return Array.isArray(raw) ? raw : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function savePlatformPref() {
+    try {
+      window.localStorage.setItem(RADAR_PLATFORM_KEY, JSON.stringify(selectedPlatforms()));
+    } catch (error) { /* 隐身模式下存不了选择，忽略 */ }
+  }
+
+  function onPlatformChange() {
+    savePlatformPref();
+    syncDaysState();
+    renderPlatformHint();
+  }
+
   function renderPlatformSelect() {
-    if (!refs.radarPlatform) return;
-    const current = refs.radarPlatform.value || 'xiaohongshu';
-    clear(refs.radarPlatform);
+    const host = refs.radarPlatforms;
+    if (!host || host.childNodes.length) return;
     [
       ['国内平台', platformOptions().filter((item) => !OVERSEAS.has(item.id))],
       ['海外平台', platformOptions().filter((item) => OVERSEAS.has(item.id))],
     ].forEach(([label, rows]) => {
       if (!rows.length) return;
-      const group = document.createElement('optgroup');
-      group.label = label;
+      host.append(el('span', 'pf-group', label));
       rows.forEach((spec) => {
-        const option = el('option', '', spec.label);
-        option.value = spec.id;
-        group.append(option);
+        const chip = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = spec.id;
+        input.addEventListener('change', () => {
+          syncPlatformChip(input);
+          onPlatformChange();
+        });
+        chip.append(input, document.createTextNode(spec.label));
+        host.append(chip);
       });
-      refs.radarPlatform.append(group);
     });
-    if (Array.from(refs.radarPlatform.options).some((option) => option.value === current)) {
-      refs.radarPlatform.value = current;
-    }
+    const saved = readPlatformPref().filter((id) => platformSpec(id).id);
+    setPlatformSelection(saved.length ? saved : RADAR_PLATFORM_DEFAULT);
     syncDaysState();
   }
 
   function syncDaysState() {
-    const spec = platformSpec(refs.radarPlatform.value);
-    const on = spec.dateFiltered !== false;
+    const specs = selectedSpecs();
+    // 只要有平台认时间范围就留着可选；全都不认时才置灰。
+    const on = specs.some((spec) => spec.dateFiltered !== false);
     refs.radarDays.disabled = !on;
-    refs.radarDays.title = on ? '' : '这个平台暂时不按时间范围筛选，会返回平台默认结果';
+    refs.radarDays.title = on ? '' : '所选平台都不按时间范围筛选，会返回平台默认结果';
   }
 
   function renderPlatformHint() {
-    if (!refs.radarPlatform) return;
-    const spec = platformSpec(refs.radarPlatform.value);
-    if (!spec.id) return;
+    const specs = selectedSpecs();
     if (refs.radarCostHint) {
-      refs.radarCostHint.textContent = spec.label + '约 ¥' + money(spec.searchCost) +
-        ' / 次；相同查询 6 小时内重复不计费。';
+      if (!specs.length) {
+        refs.radarCostHint.textContent = '至少选一个平台才能扫描。';
+      } else if (specs.length === 1) {
+        refs.radarCostHint.textContent = specs[0].label + '约 ¥' + money(specs[0].searchCost) +
+          ' / 次；相同查询 6 小时内重复不计费。';
+      } else {
+        const total = specs.reduce((sum, spec) => sum + Number(spec.searchCost || 0), 0);
+        refs.radarCostHint.textContent = specs
+          .map((spec) => spec.label + ' ¥' + money(spec.searchCost)).join(' + ') +
+          '，合计约 ¥' + money(total) + ' / 次；缓存命中的平台不计费。';
+      }
     }
-    if (refs.radarPlatformHint) {
-      const bits = [spec.dateFiltered
-        ? '时间范围会生效'
-        : '这个平台不按时间范围筛选，返回平台默认结果'];
-      if (spec.breakdown === false) bits.push('暂不支持按链接拆解，可直接存入选题库');
-      refs.radarPlatformHint.textContent = bits.join('；') + '。';
+    if (!refs.radarPlatformHint) return;
+    if (!specs.length) {
+      refs.radarPlatformHint.textContent = '至少选一个平台才能扫描。';
+      return;
     }
+    const bits = [];
+    const manual = specs.filter((spec) => spec.dateFiltered === false)
+      .map((spec) => spec.label);
+    bits.push(manual.length
+      ? manual.join('、') + '不按时间范围筛选，返回平台默认结果'
+      : '时间范围会生效');
+    const noBreak = specs.filter((spec) => spec.breakdown === false)
+      .map((spec) => spec.label);
+    if (noBreak.length) bits.push(noBreak.join('、') + '暂不支持按链接拆解，可直接存入选题库');
+    refs.radarPlatformHint.textContent = bits.join('；') + '。';
   }
 
   function renderPlatformPicks() {
@@ -402,15 +474,22 @@
       toast('RedFox Key 还没配置，暂时不能扫描', 'err');
       return;
     }
+    const platforms = selectedPlatforms();
+    if (!platforms.length) {
+      toast('先在平台里选一个', 'err');
+      return;
+    }
     busy(refs.radarBtn, true, '扫描中…');
     refs.radarTitle.textContent = '正在扫描…';
-    refs.radarMeta.textContent = '正在调用 RedFox，首次查询可能需要几秒。';
+    refs.radarMeta.textContent = platforms.length > 1
+      ? '正在同时查 ' + platforms.length + ' 个平台，等最慢的那个返回。'
+      : '正在调用 RedFox，首次查询可能需要几秒。';
     try {
       const data = await api('/content-lab/api/radar', {
         method: 'POST',
         body: {
           keyword,
-          platform: refs.radarPlatform.value,
+          platforms,
           days: Number(refs.radarDays.value),
           limit: Number(refs.radarLimit.value),
         },
@@ -430,11 +509,13 @@
 
   function renderRadar(data) {
     const items = Array.isArray(data.items) ? data.items : [];
+    const platformCount = Array.isArray(data.platforms) ? data.platforms.length : 1;
     refs.radarTitle.textContent = (data.platformLabel || '') + ' · 「' + data.keyword + '」' +
       (data.dateFiltered === false
         ? ' · 平台默认时间'
         : ' · 近 ' + Number(data.days || 7) + ' 天');
-    refs.radarMeta.textContent = items.length + ' 条 · ' +
+    refs.radarMeta.textContent = items.length + ' 条' +
+      (platformCount > 1 ? '（' + platformCount + ' 个平台）' : '') + ' · ' +
       (data.cached ? '缓存命中，本次 ¥0.00' : '本次约 ¥' + money(data.cost)) +
       ' · ' + (data.expiresAt ? '缓存到 ' + data.expiresAt : '');
     clear(refs.radarTopics);
@@ -463,6 +544,12 @@
     if (tips.length) {
       const tip = el('div', 'card-foot', '平台提示：' + tips.join('；'));
       refs.radarList.prepend(tip);
+    }
+    const errors = Array.isArray(data.errors) ? data.errors : [];
+    if (errors.length) {
+      const fail = el('div', 'card-foot', '没搜到的平台：' + errors
+        .map((row) => (row.label || row.platform) + '（' + row.message + '）').join('；'));
+      refs.radarList.prepend(fail);
     }
   }
 
@@ -1067,11 +1154,17 @@
     const main = el('div');
     main.append(el('h3', 'lib-title', '「' + (entry.keyword || '') + '」'));
 
-    const spec = platformSpec(entry.platform);
+    const ids = Array.isArray(entry.platforms) && entry.platforms.length
+      ? entry.platforms : [entry.platform];
+    const specs = ids.map((id) => platformSpec(id));
     const meta = el('div', 'lib-meta');
-    meta.append(platformPill(entry.platform, entry.platformLabel));
+    ids.forEach((id) => {
+      meta.append(platformPill(id, ids.length === 1 ? entry.platformLabel : ''));
+    });
     meta.append(el('span', '',
-      spec.dateFiltered === false ? '平台默认时间' : '近 ' + Number(entry.days || 7) + ' 天'));
+      specs.some((spec) => spec.dateFiltered !== false)
+        ? '近 ' + Number(entry.days || 7) + ' 天'
+        : '平台默认时间'));
     meta.append(el('span', '', Number(entry.resultCount || 0) + ' 条结果'));
     meta.append(el('span', '',
       entry.cached ? '缓存命中 ¥0.00' : '约 ¥' + money(entry.cost)));
@@ -1095,9 +1188,10 @@
 
   function replayHistory(entry) {
     refs.radarKeyword.value = entry.keyword || '';
-    if (Array.from(refs.radarPlatform.options).some((o) => o.value === entry.platform)) {
-      refs.radarPlatform.value = entry.platform;
-    }
+    const ids = Array.isArray(entry.platforms) && entry.platforms.length
+      ? entry.platforms : [entry.platform];
+    setPlatformSelection(ids);
+    savePlatformPref();
     const days = String(entry.days || 7);
     if (Array.from(refs.radarDays.options).some((o) => o.value === days)) {
       refs.radarDays.value = days;
@@ -1423,10 +1517,18 @@
     document.querySelectorAll('.lab-tab').forEach((button) => {
       button.addEventListener('click', () => switchTab(button.dataset.tab));
     });
-    refs.radarPlatform.addEventListener('change', () => {
-      syncDaysState();
-      renderPlatformHint();
-    });
+    if (refs.radarPlatformAll) {
+      refs.radarPlatformAll.addEventListener('click', () => {
+        setPlatformSelection(platformOptions().map((spec) => spec.id));
+        onPlatformChange();
+      });
+    }
+    if (refs.radarPlatformClear) {
+      refs.radarPlatformClear.addEventListener('click', () => {
+        setPlatformSelection([]);
+        onPlatformChange();
+      });
+    }
     renderStatusOptions();
   }
 
@@ -1434,6 +1536,9 @@
     cacheRefs();
     wire();
     renderPlatformPicks();
+    // 先用回退清单把平台多选画出来，/status 回来后再校正成本提示。
+    renderPlatformSelect();
+    renderPlatformHint();
     const params = new URLSearchParams(window.location.search);
     switchTab(params.get('tab') || 'radar', false);
     await loadStatus();
