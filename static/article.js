@@ -42,6 +42,7 @@ const ideaBannerText = $('ideaBannerText');
 const ideaBannerClose = $('ideaBannerClose');
 const writeView = $('writeView');
 const ideasView = $('ideasView');
+const smartView = $('smartView');
 const modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
 const histFold = $('histFold');
 const histReopen = $('histReopen');
@@ -269,11 +270,12 @@ function applyIdeaData(idea) {
 }
 
 function setMode(mode, { updateUrl = true, scroll = true } = {}) {
-  const next = mode === 'ideas' ? 'ideas' : 'write';
+  const next = mode === 'ideas' || mode === 'smart' ? mode : 'write';
   state.mode = next;
   if (writeView) writeView.hidden = next !== 'write';
   if (ideasView) ideasView.hidden = next !== 'ideas';
-  // 「最近文章」的贴边标签只属于写作区，切到选题时先藏起来。
+  if (smartView) smartView.hidden = next !== 'smart';
+  // 「最近文章」的贴边标签只属于写作区，切走时先藏起来。
   if (histReopen) histReopen.hidden = next !== 'write';
   modeTabs.forEach((button) => {
     const on = button.dataset.mode === next;
@@ -281,12 +283,29 @@ function setMode(mode, { updateUrl = true, scroll = true } = {}) {
     button.setAttribute('aria-selected', on ? 'true' : 'false');
     button.tabIndex = on ? 0 : -1;
   });
-  document.title = next === 'ideas' ? '选题 · AI 文章写作' : 'AI 文章写作';
+  document.title = next === 'ideas' ? '选题 · AI 文章写作'
+    : next === 'smart' ? '智能写作 · AI 文章写作' : 'AI 文章写作';
   if (updateUrl) {
     const url = new URL(window.location.href);
-    if (next === 'ideas') url.searchParams.set('tab', 'ideas');
-    else url.searchParams.delete('tab');
+    if (next === 'write') {
+      url.searchParams.delete('tab');
+      url.searchParams.delete('d');
+    } else {
+      url.searchParams.set('tab', next);
+      if (next === 'smart') {
+        const activeId = window.TBSmartEditor && window.TBSmartEditor.activeId();
+        if (activeId) url.searchParams.set('d', activeId);
+        else url.searchParams.delete('d');
+      } else {
+        url.searchParams.delete('d');
+      }
+    }
     window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  }
+  if (next === 'smart') {
+    if (window.TBSmartEditor) window.TBSmartEditor.show();
+  } else if (window.TBSmartEditor) {
+    window.TBSmartEditor.hide();
   }
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1403,7 +1422,11 @@ modeTabs.forEach((button) => {
   button.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const next = button.dataset.mode === 'ideas' ? 'write' : 'ideas';
+    const order = modeTabs.map((item) => item.dataset.mode);
+    const current = order.indexOf(button.dataset.mode);
+    if (current < 0 || !order.length) return;
+    const step = event.key === 'ArrowLeft' ? -1 : 1;
+    const next = order[(current + step + order.length) % order.length];
     const target = modeTabs.find((item) => item.dataset.mode === next);
     if (target) {
       target.focus();
@@ -1454,8 +1477,9 @@ document.addEventListener('keydown', (event) => {
 });
 
 setHistFold(document.documentElement.getAttribute('data-hist-fold') === 'on', false);
-setMode(new URLSearchParams(window.location.search).get('tab') === 'ideas'
-  ? 'ideas' : 'write', { updateUrl: false, scroll: false });
+const initialTab = new URLSearchParams(window.location.search).get('tab');
+setMode(initialTab === 'ideas' ? 'ideas' : initialTab === 'smart' ? 'smart' : 'write',
+  { updateUrl: false, scroll: false });
 applyIdeaHandoff();
 applyQuizHandoff();
 updateCounts();

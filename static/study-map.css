@@ -1,11 +1,13 @@
 /* 思维导图助手「思维导图」：页签 + 幕布式大纲编辑器 + 可点选编辑的导图视图。
    颜色全部走主题变量，深浅色自动切换；导图另有糖果 / 极简 / 蓝图 / 霓虹四套外观。 */
-.tabs{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs{display:flex;gap:2px;margin:0;padding:3px;border:1px solid var(--line);
+  border-radius:12px;background:var(--tb-card);flex-wrap:wrap}
 .tab{appearance:none;border:0;background:transparent;color:var(--muted);font-family:inherit;
-  font-size:14.5px;padding:10px 16px;cursor:pointer;border-bottom:2px solid transparent;
-  border-radius:10px 10px 0 0;transition:color .15s,background .15s,border-color .15s}
+  font-size:13px;padding:7px 12px;cursor:pointer;border-radius:9px;
+  transition:color .15s,background .15s,box-shadow .15s}
 .tab:hover{color:var(--text);background:var(--tb-hover)}
-.tab.is-on{color:var(--text);border-bottom-color:var(--acc1);font-weight:700}
+.tab.is-on{color:var(--tb-ink);background:rgba(139,92,246,.18);
+  box-shadow:inset 0 0 0 1px rgba(139,92,246,.35);font-weight:700}
 .tab-panel[hidden]{display:none!important}
 
 .btn-sm{min-height:34px!important;padding:0 12px!important;font-size:13px!important;border-radius:9px}

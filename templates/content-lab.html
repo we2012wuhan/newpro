@@ -60,8 +60,10 @@ a{color:var(--acc)}
   font-size:12.5px;white-space:nowrap}
 .back:hover{color:var(--ink);border-color:var(--acc-line)}
 .wrap{max-width:1320px;margin:0 auto;padding:20px 18px calc(46px + env(safe-area-inset-bottom))}
-.lab-head{display:flex;align-items:flex-end;justify-content:flex-end;gap:16px;flex-wrap:wrap;
+.lab-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
   margin-bottom:14px}
+.lab-head .lab-tabs{flex:1 1 auto;min-width:0;margin-bottom:0}
+.lab-head .profile-mini{margin-left:auto}
 .lab-head h1{margin:0;font-size:24px;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
 .lab-head h1 .tag{font-size:10.5px;vertical-align:middle;margin-left:7px;padding:2px 8px;
   border-radius:999px;background:var(--acc-l);border:1px solid var(--acc-line);color:var(--acc);
@@ -386,21 +388,20 @@ textarea{resize:vertical;min-height:74px}
 
 <main class="wrap">
   <section class="lab-head">
+    <nav class="lab-tabs" role="tablist" aria-label="内容实验室页签">
+      <button class="lab-tab on" type="button" data-tab="radar" role="tab" aria-selected="true">机会雷达</button>
+      <button class="lab-tab" type="button" data-tab="breakdown" role="tab" aria-selected="false">爆款拆解</button>
+      <button class="lab-tab" type="button" data-tab="watch" role="tab" aria-selected="false">观看判断</button>
+      <button class="lab-tab" type="button" data-tab="library" role="tab" aria-selected="false">选题库 <span class="n" id="libCount">0</span></button>
+      <button class="lab-tab" type="button" data-tab="history" role="tab" aria-selected="false">历史记录 <span class="n" id="histCount">0</span></button>
+      <button class="lab-tab" type="button" data-tab="download" role="tab" aria-selected="false">视频下载</button>
+    </nav>
     <div class="profile-mini">
       <button class="btn ghost small" id="profileOpen" type="button">编辑罗盘</button>
     </div>
   </section>
 
   <div class="banner" id="labBanner" hidden></div>
-
-  <nav class="lab-tabs" role="tablist" aria-label="内容实验室页签">
-    <button class="lab-tab on" type="button" data-tab="radar" role="tab" aria-selected="true">机会雷达</button>
-    <button class="lab-tab" type="button" data-tab="breakdown" role="tab" aria-selected="false">爆款拆解</button>
-    <button class="lab-tab" type="button" data-tab="watch" role="tab" aria-selected="false">观看判断</button>
-    <button class="lab-tab" type="button" data-tab="library" role="tab" aria-selected="false">选题库 <span class="n" id="libCount">0</span></button>
-    <button class="lab-tab" type="button" data-tab="history" role="tab" aria-selected="false">历史记录 <span class="n" id="histCount">0</span></button>
-    <button class="lab-tab" type="button" data-tab="download" role="tab" aria-selected="false">视频下载</button>
-  </nav>
 
   <section class="panel-view" id="panel-radar" role="tabpanel">
     <div class="radar-layout">

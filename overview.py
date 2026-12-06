@@ -46,7 +46,6 @@ TOOL_META = {
     'focus': {'name': '专注台', 'ico': '🍅', 'href': '/focus', 'deep': False},
     'site-collect': {'name': '网站收集', 'ico': '🔖', 'href': '/site-collect', 'deep': True},
     'first_principles': {'name': '第一性原理', 'ico': '🧩', 'href': '/ask-hub?tab=fp', 'deep': True},
-    'design-assistant': {'name': '页面设计助手', 'ico': '✏️', 'href': '/design-assistant', 'deep': True},
     'web-search': {'name': '联网搜索', 'ico': '🌐', 'href': '/web-search', 'deep': True},
     'image-gen': {'name': 'AI 文生图', 'ico': '🎨', 'href': '/image-gen', 'deep': False},
     'video-gen': {'name': 'AI 文生视频', 'ico': '🎥', 'href': '/video-gen', 'deep': False},
@@ -147,9 +146,6 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(digest.get('summary'))
     if tool == 'first_principles':
         return _text(payload.get('goal'))
-    if tool == 'design-assistant':
-        spec = payload.get('spec') if isinstance(payload.get('spec'), dict) else {}
-        return _text(spec.get('summary')) or _text(payload.get('brief'))
     if tool == 'web-search':
         return _text(payload.get('query')) or _text(payload.get('answer'))
     if tool == 'image-gen':
@@ -244,9 +240,6 @@ def _status(tool: str, payload: dict) -> dict:
         # 收藏没有「收尾」这一说，不参与「没收尾」筛选，但状态标签照样显示
         label = {'new': '待看', 'using': '常用', 'archived': '归档'}.get(payload.get('state'), '')
         return {'tracked': False, 'open': False, 'label': label}
-    if tool == 'design-assistant':
-        return {'tracked': False, 'open': False,
-                'label': '第 %s 版' % (payload.get('revision') or 1)}
     if tool == 'web-search':
         return {'tracked': False, 'open': False,
                 'label': '%s 个来源' % _count(payload.get('sources'))}
@@ -442,10 +435,6 @@ def _detail(tool: str, payload: dict) -> list:
             add('图表标题', data.get('title'), 60)
             rows = data.get('rows')
             add('数据行数', _count(rows) or None, 8)
-    elif tool == 'design-assistant':
-        spec = payload.get('spec') if isinstance(payload.get('spec'), dict) else {}
-        add('原始需求', payload.get('brief'))
-        add('方案', spec.get('title'), 60)
         screens = spec.get('screens') if isinstance(spec.get('screens'), list) else []
         if screens:
             add('页面数', len(screens), 8)

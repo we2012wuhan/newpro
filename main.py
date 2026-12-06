@@ -101,8 +101,9 @@ app.include_router(voice_nav_router)
 from awareness import router as awareness_router  # noqa: E402
 app.include_router(awareness_router)
 
-# 页面设计助手：一句话需求 -> 可点击 HTML 原型 + 结构化设计规格
-# 结果存 SQLite（tool='design-assistant'），页面在 /design-assistant。
+# 页面设计助手：产品想法 -> 拖拽式设计工具的架构、模块、选型与迭代方案
+# 流式输出 Markdown，不生成代码、不保存历史，页面在 /design-assistant。
+# 同页「拖拽设计」页签是纯前端画布（design-canvas.js/css），草稿存浏览器本机。
 from design_assistant import router as design_assistant_router  # noqa: E402
 app.include_router(design_assistant_router)
 
@@ -144,6 +145,11 @@ app.include_router(podcast_router)
 from article_writer import router as article_writer_router  # noqa: E402
 app.include_router(article_writer_router)
 
+# 智能写作：/article 的第三个页签，服务端 Markdown 文档 + 选区 AI 改写。
+# 与 article_writer 分开，避免整篇生成和文档自动保存互相耦合。
+from article_editor import router as article_editor_router  # noqa: E402
+app.include_router(article_editor_router)
+
 # 视频小工具：上传一段视频，复用 imageio-ffmpeg 已带的 ffmpeg 做截取 / GIF / 音频 /
 # 抽帧 / 九宫格 / 压缩。不新增依赖；素材按账号隔离，任务走 SQLite 串行队列。
 from video_tools import router as video_tools_router  # noqa: E402
@@ -173,6 +179,11 @@ app.include_router(kanban_router)
 # 图片本体落盘（data/notes/），SQLite 只存元数据；只有用户主动删除才会消失。
 from daily_notes import router as daily_notes_router  # noqa: E402
 app.include_router(daily_notes_router)
+
+# 笔记簿：个人笔记（标题 / 正文 / 标签 / 置顶 + 全文搜索 + 自动保存），页面在 /notebook。
+# 记录走 history 表（tool='notebook'），按账号隔离；不做 Markdown 渲染和附件。
+from notebook import router as notebook_router  # noqa: E402
+app.include_router(notebook_router)
 
 # 影音库：播放阿里云盘里的音乐 / 视频，并支持把资源站的分享转存到云盘。
 # AList/OpenList 作为内网文件网关，浏览器只见 /media/stream 代理；收藏和续播写 SQLite。

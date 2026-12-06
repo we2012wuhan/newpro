@@ -129,6 +129,8 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-kan .go{background:linear-gradient(135deg,#8b5cf6,#6366f1);box-shadow:0 8px 20px rgba(109,40,217,.32)}
 .tool.t-note:hover{border-color:rgba(180,83,9,.62);box-shadow:0 24px 52px rgba(146,64,14,.24)}
 .t-note .go{background:linear-gradient(135deg,#b45309,#f59e0b);box-shadow:0 8px 20px rgba(146,64,14,.30)}
+.tool.t-bk:hover{border-color:rgba(55,97,79,.6);box-shadow:0 24px 52px rgba(42,75,61,.26)}
+.t-bk .go{background:linear-gradient(135deg,#37614f,#5c8a73);box-shadow:0 8px 20px rgba(42,75,61,.32)}
 .search-col{position:relative;display:flex;flex-direction:column;align-items:stretch;flex:1;max-width:780px;min-width:260px;margin-left:auto}
 .search-box{position:relative;width:100%}
 .search-box .ico{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.55;pointer-events:none;font-size:15px}
@@ -585,7 +587,7 @@ body.is-dragging .tool:not(.dragging){transition:none}
       <div class="t-icon">✏️</div>
       <div class="t-info">
         <h3>页面设计助手</h3>
-        <p class="desc">一句话需求变成可点击原型、交互说明和结构化设计规格，边看边提意见继续改。</p>
+        <p class="desc">先把产品想法拆成定位、功能架构与技术路线，再切到「拖拽设计」页签，用组件直接拖出一张可预览的界面草稿。</p>
         <span class="go">立即打开</span>
       </div>
     </a>
@@ -778,7 +780,7 @@ body.is-dragging .tool:not(.dragging){transition:none}
       <div class="t-icon">📝</div>
       <div class="t-info">
         <h3>AI 文章写作</h3>
-        <p class="desc">没灵感先在「选题」页签出一批能开写的方向，挑中直接切到「写作」；也可以直接给主题，先出可编辑大纲，再逐节写正文并用 Seedream Flash 配图。可复制公众号正文或下载 ZIP。</p>
+        <p class="desc">没灵感先在「选题」页签找方向；「写作」给主题出大纲、逐节写正文并配图；「智能写作」保存 Markdown 文档，选中文字可让 AI 润色、改写、扩写、缩写或按自定义要求改写。</p>
         <span class="go">立即打开</span>
       </div>
     </a>
@@ -868,6 +870,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
         <h3>每日笔记</h3>
         <p class="desc">随手记一条今天的事、想法或灵感，贴张截图也行。按天归档，能打标签、搜索和翻日期；图片保存在自己的账号里。</p>
         <span class="go">立即打开</span>
+      </div>
+    </a>
+    <a class="tool t-bk" data-cat="life" href="/notebook">
+      <div class="t-icon">📒</div>
+      <div class="t-info">
+        <h3>笔记簿</h3>
+        <p class="desc">一页纸的笔记本：左侧文件夹和索引、右边书写，标题正文标签置顶都有，边写边自动保存，换设备登录还在。</p>
+        <span class="go">打开笔记簿</span>
       </div>
     </a>
     <a class="tool t-ov" data-cat="learn" href="/overview">
@@ -1059,12 +1069,18 @@ function paint(){
 }
 
 /* ---- 4) 过滤：搜索 + 分类只在这一处合并算，免得互相覆盖 hide ---- */
+// 搜「AI文章」也要能命中「AI 文章写作」：再拿去掉空白的版本比一遍
+function squeeze(s){
+  return String(s || '').toLowerCase().replace(/[\s\u3000]+/g, '');
+}
 function apply(){
-  var q = ((search && search.value) || '').trim().toLowerCase();
+  var q  = ((search && search.value) || '').trim().toLowerCase();
+  var qs = squeeze(q);
   var matched = 0;
   cards.forEach(function(card){
+    var text = card.textContent || '';
     var hit = (cat === 'all' || catOf(card) === cat)
-      && (!q || (card.textContent || '').toLowerCase().indexOf(q) >= 0);
+      && (!q || text.toLowerCase().indexOf(q) >= 0 || (qs && squeeze(text).indexOf(qs) >= 0));
     card.classList.toggle('hide', !hit);
     if(hit){ matched++; }
   });

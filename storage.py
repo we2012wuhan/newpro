@@ -176,6 +176,19 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_article_usage_user ON article_usage(user, created_at)",
     """
+    CREATE TABLE IF NOT EXISTS article_docs(
+        id         TEXT PRIMARY KEY,
+        user       TEXT NOT NULL,
+        title      TEXT NOT NULL DEFAULT '',
+        content    TEXT NOT NULL DEFAULT '',
+        rev        INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_article_docs_user "
+    "ON article_docs(user, updated_at DESC, id DESC)",
+    """
     CREATE TABLE IF NOT EXISTS video_uploads(
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         user          TEXT NOT NULL,
@@ -1717,6 +1730,107 @@ def article_job_expired(user: str, before: str) -> list:
     finally:
         conn.close()
     return [_article_job_row(row) for row in rows]
+
+
+# ---------------------------------------------------------------
+# article_docs：智能写作的 Markdown 文档（/article?tab=smart）
+#   自动保存用 rev 做乐观锁：PATCH 带客户端版本号，命中才写入并 +1。
+#   列表只读摘要（不把整篇正文拉到列表接口）。
+# ---------------------------------------------------------------
+def article_doc_add(user: str, title: str, content: str) -> dict:
+    doc_id = uuid.uuid4().hex
+    now = now_str()
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO article_docs(id, user, title, content, rev, created_at, '
+            'updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+            (doc_id, user, str(title or ''), str(content or ''), now, now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM article_docs WHERE id = ? AND user = ?',
+                           (doc_id, user)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return dict(row) if row is not None else {}
+
+
+def article_doc_get(user: str, doc_id: str) -> dict | None:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM article_docs WHERE id = ? AND user = ?',
+                           (str(doc_id), user)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def article_doc_list(user: str, limit: int = 100) -> list:
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT id, title, rev, length(content) AS chars, created_at, updated_at '
+            'FROM article_docs WHERE user = ? '
+            'ORDER BY updated_at DESC, id DESC LIMIT ?',
+            (user, max(1, int(limit)))).fetchall()
+    finally:
+        conn.close()
+    return [dict(row) for row in rows]
+
+
+def article_doc_count(user: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT COUNT(*) AS n FROM article_docs WHERE user = ?',
+                           (user,)).fetchone()
+        return int(row['n'] or 0) if row is not None else 0
+    finally:
+        conn.close()
+
+
+def article_doc_update(user: str, doc_id: str, changes: dict, rev: int) -> dict | None:
+    """带版本号的更新；版本不一致（或文档不存在）返回 None，由调用方区分。"""
+    sets = []
+    args = []
+    for key in ('title', 'content'):
+        if key in changes:
+            sets.append(key + ' = ?')
+            args.append(changes[key])
+    if not sets:
+        return None
+    sets.append('rev = rev + 1')
+    sets.append('updated_at = ?')
+    args.append(now_str())
+    args.extend([str(doc_id), user, int(rev)])
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'UPDATE article_docs SET ' + ', '.join(sets) +
+            ' WHERE id = ? AND user = ? AND rev = ?', args)
+        conn.commit()
+        if not cur.rowcount:
+            return None
+        row = conn.execute('SELECT * FROM article_docs WHERE id = ? AND user = ?',
+                           (str(doc_id), user)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('更新失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return dict(row) if row is not None else None
+
+
+def article_doc_delete(user: str, doc_id: str) -> int:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM article_docs WHERE id = ? AND user = ?',
+                           (str(doc_id), user))
+        conn.commit()
+        return cur.rowcount
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------

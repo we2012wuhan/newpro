@@ -283,6 +283,180 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
   color:var(--muted);font-size:12.5px;font-weight:680;cursor:pointer;white-space:nowrap}
 .mode-tab:hover{color:var(--ink)}
 .mode-tab.on{background:var(--acc-l);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc-line)}
+/* 智能写作：左侧文档列表 + 右侧 Markdown 编辑 / 预览 + 选区 AI 建议 */
+.smart{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;align-items:start;
+  transition:grid-template-columns .2s ease}
+.smart.collapsed{grid-template-columns:minmax(0,1fr)}
+.smart.collapsed .smart-side{display:none}
+.smart-side{position:sticky;top:72px;max-height:calc(100vh - 92px);display:flex;flex-direction:column;
+  background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh);
+  overflow:hidden}
+.smart-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:12px 13px;border-bottom:1px solid var(--line)}
+.smart-side-head b{font-size:13px;font-weight:720;color:var(--ink)}
+.smart-side-actions{display:flex;align-items:center;gap:4px}
+.smart-side-collapse{width:30px;padding:0!important;font-size:16px;line-height:1}
+.smart-doc-list{padding:8px;overflow:auto;display:flex;flex-direction:column;gap:5px;min-height:120px}
+.smart-doc{display:flex;align-items:center;gap:4px;border-radius:10px;padding:2px}
+.smart-doc:hover{background:var(--soft)}
+.smart-doc.on{background:var(--acc-l);box-shadow:inset 0 0 0 1px var(--acc-line)}
+.smart-doc-open{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:7px 8px;
+  border:0;background:transparent;text-align:left;cursor:pointer;color:var(--text);
+  font:inherit;border-radius:8px}
+.smart-doc-title{font-size:12.5px;font-weight:650;color:var(--ink);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.smart-doc.on .smart-doc-title{color:var(--acc)}
+.smart-doc-meta{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
+.smart-doc-del{width:26px;height:26px;border:0;border-radius:8px;background:transparent;
+  color:var(--muted);cursor:pointer;font-size:15px;line-height:1;flex:none;opacity:0}
+.smart-doc:hover .smart-doc-del,.smart-doc.on .smart-doc-del{opacity:1}
+.smart-doc-del:hover{background:var(--err-l);color:var(--err)}
+.smart-side-foot{padding:8px 12px;border-top:1px solid var(--line);font-size:10.5px;
+  color:var(--muted)}
+.smart-list-empty{padding:22px 10px;text-align:center;font-size:12px;color:var(--muted);
+  line-height:1.8}
+.smart-main{position:relative;min-width:0;background:var(--card);border:1px solid var(--line);
+  border-radius:18px;box-shadow:var(--sh);overflow:hidden;display:flex;flex-direction:column;
+  min-height:calc(100vh - 118px)}
+.smart-side-reopen{position:absolute;top:10px;left:10px;z-index:8;width:32px;padding:0!important;
+  font-size:15px;line-height:1}
+.smart.collapsed .smart-bar{padding-left:52px}
+.smart-work{display:flex;flex-direction:column;flex:1;min-height:0}
+.smart-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;
+  border-bottom:1px solid var(--line);flex-wrap:wrap}
+.smart-title{flex:1 1 220px;min-width:120px;border:0;background:transparent;font-size:16px;
+  font-weight:720;color:var(--ink);padding:5px 2px;outline:none;
+  border-bottom:1px solid transparent;border-radius:0}
+.smart-title:focus{border-bottom-color:var(--acc-line);box-shadow:none}
+.smart-status{font-size:11.5px;color:var(--muted);white-space:nowrap;min-height:16px}
+.smart-status.ok{color:var(--ok)}
+.smart-status.err{color:var(--err);cursor:pointer;text-decoration:underline dotted}
+.smart-status.busy::before{content:"";display:inline-block;width:10px;height:10px;margin-right:5px;
+  border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;
+  vertical-align:-1px;animation:spin .8s linear infinite}
+.smart-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;
+  border-bottom:1px solid var(--line);background:var(--soft)}
+.smart-tool-group{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.smart-tools button{min-height:28px;padding:0 9px;border:1px solid var(--line);border-radius:8px;
+  background:var(--card);color:var(--text);font-size:12px;cursor:pointer}
+.smart-tools button:hover:not(:disabled){border-color:var(--acc-line);color:var(--acc)}
+.smart-tools button:disabled{opacity:.5;cursor:not-allowed}
+.smart-tool-group.ai button{border-color:var(--gold-line);background:var(--gold-l);
+  color:var(--gold)}
+.smart-tool-group.ai button:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+.smart-tool-label{font-size:10.5px;letter-spacing:.08em;color:var(--muted);margin:0 3px}
+.smart-h-wrap{position:relative;display:flex}
+.smart-h-btn{display:inline-flex;align-items:center;gap:3px;padding:0 8px!important}
+.smart-h-btn i{font-style:normal;font-size:9px;color:var(--muted)}
+.smart-h-pop{position:absolute;top:calc(100% + 7px);left:0;z-index:26;display:flex;
+  flex-direction:column;gap:2px;padding:6px;min-width:136px;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px -18px rgba(0,0,0,.45)}
+.smart-h-pop button{display:flex;align-items:center;gap:8px;width:100%;min-height:29px;
+  padding:0 9px;border:1px solid transparent;border-radius:7px;background:transparent;
+  text-align:left;font-size:12px}
+.smart-h-pop button span{margin-left:auto;font-size:10.5px;color:var(--muted)}
+.smart-h-pop button:hover:not(:disabled){border-color:var(--acc-line);color:var(--acc)}
+.smart-h-pop button.clear{justify-content:center;margin-top:3px;padding-top:5px;
+  border-top:1px solid var(--line);border-radius:0;color:var(--muted);font-size:11px}
+.smart-color-wrap{position:relative;display:flex}
+.smart-color-btn{display:inline-flex;align-items:center;gap:2px;padding:0 7px!important}
+.smart-color-btn span{font-weight:800;font-size:13px;background:linear-gradient(120deg,#c0392b,
+  #d35400 22%,#2e7d32 45%,#2563eb 68%,#7c3aed);-webkit-background-clip:text;
+  background-clip:text;color:transparent}
+.smart-color-btn i{font-style:normal;font-size:9px;color:var(--muted)}
+.smart-color-pop{position:absolute;top:calc(100% + 7px);left:0;z-index:25;display:grid;
+  grid-template-columns:repeat(4,26px);gap:7px;padding:10px;background:var(--card);
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px -18px rgba(0,0,0,.45)}
+.smart-color-pop button{width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;
+  border:2px solid var(--card);background:var(--c);box-shadow:inset 0 0 0 1px var(--line)}
+.smart-color-pop button:hover:not(:disabled){transform:scale(1.08);border-color:var(--ink)}
+.smart-color-pop button.clear{grid-column:span 4;width:auto;border-radius:7px;
+  background:var(--field);color:var(--muted);font-size:11px}
+.smart-words{margin-left:auto;font-size:11px;color:var(--muted)}
+.smart-custom{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 12px;
+  border-bottom:1px solid var(--line)}
+.smart-custom input{flex:1 1 220px;min-height:32px}
+.smart-split{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 7px minmax(0,1fr);
+  min-height:0}
+.smart-pane{min-width:0;min-height:0;display:flex}
+.smart-divider{position:relative;cursor:col-resize;background:var(--field);touch-action:none}
+.smart-divider::before{content:"";position:absolute;top:50%;left:50%;width:3px;height:36px;
+  transform:translate(-50%,-50%);border-radius:3px;background:var(--muted);opacity:.35;
+  transition:opacity .15s ease,background .15s ease}
+.smart-divider:hover::before,.smart-divider.dragging::before{opacity:.9;background:var(--acc)}
+.smart-divider:focus-visible{outline:2px solid var(--acc-line);outline-offset:-2px}
+body.smart-resizing{cursor:col-resize;user-select:none}
+body.smart-maxed{overflow:hidden}
+.smart.maxed{position:fixed;inset:0;z-index:50;grid-template-columns:minmax(0,1fr);gap:0;
+  align-items:stretch;background:var(--card);transition:none}
+.smart.maxed .smart-side{display:none}
+.smart.maxed .smart-side-reopen{display:none}
+.smart.maxed .smart-bar{padding-left:12px}
+.smart.maxed .smart-main{height:100%;min-height:0;border:0;border-radius:0;box-shadow:none}
+.smart.maxed .smart-editor{height:100%;min-height:0}
+.smart.maxed .smart-preview-pane{height:100%}
+.smart-editor{width:100%;min-height:460px;height:calc(100vh - 300px);resize:none;border:0;
+  border-radius:0;background:var(--card);color:var(--ink);padding:18px 20px;
+  font:14.5px/1.85 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  outline:none}
+.smart-editor:focus{box-shadow:none}
+.smart-preview-pane{overflow:auto;background:var(--field)}
+.smart-md{padding:18px 22px;font-size:15px;line-height:1.85;color:var(--text);
+  word-break:break-word}
+.smart-md> :first-child{margin-top:0}
+.smart-md img{max-width:100%;height:auto;display:block;margin:12px 0;border-radius:10px;
+  border:1px solid var(--line)}
+.smart-md figure{margin:12px 0}
+.smart-md h1,.smart-md h2,.smart-md h3,.smart-md h4,.smart-md h5{color:var(--ink);
+  line-height:1.4;margin:1.2em 0 .5em}
+.smart-md h1{font-size:24px}
+.smart-md h2{font-size:20px}
+.smart-md h3{font-size:17px}
+.smart-md h4{font-size:15px}
+.smart-md h5{font-size:14px}
+.smart-md p{margin:0 0 .9em}
+.smart-md ul,.smart-md ol{margin:0 0 .9em;padding-left:1.4em}
+.smart-md li{margin:.2em 0}
+.smart-md blockquote{margin:0 0 .9em;padding:6px 12px;border-left:3px solid var(--acc-line);
+  background:var(--acc-l);color:var(--text);border-radius:0 8px 8px 0}
+.smart-md code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;
+  background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.smart-md pre{background:var(--soft);border:1px solid var(--line);border-radius:10px;
+  padding:12px;overflow:auto;margin:0 0 .9em}
+.smart-md pre code{border:0;padding:0;background:transparent;font-size:13px;line-height:1.7}
+.smart-md hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}
+.smart-md a{color:var(--acc);text-decoration:underline}
+.smart-md-empty{color:var(--muted);font-size:13px}
+.smart-main.preview-only .smart-edit-pane,
+.smart-main.preview-only .smart-divider{display:none}
+.smart-main.preview-only .smart-split{grid-template-columns:minmax(0,1fr)}
+.smart-empty-state{padding:60px 20px;text-align:center;color:var(--muted);font-size:13px;
+  line-height:1.9}
+.smart-empty-state b{display:block;font-size:18px;color:var(--ink);margin-bottom:6px}
+.smart-suggest{position:fixed;right:20px;bottom:20px;z-index:55;
+  width:min(560px,calc(100vw - 32px));max-height:min(70vh,560px);display:flex;
+  flex-direction:column;background:var(--card);border:1px solid var(--line);
+  border-radius:16px;box-shadow:0 24px 60px -24px rgba(15,23,42,.6)}
+.smart-suggest-head{display:flex;align-items:center;gap:8px;padding:11px 13px;
+  border-bottom:1px solid var(--line)}
+.smart-suggest-head b{font-size:13px;font-weight:720;color:var(--ink)}
+.smart-suggest-head span{font-size:10.5px;color:var(--muted)}
+.smart-suggest-head button{margin-left:auto;border:0;background:transparent;color:var(--muted);
+  font-size:18px;cursor:pointer;line-height:1}
+.smart-suggest-body{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 13px;
+  overflow:auto}
+.smart-suggest-col span{display:block;font-size:10px;letter-spacing:.08em;color:var(--muted);
+  margin-bottom:5px}
+.smart-suggest-col p{margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
+  background:var(--field);font-size:12.5px;line-height:1.75;white-space:pre-wrap;
+  word-break:break-word;max-height:220px;overflow:auto}
+.smart-suggest-col p.after{border-color:var(--gold-line);background:var(--gold-l);
+  color:var(--ink)}
+.smart-suggest-note{padding:0 13px;font-size:11px;color:var(--muted);line-height:1.6;
+  min-height:16px}
+.smart-suggest-note.err{color:var(--err)}
+.smart-suggest-actions{display:flex;justify-content:flex-end;gap:8px;padding:10px 13px 12px}
 /* 选题工作区：沿用文章页配色，类名加 wi- 前缀避免和写作区冲突 */
 .ideas{max-width:900px;margin:0 auto}
 .ideas-lead{margin:0 0 14px;padding:9px 12px;border:1px dashed var(--acc-line);border-radius:10px;
@@ -392,6 +566,31 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
   .brand-text .sub{display:none}
   .wi-card{padding:14px}
 }
+@media(max-width:520px){
+  .brand-text{display:none}
+  .topbar-in{gap:8px}
+}
+@media(max-width:1080px){
+  .smart{grid-template-columns:minmax(0,1fr)}
+  .smart-side{position:static;max-height:none}
+  .smart-doc-list{flex-direction:row;overflow-x:auto;padding-bottom:4px;
+    scroll-snap-type:x proximity}
+  .smart-doc{flex:0 0 210px;scroll-snap-align:start}
+  .smart-doc-del{opacity:1}
+  .smart-main{min-height:70vh}
+}
+@media(max-width:860px){
+  .smart-split{grid-template-columns:minmax(0,1fr)}
+  .smart-divider{display:none}
+  .smart-preview-pane{display:none}
+  .smart-main.preview-only .smart-preview-pane{display:flex}
+  .smart-editor{height:calc(100vh - 330px);min-height:360px;padding:14px 13px;
+    font-size:14px}
+  .smart-md{padding:14px 15px}
+  .smart-suggest{right:10px;bottom:10px;width:calc(100vw - 20px);max-height:74vh}
+  .smart-suggest-body{grid-template-columns:1fr}
+  .smart-words{margin-left:0}
+}
 @media(prefers-reduced-motion:reduce){
   .status,.bar i{transition:none}
   .spin{animation:none}
@@ -407,7 +606,7 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
     <div class="mark" aria-hidden="true">文</div>
     <div class="brand-text">
       <div class="ttl">AI 文章写作</div>
-      <div class="sub">先定选题 · 再写正文 · 自动配图 · 公众号可复制</div>
+      <div class="sub">先定选题 · 再写正文 · 智能写作 · 自动配图</div>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -416,6 +615,9 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
           aria-selected="false" aria-controls="ideasView" data-mode="ideas" tabindex="-1">选题</button>
         <button class="mode-tab on" id="tabWrite" type="button" role="tab"
           aria-selected="true" aria-controls="writeView" data-mode="write">写作</button>
+        <button class="mode-tab" id="tabSmart" type="button" role="tab"
+          aria-selected="false" aria-controls="smartView" data-mode="smart"
+          tabindex="-1">智能写作</button>
       </nav>
       <a class="back" href="/">← <span>返回工具箱</span></a>
     </div>
@@ -588,7 +790,162 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
     <div id="wiHistoryWrap"></div>
     <div id="wiMineWrap"></div>
   </section>
+
+  <section class="smart" id="smartView" role="tabpanel" aria-labelledby="tabSmart" hidden>
+    <aside class="smart-side">
+      <div class="smart-side-head">
+        <b>我的文档</b>
+        <div class="smart-side-actions">
+          <button class="btn mini" id="smartNew" type="button">＋ 新建</button>
+          <button class="btn mini smart-side-collapse" id="smartCollapse" type="button"
+            title="收起文档列表" aria-label="收起文档列表" aria-expanded="true">‹</button>
+        </div>
+      </div>
+      <div class="smart-doc-list" id="smartDocList" role="list">
+        <div class="smart-list-empty">正在加载…</div>
+      </div>
+      <div class="smart-side-foot" id="smartDocCount"></div>
+    </aside>
+
+    <section class="smart-main" id="smartMain" aria-label="智能写作编辑器">
+      <button class="btn mini smart-side-reopen" id="smartSideOpen" type="button"
+        title="展开文档列表" aria-label="展开文档列表" hidden>☰</button>
+      <div class="smart-empty-state" id="smartEmpty" hidden>
+        <b>还没有智能写作文档</b>
+        新建一份，开始写 Markdown；选中一段文字后，可以让 AI 润色、改写、扩写或缩写。
+        <div style="margin-top:14px">
+          <button class="btn primary" id="smartEmptyNew" type="button">新建文档</button>
+        </div>
+      </div>
+
+      <div class="smart-work" id="smartWork" hidden>
+        <div class="smart-bar">
+          <input type="text" class="smart-title" id="smartTitle" maxlength="120"
+            placeholder="未命名文档" aria-label="文档标题" autocomplete="off">
+          <span class="smart-status" id="smartSaveState" role="status"
+            aria-live="polite">已保存</span>
+          <button class="btn mini" id="smartMax" type="button"
+            title="放大编辑区到全屏" aria-pressed="false">放大</button>
+          <button class="btn mini" id="smartPreviewToggle" type="button"
+            aria-pressed="false">预览</button>
+          <button class="btn mini" id="smartExport" type="button"
+            title="把当前文档下载为 Markdown 文件">导出 MD</button>
+          <button class="btn mini" id="smartDelete" type="button">删除</button>
+        </div>
+
+        <div class="smart-tools" id="smartTools" role="toolbar" aria-label="Markdown 与 AI 工具">
+          <div class="smart-tool-group">
+            <div class="smart-h-wrap">
+              <button type="button" class="smart-h-btn" id="smartHeadingBtn"
+                title="标题级别" aria-label="标题级别" aria-haspopup="true"
+                aria-expanded="false"><span>标题</span><i>▾</i></button>
+              <div class="smart-h-pop" id="smartHeadingPop" hidden role="menu"
+                aria-label="标题级别">
+                <button type="button" data-md="h1" role="menuitem">H1<span>一级标题</span></button>
+                <button type="button" data-md="h2" role="menuitem">H2<span>二级标题</span></button>
+                <button type="button" data-md="h3" role="menuitem">H3<span>三级标题</span></button>
+                <button type="button" data-md="h4" role="menuitem">H4<span>四级标题</span></button>
+                <button type="button" data-md="h5" role="menuitem">H5<span>五级标题</span></button>
+                <button type="button" class="clear" data-md="body" role="menuitem">正文（清除标题）</button>
+              </div>
+            </div>
+            <button type="button" data-md="bold" title="加粗"><b>B</b></button>
+            <button type="button" data-md="italic" title="斜体"><i>I</i></button>
+            <button type="button" data-md="ul" title="无序列表">• 列表</button>
+            <button type="button" data-md="ol" title="有序列表">1. 列表</button>
+            <button type="button" data-md="quote" title="引用">❝</button>
+            <button type="button" data-md="code" title="行内代码">&lt;/&gt;</button>
+            <button type="button" data-md="hr" title="分隔线">—</button>
+          </div>
+          <div class="smart-color-wrap">
+            <button type="button" class="smart-color-btn" id="smartColorBtn"
+              title="文字颜色" aria-label="文字颜色" aria-haspopup="true"
+              aria-expanded="false"><span>A</span><i>▾</i></button>
+            <div class="smart-color-pop" id="smartColorPop" hidden role="menu"
+              aria-label="文字颜色">
+              <button type="button" data-color="#c0392b" style="--c:#c0392b"
+                title="红色" aria-label="红色"></button>
+              <button type="button" data-color="#d35400" style="--c:#d35400"
+                title="橙色" aria-label="橙色"></button>
+              <button type="button" data-color="#b7791f" style="--c:#b7791f"
+                title="金色" aria-label="金色"></button>
+              <button type="button" data-color="#2e7d32" style="--c:#2e7d32"
+                title="绿色" aria-label="绿色"></button>
+              <button type="button" data-color="#0f766e" style="--c:#0f766e"
+                title="青色" aria-label="青色"></button>
+              <button type="button" data-color="#2563eb" style="--c:#2563eb"
+                title="蓝色" aria-label="蓝色"></button>
+              <button type="button" data-color="#7c3aed" style="--c:#7c3aed"
+                title="紫色" aria-label="紫色"></button>
+              <button type="button" data-color="#6b7280" style="--c:#6b7280"
+                title="灰色" aria-label="灰色"></button>
+              <button type="button" class="clear" data-color=""
+                title="清除颜色">默认</button>
+            </div>
+          </div>
+          <button type="button" id="smartImageBtn" title="上传图片，也可直接粘贴截图">图片</button>
+          <input type="file" id="smartImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden>
+          <div class="smart-tool-group ai">
+            <span class="smart-tool-label">AI</span>
+            <button type="button" data-ai="polish">润色</button>
+            <button type="button" data-ai="rewrite">改写</button>
+            <button type="button" data-ai="expand">扩写</button>
+            <button type="button" data-ai="shorten">缩写</button>
+            <button type="button" data-ai="custom">自定义</button>
+          </div>
+          <span class="smart-words" id="smartWords">0 字</span>
+        </div>
+
+        <div class="smart-custom" id="smartCustom" hidden>
+          <input type="text" id="smartCustomInput" maxlength="200"
+            placeholder="例如：改得更口语化，保留原有数字和链接" autocomplete="off">
+          <button class="btn primary mini" id="smartCustomGo" type="button">生成建议</button>
+          <button class="btn mini" id="smartCustomCancel" type="button">取消</button>
+        </div>
+
+        <div class="smart-split" id="smartSplit">
+          <div class="smart-pane smart-edit-pane">
+            <textarea id="smartEditor" class="smart-editor" spellcheck="false"
+              placeholder="开始写，或粘贴一段 Markdown。选中文字后可以用上方 AI 润色、改写、扩写或缩写。"></textarea>
+          </div>
+          <div class="smart-divider" id="smartDivider" role="separator"
+            aria-orientation="vertical" aria-label="拖动调整编辑区和预览区宽度"
+            title="拖动调整编辑区和预览区宽度" tabindex="0"></div>
+          <div class="smart-pane smart-preview-pane">
+            <div class="smart-md" id="smartPreview">
+              <p class="smart-md-empty">预览会显示在这里。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </section>
 </main>
+
+<div class="smart-suggest" id="smartSuggest" hidden role="dialog"
+  aria-labelledby="smartSuggestTitle">
+  <div class="smart-suggest-head">
+    <b id="smartSuggestTitle">润色建议</b>
+    <span id="smartSuggestMeta"></span>
+    <button type="button" id="smartSuggestClose" aria-label="关闭建议">×</button>
+  </div>
+  <div class="smart-suggest-body">
+    <div class="smart-suggest-col">
+      <span>选中文字</span>
+      <p id="smartSuggestBefore"></p>
+    </div>
+    <div class="smart-suggest-col">
+      <span>AI 建议</span>
+      <p class="after" id="smartSuggestAfter"></p>
+    </div>
+  </div>
+  <div class="smart-suggest-note" id="smartSuggestNote"></div>
+  <div class="smart-suggest-actions">
+    <button class="btn" id="smartSuggestCancel" type="button">放弃</button>
+    <button class="btn gold" id="smartSuggestApply" type="button" disabled>替换选中</button>
+  </div>
+</div>
 
 <button class="hist-reopen" id="histReopen" type="button" aria-controls="historyList">
   最近文章
@@ -630,6 +987,7 @@ textarea:focus,input[type=text]:focus,select:focus{border-color:var(--acc-line);
 <div class="status" id="status" role="status" aria-live="polite"></div>
 <script type="module" src="/static/article.js"></script>
 <script type="module" src="/static/article-ideas.js"></script>
+<script type="module" src="/static/article-smart.js"></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
