@@ -27,7 +27,7 @@ import re
 import sqlite3
 import time
 import uuid
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 _BASE_DIR = Path(__file__).resolve().parent
@@ -3766,39 +3766,23 @@ def daily_note_month(user: str, month: str) -> list:
     return [{'day': row['day'], 'count': int(row['count'] or 0)} for row in rows]
 
 
-def daily_note_streak(user: str, today: str = '') -> dict:
-    """连续记录天数：当前链允许从今天或昨天开始，未来日期不计。"""
+def daily_note_record_days(user: str, today: str = '') -> dict:
+    """记录天数：从第一条记录算到现在，只数有记录的日子，中间空着的不算。"""
     try:
         anchor = date.fromisoformat(str(today or ''))
     except ValueError:
         anchor = date.today()
     conn = connect()
     try:
-        rows = _rows(conn, 'SELECT DISTINCT day FROM daily_notes WHERE user = ?', (user,))
+        row = conn.execute(
+            'SELECT COUNT(DISTINCT day) AS total, MIN(day) AS first_day '
+            'FROM daily_notes WHERE user = ? AND day <= ?',
+            (user, anchor.isoformat())).fetchone()
     finally:
         conn.close()
-    seen = set()
-    for row in rows:
-        try:
-            day = date.fromisoformat(str(row.get('day') or ''))
-        except ValueError:
-            continue
-        if day <= anchor:
-            seen.add(day)
-    if not seen:
-        return {'current': 0, 'longest': 0, 'last': ''}
-    ordered = sorted(seen)
-    longest = run = 1
-    for prev, cur in zip(ordered, ordered[1:]):
-        run = run + 1 if (cur - prev).days == 1 else 1
-        if run > longest:
-            longest = run
-    cursor = anchor if anchor in seen else anchor - timedelta(days=1)
-    current = 0
-    while cursor in seen:
-        current += 1
-        cursor -= timedelta(days=1)
-    return {'current': current, 'longest': longest, 'last': ordered[-1].isoformat()}
+    total = int(row['total'] or 0) if row else 0
+    first = str(row['first_day'] or '') if row else ''
+    return {'total': total, 'first': first}
 
 
 def daily_note_count(user: str) -> int:

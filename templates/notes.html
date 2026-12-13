@@ -50,7 +50,7 @@ button,input,textarea{font-family:inherit}
 .brand{flex:1 1 240px;min-width:0}
 h1{font-size:20px;margin:0;color:var(--ink);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
-h1 .streak{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
+h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
   background:var(--acc-l);border:1px solid var(--acc-line);border-radius:999px;
   padding:0 8px;line-height:20px;white-space:nowrap}
 .sub{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.65}
@@ -455,7 +455,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   <header class="top">
     <a class="back" href="/">← 工具箱</a>
     <div class="brand">
-      <h1>记录 <span class="streak" id="streak" hidden></span></h1>
+      <h1>记录 <span class="record" id="recordDays" hidden></span></h1>
     </div>
     <div class="top-actions">
       <button class="btn" id="todayBtn" type="button">回到今天</button>
@@ -645,7 +645,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/notes.js?v=4" defer></script>
+<script src="/static/notes.js?v=5" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

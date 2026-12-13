@@ -395,7 +395,7 @@ def notes_status(request: Request, today: str = '') -> JSONResponse:
             'total': storage.daily_note_count(user),
             'tags': storage.daily_note_tags(user),
             'usedBytes': storage.daily_note_image_total(user),
-            'streak': storage.daily_note_streak(user, anchor),
+            'recordDays': storage.daily_note_record_days(user, anchor),
         })
     except NoteError as exc:
         return _error(str(exc), 400)

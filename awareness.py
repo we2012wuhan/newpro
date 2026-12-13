@@ -32,6 +32,7 @@ HISTORY_NAMES = {
     'design-assistant': '页面设计助手', '3d-lab': '3D 小作品实验室',
     'design-sense': '懂点设计', 'sleep': '睡前打烊', 'beat-em-up': '夜巷清场',
     'video-tools': '视频小工具', 'content-lab': '内容实验室',
+    'animation': '动画制作',
     'watch-judge': '观看判断',
     'quiz': '出题小工具', 'kanban': '任务看板',
     'study-map': '学习导图',

@@ -155,6 +155,11 @@ app.include_router(article_editor_router)
 from video_tools import router as video_tools_router  # noqa: E402
 app.include_router(video_tools_router)
 
+# 动画制作：一段文字 -> 大模型分镜 -> 火山 TTS 逐镜配音 -> 浏览器 Canvas 预览
+# -> 浏览器录制后由 ffmpeg 转成 MP4。四种画风，横屏/竖屏任选；页面在 /animation。
+from animation import router as animation_router  # noqa: E402
+app.include_router(animation_router)
+
 # 内容实验室：RedFox 的 14 个内容平台公开数据 -> 机会雷达 / 爆款拆解 / 选题库，
 # 可把拆解结果带去 /article。按次计费，带本地缓存和每日预算；页面在 /content-lab。
 from content_lab import router as content_lab_router  # noqa: E402

@@ -832,6 +832,100 @@
     return line;
   }
 
+  /* ---------- 生成解说动画 ---------- */
+  var ANIMATION_HANDOFF_KEY = 'tb_quiz_animation_brief';
+  var ANIMATION_TEXT_MAX = 3000;
+
+  function givenKeys(item) {
+    if (Array.isArray(item.given)) { return item.given; }
+    return item.given ? [item.given] : [];
+  }
+
+  // 把一道错题拼成讲解稿：题干、选项、对错、解析、易错点。
+  // 超过动画输入上限时先舍弃其他选项错因，再舍弃选项，最后截断核心内容。
+  function quizAnimationText(item) {
+    var title = item.title || item.topic || '未命名试卷';
+    var number = (typeof item.index === 'number' ? item.index : 0) + 1;
+    var head = '【' + title + ' · 第 ' + number + ' 题' +
+      (item.typeLabel ? ' · ' + item.typeLabel : '') + '】';
+    var details = [];
+    if (item.point) { details.push('考点：' + item.point); }
+    details.push('题目：' + (item.stem || ''));
+
+    var picked = givenKeys(item);
+    var optionsText = '';
+    if (item.type !== 'blank' && (item.options || []).length) {
+      var optionLines = item.options.map(function (option) {
+        var marks = [];
+        if ((item.answer || []).indexOf(option.key) >= 0) { marks.push('正确答案'); }
+        if (picked.indexOf(option.key) >= 0) { marks.push('我的选择'); }
+        return option.key + '. ' + option.text +
+          (marks.length ? '（' + marks.join('；') + '）' : '');
+      });
+      optionsText = '选项：\n' + optionLines.join('\n');
+    }
+
+    var feedback = ['我的答案：' + (item.givenText || '未作答')];
+    if (item.answerText) { feedback.push('正确答案：' + item.answerText); }
+    if (item.explanation) { feedback.push('解析：' + item.explanation); }
+
+    var whys = item.optionWhy && typeof item.optionWhy === 'object' ? item.optionWhy : {};
+    var whyLines = Object.keys(whys).filter(function (key) {
+      return (item.answer || []).indexOf(key) < 0 && whys[key];
+    }).map(function (key) {
+      return key + '. ' + String(whys[key]);
+    });
+    var whysText = whyLines.length ? '其他选项为什么错：\n' + whyLines.join('\n') : '';
+
+    function compose(withOptions, withWhys) {
+      var parts = [head].concat(details,
+        withOptions ? [optionsText] : [], feedback,
+        withWhys ? [whysText] : []);
+      return parts.filter(Boolean).join('\n');
+    }
+
+    var text = compose(true, true);
+    if (text.length <= ANIMATION_TEXT_MAX) { return text; }
+    text = compose(true, false);
+    if (text.length <= ANIMATION_TEXT_MAX) { return text; }
+    text = compose(false, false);
+    if (text.length <= ANIMATION_TEXT_MAX) { return text; }
+    return text.slice(0, ANIMATION_TEXT_MAX - 1) + '…';
+  }
+
+  function makeWrongAnimation(item) {
+    var btn = el('button', 'ghost small collect-anim', '🎬 解说动画');
+    btn.type = 'button';
+    btn.title = '把这道错题带到动画制作，自动生成讲解动画';
+    btn.addEventListener('click', function () {
+      if (btn.disabled) { return; }
+      var text = quizAnimationText(item);
+      if (text.length < 10) {
+        toast('这道题的内容太少，没法生成动画。');
+        return;
+      }
+      try {
+        sessionStorage.setItem(ANIMATION_HANDOFF_KEY, JSON.stringify({
+          v: 1,
+          text: text,
+          title: item.title || item.topic || '',
+          number: (typeof item.index === 'number' ? item.index : 0) + 1,
+          typeLabel: item.typeLabel || '',
+          style: 'whiteboard',
+          aspect: '16:9',
+          duration: 60
+        }));
+      } catch (err) {
+        toast('浏览器存储不可用，没法把错题带到动画页。');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '正在准备…';
+      location.href = '/animation?from=quiz&auto=1';
+    });
+    return btn;
+  }
+
   function buildCollectItem(item, kind) {
     var card = el('article', 'collect-item');
 
@@ -848,6 +942,9 @@
     var head = el('div', 'collect-head');
 
     var actions = el('div', 'collect-actions');
+    if (kind === 'wrong') {
+      actions.append(makeWrongAnimation(item));
+    }
     var star = el('button', 'icon-btn star');
     star.type = 'button';
     paintStar(star, kind === 'fav' || !!item.fav);
@@ -1283,6 +1380,14 @@
     });
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !$('analysisMask').hidden) { closeAnalysis(); }
+    });
+    // 从动画页按浏览器返回时，按钮可能被 bfcache 还原成“正在准备…”。
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted) { return; }
+      document.querySelectorAll('.collect-anim').forEach(function (btn) {
+        btn.disabled = false;
+        btn.textContent = '🎬 解说动画';
+      });
     });
     var folded = false;
     try { folded = localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { folded = false; }

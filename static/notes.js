@@ -454,21 +454,17 @@
     loadNotes();
   }
 
-  function renderStreak(streak) {
-    var box = $('streak');
+  function renderRecordDays(info) {
+    var box = $('recordDays');
     if (!box) return;
-    var item = streak || {};
-    var current = Number(item.current || 0);
-    var longest = Number(item.longest || 0);
-    if (current > 0) {
+    var item = info || {};
+    var total = Number(item.total || 0);
+    if (total > 0) {
       box.hidden = false;
-      box.textContent = '🔥 连续 ' + current + ' 天';
-      box.title = '当前连续 ' + current + ' 天' +
-        (longest > current ? ' · 最长 ' + longest + ' 天' : '');
-    } else if (longest > 0) {
-      box.hidden = false;
-      box.textContent = '最长 ' + longest + ' 天';
-      box.title = '还没有开始新的连续记录 · 最长 ' + longest + ' 天';
+      box.textContent = '记录 ' + total + ' 天';
+      box.title = item.first
+        ? '从 ' + item.first + ' 开始，一共 ' + total + ' 天有记录（没记录的日子不算）'
+        : '一共 ' + total + ' 天有记录（没记录的日子不算）';
     } else {
       box.hidden = true;
       box.textContent = '';
@@ -483,7 +479,7 @@
       state.status = data;
       applyLimits(data);
       loadHeatmap(state.hmMonth);
-      renderStreak(data.streak || {});
+      renderRecordDays(data.recordDays || {});
       renderTags(data.tags || []);
       renderUsage(data);
     });

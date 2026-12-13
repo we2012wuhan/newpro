@@ -951,6 +951,24 @@
       refs.watchAnalysis.append(hero);
     }
 
+    const linkRead = data.linkRead || {};
+    if (linkRead.status === 'failed') {
+      const supplement = linkRead.supplement || {};
+      const box = el('div', 'watch-warning');
+      box.append(el('b', '', '链接没读到，判断已降级'));
+      let note = linkRead.reason || 'RedFox 没有取到作品详情';
+      if (supplement.status === 'ok') {
+        note += supplement.kind === 'subtitle'
+          ? '；已改用平台公开字幕，字幕可能不完整或有识别错误。'
+          : '；已用联网检索到的公开资料补充 ' +
+            Number(supplement.count || 0) + ' 条，它们不是视频原文。';
+      } else {
+        note += '；本次只依据标题和你的转述判断。';
+      }
+      box.append(el('span', '', note));
+      refs.watchAnalysis.append(box);
+    }
+
     const align = review.alignment || {};
     if (align.key) {
       const box = el('div', 'watch-align ' + align.key);
@@ -1096,7 +1114,7 @@
     clear(refs.watchStatus);
     refs.watchStatus.append(el('b', '', body.url ? '正在读取作品，再做判断…' : '正在读你的转述…'));
     refs.watchStatus.append(el('span', '',
-      '文本模型会按四个维度挑毛病；有链接时会先调用 RedFox 详情。通常需要几秒到半分钟。'));
+      '文本模型会按四个维度挑毛病；链接读不到时会自动改用公开字幕、联网资料或你的转述，不会卡住。通常需要几秒到半分钟。'));
     try {
       const data = await api('/content-lab/api/watch-review', {
         method: 'POST',
@@ -1105,7 +1123,10 @@
       state.watchReview = data;
       renderWatchResult(data);
       syncWatchVerdict();
-      toast(data.cached ? '判断完成；详情读自缓存，本次不计费' : '判断完成，已存进观看记录');
+      const linkFailed = data.linkRead && data.linkRead.status === 'failed';
+      toast(linkFailed
+        ? '判断完成；链接没读到，已用转述/公开资料继续'
+        : (data.cached ? '判断完成；详情读自缓存，本次不计费' : '判断完成，已存进观看记录'));
       loadWatchReviews();
       loadStatus();
     } catch (error) {
@@ -1213,6 +1234,8 @@
         confidence: Number(full.confidence || 0),
         watchedLabel: full.watchedLabel,
       },
+      linkRead: full.linkRead || {},
+      externalSources: Array.isArray(full.externalSources) ? full.externalSources : [],
       cached: !!full.cached,
       cost: Number(full.cost || 0),
     };

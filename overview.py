@@ -56,6 +56,7 @@ TOOL_META = {
     'article': {'name': 'AI 文章写作', 'ico': '📝', 'href': '/article', 'deep': False},
     'video-tools': {'name': '视频小工具', 'ico': '🎬', 'href': '/video-tools', 'deep': False},
     'content-lab': {'name': '内容实验室', 'ico': '🧭', 'href': '/content-lab', 'deep': False},
+    'animation': {'name': '动画制作', 'ico': '🎞️', 'href': '/animation', 'deep': True},
     'watch-judge': {'name': '观看判断', 'ico': '🧐', 'href': '/content-lab?tab=watch', 'deep': True},
     'video-download': {'name': '视频下载', 'ico': '⬇️', 'href': '/video-download', 'deep': False},
     'quiz': {'name': '出题小工具', 'ico': '📋', 'href': '/quiz', 'deep': False},
@@ -435,12 +436,6 @@ def _detail(tool: str, payload: dict) -> list:
             add('图表标题', data.get('title'), 60)
             rows = data.get('rows')
             add('数据行数', _count(rows) or None, 8)
-        screens = spec.get('screens') if isinstance(spec.get('screens'), list) else []
-        if screens:
-            add('页面数', len(screens), 8)
-            add('页面', ' / '.join(_text(x.get('name'), 20) for x in screens
-                                   if isinstance(x, dict) and _text(x.get('name'), 20)), 160)
-        add('最近修改', payload.get('instruction'))
     elif tool == '3d-lab':
         names = {'tray': '桌面收纳盒', 'stand': '手机支架', 'hook': '洞洞板挂钩', 'custom': '自由绘制'}
         add('模板', names.get(payload.get('model'), payload.get('model')), 30)
