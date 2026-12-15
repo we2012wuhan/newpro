@@ -97,6 +97,11 @@ app.include_router(rag_lab_router)
 from voice_nav import router as voice_nav_router  # noqa: E402
 app.include_router(voice_nav_router)
 
+# 语音工作流：一句话 -> 场景 + 槽位 -> 可确认的计划，页面在 /flow。
+# 当前先做计划层（规则匹配，不调模型、不花钱），执行器后续接入。
+from flow import router as flow_router  # noqa: E402
+app.include_router(flow_router)
+
 # 首页「觉察」：使用足迹 + 已读/免打扰状态（纯统计）
 from awareness import router as awareness_router  # noqa: E402
 app.include_router(awareness_router)

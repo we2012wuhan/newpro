@@ -450,6 +450,7 @@
     value = String(value == null ? '' : value);
     if (value === state.level) return;
     state.level = value;
+    if (state.view === 'analysis') switchView('notes');
     renderLevelFilter();
     loadNotes();
   }
@@ -891,6 +892,7 @@
       state.q = '';
       $('searchInput').value = '';
     }
+    if (state.view === 'analysis') switchView('notes');
     applySearchMode();
     renderTags(state.status ? state.status.tags || [] : []);
     loadNotes();
@@ -2191,6 +2193,7 @@
     });
     $('searchInput').addEventListener('input', function () {
       var value = this.value.trim();
+      if (state.view === 'analysis') switchView('notes');
       state.q = value;
       if (value) state.tag = '';
       applySearchMode();

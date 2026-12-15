@@ -4005,6 +4005,25 @@ def content_lab_usage_today(user: str, day: str = '') -> dict:
     return {'calls': int(row['calls'] or 0), 'cost': round(float(row['cost'] or 0), 4)}
 
 
+def web_video_usage_today(user: str, day: str = '') -> dict:
+    """联网搜索的视频热点通道当天花费。
+
+    账本仍写 content_lab_calls，但 interface 用 WS_ 前缀，
+    这样视频通道的预算和内容实验室的预算互不影响。
+    """
+    day = (day or time.strftime('%Y-%m-%d')).strip()
+    conn = connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS calls, COALESCE(SUM(cost), 0) AS cost "
+            "FROM content_lab_calls WHERE user=? AND status='ok' "
+            "AND interface LIKE 'WS_%' AND created_at LIKE ?",
+            (user, day + ' %')).fetchone()
+    finally:
+        conn.close()
+    return {'calls': int(row['calls'] or 0), 'cost': round(float(row['cost'] or 0), 4)}
+
+
 def content_lab_call_list(user: str, limit: int = 30) -> list:
     limit = max(1, min(int(limit or 30), 100))
     conn = connect()

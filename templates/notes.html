@@ -142,7 +142,7 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .view-switch button:hover{color:var(--ink)}
 .view-switch button.on{background:var(--card);color:var(--acc);font-weight:600;
   box-shadow:0 1px 4px rgba(20,25,40,.12)}
-.view-analysis .toolbar,
+/* 切到 AI 分析时只替换下面这组内容，顶部搜索栏保持原位不动 */
 .view-analysis .searchbar,
 .view-analysis .daybar,
 .view-analysis .composer,
@@ -458,6 +458,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
       <h1>记录 <span class="record" id="recordDays" hidden></span></h1>
     </div>
     <div class="top-actions">
+      <a class="btn" id="notebookLink" href="/notebook">笔记簿</a>
       <button class="btn" id="todayBtn" type="button">回到今天</button>
       <span class="tb-mount"></span>
     </div>
@@ -645,7 +646,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/notes.js?v=5" defer></script>
+<script src="/static/notes.js?v=6" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

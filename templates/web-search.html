@@ -169,6 +169,15 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 .knowledge:focus{border-color:var(--tech-line);box-shadow:var(--focus-ring)}
 .knowledge{font-weight:600;color:var(--ink)}
 .research-bar .grow{flex:1 1 auto}
+.video-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);
+  cursor:pointer;user-select:none;white-space:nowrap}
+.video-toggle input{accent-color:var(--acc);margin:0}
+.video-platforms{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.video-platforms[hidden]{display:none}
+.video-platforms label{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--muted);
+  border:1px solid var(--line);border-radius:999px;padding:4px 9px;background:var(--field);cursor:pointer}
+.video-platforms input{accent-color:var(--acc);margin:0}
+.source-hot{font-size:11.5px;color:var(--acc);margin-top:5px}
 .research-btn{position:relative;overflow:hidden;min-width:128px;border-color:transparent;color:#fff;
   background:linear-gradient(115deg,var(--tech-a),var(--tech-b));box-shadow:0 10px 24px -12px var(--tech-a)}
 .research-btn::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 15%,
@@ -331,6 +340,16 @@ html[data-theme="dark"] .research-btn{color:#0D1D20}
           <option value="medical">医疗健康</option>
           <option value="legal">法律政策</option>
         </select>
+        <label class="video-toggle" id="videoToggleWrap" hidden
+               title="用 RedFox 抓小红书 / 抖音 / B 站近 7 天的热帖作为补充来源；缓存 6 小时内不重复扣费">
+          <input type="checkbox" id="videoToggle">
+          <span>视频热点</span>
+        </label>
+        <div class="video-platforms" id="videoPlatforms" hidden aria-label="选择视频平台">
+          <label><input type="checkbox" value="xiaohongshu" checked>小红书</label>
+          <label><input type="checkbox" value="douyin" checked>抖音</label>
+          <label><input type="checkbox" value="bilibili" checked>B站</label>
+        </div>
         <span class="grow"></span>
         <button class="btn primary research-btn" id="startBtn" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13"></path><path d="m14 7 5 5-5 5"></path></svg>
@@ -385,7 +404,7 @@ html[data-theme="dark"] .research-btn{color:#0D1D20}
   </aside>
 </div>
 
-<script src="/static/web-search.js?v=2"></script>
+<script src="/static/web-search.js?v=3"></script>
 <script src="/static/quick-ai.js" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
 <script src="/static/focus-widget.js" defer></script>

@@ -16,17 +16,21 @@
 #   POST /db/api/query                     跑一条只读 SQL
 #   GET  /db/api/export?name=              把某张表导成 CSV
 #   POST /db/api/export                    把查询结果导成 CSV
+#   GET  /db/api/download                  下载整库快照（.db，含所有账号数据）
 from __future__ import annotations
 
 import csv
 import io
+import os
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.background import BackgroundTask
 
 import storage
 
@@ -189,6 +193,45 @@ def db_overview() -> JSONResponse:
         return JSONResponse({'ok': True, 'db': db, 'tables': [], 'total_rows': 0})
     return JSONResponse({'ok': True, 'db': db, 'tables': tables,
                          'total_rows': sum(t['rows'] for t in tables)})
+
+
+@router.get('/db/api/download')
+def db_download():
+    """下载一份一致的整库快照。
+
+    库是 WAL 模式，直接拷 app.db 可能丢掉还在 -wal 里的最新写入，
+    所以用 SQLite 的 backup API 先备到临时文件，再把这个快照发给浏览器。
+    注意：里面包含所有账号的数据，只用于自己备份，不要公开分享。
+    """
+    src = storage.db_path()
+    if not src.exists():
+        return _err('数据库文件还不存在：先用任意一个工具存一条记录，它就会自动建出来。', 404)
+    fd, tmp_name = tempfile.mkstemp(prefix='toolbox-db-', suffix='.db')
+    tmp_path = Path(tmp_name)
+    try:
+        os.close(fd)
+        source = sqlite3.connect(str(src), timeout=10.0)
+        try:
+            dest = sqlite3.connect(str(tmp_path))
+            try:
+                source.backup(dest)
+            finally:
+                dest.close()
+        finally:
+            source.close()
+    except (sqlite3.Error, OSError) as exc:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        return _err('导出数据库失败：%s' % exc, 500)
+    name = 'toolbox-%s.db' % time.strftime('%Y%m%d-%H%M%S')
+    return FileResponse(
+        str(tmp_path),
+        media_type='application/vnd.sqlite3',
+        filename=name,
+        background=BackgroundTask(lambda: tmp_path.unlink(missing_ok=True)),
+    )
 
 
 @router.get('/db/api/table')

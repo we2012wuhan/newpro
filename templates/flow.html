@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb">
+<meta name="description" content="说一句话，把工具箱里的搜索、文章、播客、笔记串成一套计划。">
+<title>语音工作流</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<style>
+:root{
+  --acc:#5b5bd6; --acc-d:#4a4ac0; --acc-l:rgba(91,91,214,.10); --acc-line:rgba(91,91,214,.32);
+  --bg:var(--tb-bg); --card:var(--tb-card); --field:var(--tb-field);
+  --line:var(--tb-line); --line2:var(--tb-line-2);
+  --ink:var(--tb-ink); --text:var(--tb-text); --muted:var(--tb-muted);
+  --ok:var(--tb-ok); --err:var(--tb-err); --err-bg:var(--tb-err-bg); --err-line:var(--tb-err-line);
+  --warn:#b45309; --warn-bg:rgba(245,158,11,.10); --warn-line:rgba(180,83,9,.30);
+}
+[data-theme="dark"]{
+  --acc:#a5a3ff; --acc-d:#8f8cff; --acc-l:rgba(165,163,255,.14); --acc-line:rgba(165,163,255,.34);
+  --warn:#fbbf24; --warn-bg:rgba(251,191,36,.10); --warn-line:rgba(251,191,36,.30);
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 16px 64px;position:relative;z-index:1}
+.top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:4px 0 18px}
+.back{flex:0 0 auto;font-size:13px;color:var(--muted);text-decoration:none;
+  border:1px solid var(--line);background:var(--field);border-radius:999px;
+  padding:10px 14px;line-height:1.2;white-space:nowrap;align-self:flex-start}
+.back:hover{color:var(--ink);border-color:var(--acc-line)}
+.brand{flex:1 1 260px;min-width:0}
+h1{font-size:20px;margin:0;color:var(--ink);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted)}
+.sub{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.65}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;
+  padding:0 15px;border-radius:11px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;text-decoration:none;
+  transition:background .15s,border-color .15s,color .15s}
+.btn:hover{background:var(--tb-hover);color:var(--ink)}
+.btn:active{opacity:.82}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn.primary:hover{filter:brightness(1.05);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{min-height:34px;padding:0 11px;font-size:13px;border-radius:9px}
+.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:16px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+  box-shadow:var(--tb-glow-soft);padding:16px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--ink)}
+.card .sub2{margin:-4px 0 12px;font-size:12px;color:var(--muted);line-height:1.6}
+
+.voice-zone{display:flex;align-items:center;gap:14px;margin:6px 0 14px}
+.mic{position:relative;flex:0 0 auto;width:74px;height:74px;border-radius:50%;border:0;cursor:pointer;
+  color:#fff;background:linear-gradient(135deg,var(--acc),#8b5cf6);
+  box-shadow:0 14px 30px -12px rgba(91,91,214,.65);display:grid;place-items:center;
+  transition:transform .15s,filter .15s,opacity .15s}
+.mic svg{width:30px;height:30px;stroke:currentColor;stroke-width:1.7;fill:none;
+  stroke-linecap:round;stroke-linejoin:round}
+.mic:hover{transform:scale(1.03)}
+.mic:disabled{opacity:.5;cursor:not-allowed}
+.mic.rec{background:linear-gradient(135deg,#e0575f,#c2414a);box-shadow:0 0 0 0 rgba(224,87,95,.4);
+  animation:micPulse 1.2s ease-in-out infinite}
+.mic.busy{opacity:.6}
+@keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(224,87,95,.35)}
+  50%{box-shadow:0 0 0 12px rgba(224,87,95,0)}}
+.voice-copy{min-width:0}
+.voice-copy b{display:block;font-size:14px;color:var(--ink)}
+.voice-copy span{display:block;font-size:12.5px;color:var(--muted);line-height:1.6}
+textarea{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line2);
+  border-radius:12px;background:var(--field);color:var(--text);padding:11px 12px;
+  font-family:inherit;font-size:14.5px;line-height:1.7;outline:none}
+textarea:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-l)}
+.text-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin:7px 2px 12px;font-size:12px;color:var(--muted)}
+.link-btn{border:0;background:none;color:var(--acc);font:inherit;cursor:pointer;padding:2px}
+.run-btn{width:100%}
+.scenes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}
+.scene{position:relative;text-align:left;border:1px solid var(--line);border-radius:12px;
+  background:var(--field);padding:10px;cursor:pointer;color:var(--ink);font:inherit;
+  transition:border-color .15s,background .15s,transform .15s}
+.scene:hover{transform:translateY(-1px);border-color:var(--acc-line)}
+.scene.on{border-color:var(--acc);background:var(--acc-l);
+  box-shadow:0 0 0 2px var(--acc-l)}
+.scene .ico{font-size:18px;display:block;margin-bottom:3px}
+.scene b{display:block;font-size:13px;margin-bottom:2px}
+.scene span{display:block;font-size:11px;color:var(--muted);line-height:1.45}
+.scene .pick{display:inline-flex;margin-top:6px;font-size:10.5px;color:var(--acc);
+  border:1px solid var(--acc-line);border-radius:999px;padding:0 7px;line-height:1.8}
+
+.plan-empty{border:1px dashed var(--line2);border-radius:13px;padding:38px 16px;
+  text-align:center;color:var(--muted);font-size:13px;line-height:1.8}
+.plan-empty .big{font-size:30px;display:block;margin-bottom:6px}
+.plan-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px}
+.plan-icon{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+  font-size:19px;background:var(--acc-l);border:1px solid var(--acc-line)}
+.plan-head b{font-size:15px;color:var(--ink)}
+.plan-head span{display:block;font-size:11.5px;color:var(--muted)}
+.plan-head .badge{margin-left:auto;font-size:11px;color:var(--acc);border:1px solid var(--acc-line);
+  background:var(--acc-l);border-radius:999px;padding:1px 8px;line-height:1.8}
+.slot{border:1px solid var(--line);border-radius:10px;background:var(--field);
+  padding:8px 10px;margin:0 0 8px;font-size:12.5px;line-height:1.6}
+.slot b{color:var(--muted);font-weight:600;margin-right:6px}
+.slot code{font-family:inherit;color:var(--ink);word-break:break-word}
+.slot.empty code{color:var(--warn)}
+.steps{display:flex;flex-direction:column;gap:7px;margin:10px 0}
+.step{display:flex;gap:9px;border:1px solid var(--line);border-radius:11px;
+  background:var(--field);padding:9px 10px}
+.step-n{flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:11px;font-weight:700;color:var(--acc);background:var(--acc-l);
+  border:1px solid var(--acc-line)}
+.step-body{min-width:0;flex:1 1 auto}
+.step-body b{display:block;font-size:13px;color:var(--ink);line-height:1.5}
+.step-body span{display:block;font-size:11.5px;color:var(--muted);line-height:1.55}
+.step-meta{flex:0 0 auto;text-align:right;font-size:11px;color:var(--muted);line-height:1.6}
+.step-meta em{font-style:normal;display:block;color:var(--warn)}
+.plan-foot{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.plan-artifact{font-size:12.5px;color:var(--muted);line-height:1.6;margin-bottom:9px}
+.plan-artifact b{color:var(--ink)}
+.plan-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plan-actions .hint{flex:1 1 auto;font-size:11.5px;color:var(--muted);line-height:1.6}
+.notice{border:1px solid var(--warn-line);background:var(--warn-bg);color:var(--ink);
+  border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.6;margin:0 0 10px}
+.notice[hidden]{display:none}
+
+.history{margin-top:16px}
+.history h2{display:flex;align-items:center;gap:8px}
+.history h2 .count{font-size:11.5px;color:var(--muted);border:1px solid var(--line);
+  border-radius:999px;padding:0 8px;line-height:1.8;background:var(--field);font-weight:400}
+.records{display:flex;flex-direction:column;gap:8px}
+.record{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:11px;
+  background:var(--field);padding:9px 11px}
+.record .r-ico{flex:0 0 auto;font-size:17px}
+.record .r-main{min-width:0;flex:1 1 auto}
+.record .r-main b{display:block;font-size:13px;color:var(--ink);line-height:1.5;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record .r-main span{display:block;font-size:11px;color:var(--muted)}
+.record .r-acts{flex:0 0 auto;display:flex;gap:5px}
+.record .r-acts button{min-height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--line2);
+  background:var(--card);color:var(--text);font:inherit;font-size:11.5px;cursor:pointer}
+.record .r-acts button:hover{border-color:var(--acc-line);color:var(--ink)}
+.record .r-acts button.del{color:var(--err)}
+.history-empty{border:1px dashed var(--line2);border-radius:12px;padding:20px;
+  text-align:center;color:var(--muted);font-size:12.5px;line-height:1.8}
+.loading{padding:26px 10px;text-align:center;color:var(--muted);font-size:13px}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,12px);z-index:80;
+  max-width:calc(100vw - 32px);padding:9px 15px;border-radius:10px;background:var(--tb-menu-bg,#111827);
+  border:1px solid var(--line2);color:var(--text);font-size:13px;line-height:1.6;
+  box-shadow:0 12px 30px -10px rgba(0,0,0,.4);opacity:0;pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.bad{color:var(--err);border-color:var(--err-line)}
+
+@media (max-width:900px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .scenes{grid-template-columns:1fr}
+}
+@media (max-width:520px){
+  .wrap{padding:12px 12px 56px}
+  h1{font-size:18px}
+  .voice-zone{align-items:flex-start}
+  .mic{width:64px;height:64px}
+  .mic svg{width:26px;height:26px}
+  .step-meta{display:none}
+  .record .r-acts button{padding:0 7px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important}
+  .mic.rec{animation:none}
+}
+</style>
+<script src="/static/quick-ai.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
+<script src="/static/usage.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/">← 工具箱</a>
+    <div class="brand">
+      <h1>语音工作流 <span class="stat" id="stat">把一句话拆成可确认的计划</span></h1>
+      <p class="sub">说一句“帮我查一下最近的 AI 趋势，写一篇公众号文章”，先看要跑哪几步、大概花多少，再决定要不要执行。</p>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost sm" id="demoBtn" type="button">填入示例</button>
+      <span class="tb-mount"></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <section class="card">
+      <h2>说一句话</h2>
+      <p class="sub2">点麦克风直接说，识别结果会填进下面；也可以打字。当前先做计划层，不会自动花钱。</p>
+      <div class="voice-zone">
+        <button class="mic" id="micBtn" type="button" aria-label="语音输入"
+                title="点一下开始说话，边说边出字；再点一下结束">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"/>
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0"/>
+            <path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+          </svg>
+        </button>
+        <div class="voice-copy">
+          <b id="voiceTitle">按一下，说出你想干的事</b>
+          <span id="voiceHint">例如：把最近一周的笔记整理成周报</span>
+        </div>
+      </div>
+      <textarea id="flowText" maxlength="600" placeholder="帮我查一下最近 AI 编程工具的趋势，写一篇公众号文章"></textarea>
+      <div class="text-foot">
+        <span id="charCount">0 / 600</span>
+        <button class="link-btn" id="exampleBtn" type="button">没有头绪？填一个示例</button>
+      </div>
+      <button class="btn primary run-btn" id="planBtn" type="button">生成计划</button>
+      <div class="scenes" id="sceneGrid" aria-label="工作流场景"></div>
+    </section>
+
+    <section class="card">
+      <h2>计划</h2>
+      <p class="sub2">先看清步骤和费用，保存后等执行器接入就能直接跑。</p>
+      <div id="planEmpty" class="plan-empty">
+        <span class="big">🪄</span>
+        还没有计划。<br>说一句话，或从左边选一个场景。
+      </div>
+      <div id="planBody" hidden>
+        <div class="plan-head">
+          <div class="plan-icon" id="planIcon">📝</div>
+          <div><b id="planName">研究成文</b><span id="planDesc"></span></div>
+          <span class="badge" id="planBadge">待确认</span>
+        </div>
+        <div class="notice" id="planNotice" hidden></div>
+        <div id="planSlots"></div>
+        <div class="steps" id="planSteps"></div>
+        <div class="plan-foot">
+          <div class="plan-artifact">产物：<b id="planArtifact">—</b></div>
+          <div class="plan-actions">
+            <span class="hint" id="planHint">保存后可以在下面回看；执行器还在接入。</span>
+            <button class="btn sm ghost" id="clearPlanBtn" type="button">清空</button>
+            <button class="btn primary sm" id="savePlanBtn" type="button">保存计划</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card history">
+    <h2>最近的计划 <span class="count" id="recordCount">0</span></h2>
+    <p class="sub2">保存的计划会按账号隔离存在 SQLite；执行器接入后可以直接从这里继续。</p>
+    <div id="recordList" class="records"><div class="history-empty">还没有保存过计划。</div></div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/flow.js?v=1" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

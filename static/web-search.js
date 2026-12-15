@@ -9,6 +9,13 @@
     });
   }
 
+  function countText(value) {
+    var n = Number(value || 0);
+    if (n >= 100000000) { return (n / 100000000).toFixed(1) + '亿'; }
+    if (n >= 10000) { return (n / 10000).toFixed(1) + '万'; }
+    return String(n);
+  }
+
   function apiError(data, fallback) {
     return (data && (data.message || data.msg || data.error)) || fallback || '请求失败';
   }
@@ -146,7 +153,8 @@
 
   var S = {
     mode: 'quick', knowledge: 'general', busy: false, ctrl: null,
-    iqs: false, ai: false, recordId: null, answer: '',
+    iqs: false, ai: false, videoReady: false, video: false,
+    recordId: null, answer: '',
     sources: [], selected: {}, followups: [], pendingQuestion: '',
     attachments: [], uploading: false, hasRun: false, knowledgeLabel: '综合网络'
   };
@@ -175,6 +183,9 @@
   var attachmentTray = $('attachmentTray');
   var uploadStatus = $('uploadStatus');
   var knowledgeScope = $('knowledgeScope');
+  var videoToggle = $('videoToggle');
+  var videoToggleWrap = $('videoToggleWrap');
+  var videoPlatforms = $('videoPlatforms');
   var startLabel = startBtn.querySelector('span');
 
   function syncStick() {
@@ -213,7 +224,28 @@
     Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
       b.disabled = !!on;
     });
+    syncVideoUI();
     syncActions();
+  }
+
+  function selectedVideoPlatforms() {
+    if (!videoPlatforms) { return []; }
+    return Array.prototype.map.call(
+      videoPlatforms.querySelectorAll('input[type="checkbox"]'),
+      function (box) { return box.checked ? box.value : ''; }
+    ).filter(Boolean);
+  }
+
+  function syncVideoUI() {
+    if (!videoToggle) { return; }
+    S.video = !!videoToggle.checked && S.videoReady;
+    if (videoPlatforms) { videoPlatforms.hidden = !S.video || S.busy; }
+    videoToggle.disabled = !!S.busy || !S.videoReady;
+    if (videoPlatforms) {
+      Array.prototype.forEach.call(
+        videoPlatforms.querySelectorAll('input'),
+        function (box) { box.disabled = !!S.busy || !S.video; });
+    }
   }
 
   function setUploading(on) {
@@ -366,6 +398,18 @@
       var quality = item.quality
         ? '<span class="quality-tag">' + esc(item.quality) + '</span>'
         : '';
+      var hot = '';
+      if (item.kind === 'video' && item.metrics) {
+        var bits = [];
+        [['likes', '赞'], ['collects', '藏'], ['comments', '评'],
+          ['shares', '转'], ['views', '播放']].forEach(function (pair) {
+          var n = Number(item.metrics[pair[0]] || 0);
+          if (n > 0) { bits.push(pair[1] + ' ' + countText(n)); }
+        });
+        if (bits.length) {
+          hot = '<div class="source-hot">' + esc(bits.join(' · ')) + '</div>';
+        }
+      }
       var text = item.summary || item.snippet || item.main_text || '';
       var action = item.url
         ? '<a class="source-link" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">打开原文</a>'
@@ -379,6 +423,7 @@
             '<div class="source-meta">' + quality + (meta ? '<span>' + meta + '</span>' : '') + '</div></div>' +
         '</div>' +
         '<div class="source-text">' + esc(text) + '</div>' +
+        hot +
         action +
       '</article>';
     }).join('');
@@ -475,7 +520,11 @@
       renderSources();
       var scopeLabel = (event.meta && event.meta.knowledge_label) || S.knowledgeLabel;
       S.knowledgeLabel = scopeLabel;
-      setStatus('“' + scopeLabel + '”范围内找到 ' + S.sources.length + ' 个来源，正在整理答案…');
+      var videoCount = S.sources.filter(function (item) {
+        return item.kind === 'video';
+      }).length;
+      setStatus('“' + scopeLabel + '”范围内找到 ' + S.sources.length + ' 个来源' +
+        (videoCount ? '（含 ' + videoCount + ' 个视频热点）' : '') + '，正在整理答案…');
     }
     if (event.t) {
       S.answer += event.t;
@@ -523,11 +572,14 @@
     setStatus('正在联网检索资料…');
     setSearching(true);
     setBusy(true);
+    var videoPicked = S.video ? selectedVideoPlatforms() : [];
     streamPost('/web-search/api/search', {
       query: query,
       mode: S.mode,
       time_range: 'NoLimit',
       knowledge: S.knowledge,
+      video: !!videoPicked.length,
+      video_platforms: videoPicked,
       attachments: S.attachments.map(function (item) { return item.id; })
     }, handleSearchEvent).catch(function (err) {
       setSearching(false);
@@ -705,6 +757,23 @@
         setStatus('资料范围已切换为“' + S.knowledgeLabel + '”，点击重新匹配生效。');
       }
     };
+    if (videoToggle) {
+      videoToggle.onchange = function () {
+        try {
+          localStorage.setItem('tb_ws_video', videoToggle.checked ? '1' : '0');
+        } catch (e) { /* 忽略 */ }
+        syncVideoUI();
+      };
+    }
+    if (videoPlatforms) {
+      videoPlatforms.addEventListener('change', function () {
+        if (S.video && !selectedVideoPlatforms().length) {
+          notice('至少留一个视频平台，或关掉「视频热点」。', true);
+        } else {
+          notice('', false);
+        }
+      });
+    }
     fileBtn.onclick = function () { fileInput.click(); };
     fileInput.onchange = function () {
       uploadFiles(fileInput.files);
@@ -822,9 +891,22 @@
     getJSON('/web-search/api/status').then(function (data) {
       S.iqs = !!data.iqs;
       S.ai = !!data.ai;
+      S.videoReady = !!(data.video && data.video.ready);
+      if (videoToggleWrap) { videoToggleWrap.hidden = !S.videoReady; }
+      if (videoToggle && S.videoReady) {
+        try {
+          if (localStorage.getItem('tb_ws_video') === '1') { videoToggle.checked = true; }
+        } catch (e) { /* 忽略 */ }
+      }
+      syncVideoUI();
       if (!S.iqs) {
-        setServiceState('missing', 'IQS SETUP', '联网搜索 Key 未配置');
-        notice('联网搜索还没有配置 ALIYUN_IQS_API_KEY。填好配置并重启服务后即可使用。', true);
+        if (S.videoReady) {
+          setServiceState('ready', 'VIDEO ONLY', '网页检索未配置；视频热点可用');
+          notice('网页检索还没配置 ALIYUN_IQS_API_KEY，这次只能查视频平台热点。', false);
+        } else {
+          setServiceState('missing', 'IQS SETUP', '联网搜索 Key 未配置');
+          notice('联网搜索还没有配置 ALIYUN_IQS_API_KEY。填好配置并重启服务后即可使用。', true);
+        }
       } else if (!S.ai) {
         setServiceState('ready', 'IQS READY', '联网搜索已连接；总结模型未配置');
         notice('可以搜索来源，但还没有配置 DEEPSEEK_API_KEY，暂时不会生成总结。', false);

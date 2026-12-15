@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<meta name="description" content="把一段文字拆成分镜，自动配音，生成可导出 MP4 的动画短片。">
+<title>动画制作</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<style>
+:root{
+  --bg:var(--tb-bg);--card:var(--tb-card);--ink:var(--tb-ink);--text:var(--tb-text);
+  --muted:var(--tb-muted);--line:var(--tb-line);--field:var(--tb-field,#f3f5fb);
+  --acc:#5b5bd6;--acc2:#0ea5e9;--ok:var(--tb-ok,#16a34a);--warn:#b45309;--err:var(--tb-err,#dc2626);
+  --sh:var(--tb-sh,0 16px 40px rgba(25,30,60,.10));
+}
+[data-theme="dark"]{--acc:#8b8bff;--acc2:#38bdf8;--warn:#fbbf24}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+a{color:inherit}
+.topbar{position:sticky;top:0;z-index:30;backdrop-filter:blur(14px);
+  background:color-mix(in srgb,var(--bg) 82%,transparent);border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1380px;margin:0 auto;padding:11px 20px;display:flex;align-items:center;gap:14px}
+.back{text-decoration:none;font-size:13px;color:var(--muted);border:1px solid var(--line);
+  border-radius:999px;padding:6px 12px;white-space:nowrap;background:var(--card)}
+.back:hover{color:var(--ink)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{font-size:24px;line-height:1}
+.brand h1{font-size:17px;margin:0;letter-spacing:.2px}
+.brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
+.wrap{max-width:1380px;margin:20px auto 0;padding:0 20px;display:grid;
+  grid-template-columns:minmax(330px,400px) minmax(0,1fr);gap:18px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
+.composer{padding:18px;position:sticky;top:76px}
+.composer h2,.viewer h2{margin:0 0 4px;font-size:15px}
+.sub{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.6}
+.quiz-hint{margin:0 0 12px;padding:9px 11px;border-radius:10px;font-size:11.5px;line-height:1.6;
+  color:var(--ink);border:1px solid color-mix(in srgb,var(--acc) 38%,var(--line));
+  background:color-mix(in srgb,var(--acc) 8%,var(--field))}
+textarea{width:100%;min-height:148px;resize:vertical;border:1px solid var(--line);
+  border-radius:12px;background:var(--field);color:var(--ink);padding:12px 13px;
+  font:inherit;font-size:14px;line-height:1.75;outline:none}
+textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent)}
+.text-foot{display:flex;align-items:center;justify-content:space-between;margin:6px 2px 14px;
+  font-size:12px;color:var(--muted)}
+.link-btn{border:0;background:none;color:var(--acc);font:inherit;cursor:pointer;padding:2px}
+.section-label{font-size:11px;letter-spacing:.08em;color:var(--muted);margin:12px 0 7px;font-weight:600}
+.style-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.style{position:relative;text-align:left;border:1px solid var(--line);border-radius:12px;
+  background:var(--field);padding:10px 11px;cursor:pointer;color:var(--ink);font:inherit;
+  transition:.15s border-color,.15s transform,.15s background}
+.style:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+.style.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 9%,var(--field));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 18%,transparent)}
+.style b{display:block;font-size:13px;margin-bottom:2px}
+.style span{display:block;font-size:11px;color:var(--muted);line-height:1.45}
+.style .ico{font-size:16px;display:block;margin-bottom:3px}
+.avatar-field{margin-top:12px}
+.avatar-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.avatar{border:1px solid var(--line);border-radius:12px;background:var(--field);
+  padding:6px 4px 5px;cursor:pointer;color:var(--muted);font:inherit;font-size:11px;
+  display:flex;flex-direction:column;align-items:center;gap:3px;transition:.15s}
+.avatar img{width:100%;height:76px;object-fit:contain;display:block}
+.avatar:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+.avatar.on{border-color:var(--acc);color:var(--ink);
+  background:color-mix(in srgb,var(--acc) 9%,var(--field));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 18%,transparent)}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.field label{display:block;font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:600}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--field)}
+.seg button{flex:1;border:0;background:none;color:var(--muted);padding:8px 4px;font:inherit;
+  font-size:12px;cursor:pointer}
+.seg button.on{background:var(--acc);color:#fff}
+select{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--field);
+  color:var(--ink);padding:8px 9px;font:inherit;font-size:12.5px;outline:none}
+.primary{width:100%;border:0;border-radius:12px;padding:11px 14px;margin-top:13px;cursor:pointer;
+  background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;font:inherit;
+  font-size:14px;font-weight:600;box-shadow:0 10px 24px color-mix(in srgb,var(--acc) 28%,transparent)}
+.primary:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+.ghost{background:var(--field);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.hint{margin:9px 2px 0;font-size:11.5px;line-height:1.6;color:var(--muted)}
+.story-list{display:flex;flex-direction:column;gap:8px;margin-top:13px;max-height:300px;overflow:auto}
+.story-item{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:var(--field)}
+.story-item b{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.story-item b em{font-style:normal;color:var(--muted);font-weight:400;white-space:nowrap}
+.story-item p{margin:4px 0 0;font-size:12.5px;line-height:1.6}
+.story-item small{display:block;margin-top:3px;font-size:11px;color:var(--muted)}
+.viewer{padding:16px;min-width:0}
+.stage-wrap{position:relative}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#05060c;border-radius:14px;
+  overflow:hidden;border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+.stage.portrait{aspect-ratio:9/16;max-width:min(100%,calc(66vh * 9 / 16));margin:0 auto}
+#animCanvas{width:100%;height:100%;display:block;background:#05060c}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:8px;color:#9aa3c7;text-align:center;padding:22px;pointer-events:none}
+.empty .big{font-size:34px}
+.empty span{font-size:13px;line-height:1.7;max-width:420px}
+.banner{position:absolute;left:10px;right:10px;top:10px;z-index:3;border-radius:10px;
+  padding:8px 11px;font-size:12px;line-height:1.55;background:color-mix(in srgb,#f59e0b 18%,transparent);
+  border:1px solid color-mix(in srgb,#f59e0b 55%,transparent);color:var(--ink);display:none}
+.banner.show{display:block}
+.banner.err{background:color-mix(in srgb,var(--err) 15%,transparent);
+  border-color:color-mix(in srgb,var(--err) 50%,transparent)}
+.transport{display:flex;align-items:center;gap:10px;margin-top:11px;flex-wrap:wrap}
+.play{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);cursor:pointer;
+  background:var(--field);color:var(--ink);font-size:15px;display:grid;place-items:center}
+.play:disabled{opacity:.45;cursor:not-allowed}
+.time{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted);min-width:82px}
+.seek{flex:1;min-width:150px;accent-color:var(--acc)}
+.tool-mini{border:1px solid var(--line);background:var(--field);color:var(--ink);border-radius:9px;
+  padding:7px 10px;font:inherit;font-size:12px;cursor:pointer}
+.tool-mini:disabled{opacity:.45;cursor:not-allowed}
+.scene-strip{display:flex;gap:7px;margin-top:10px;overflow-x:auto;padding-bottom:3px}
+.scene-chip{flex:0 0 auto;border:1px solid var(--line);background:var(--field);color:var(--muted);
+  border-radius:999px;padding:5px 10px;font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.scene-chip.on{border-color:var(--acc);color:var(--ink);background:color-mix(in srgb,var(--acc) 12%,var(--field))}
+.export-row{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.export-row .primary{width:auto;margin:0;padding:9px 16px;font-size:13px}
+.export-status{font-size:12px;color:var(--muted);line-height:1.5}
+.export-status a{color:var(--acc);font-weight:600}
+.progress{height:7px;border-radius:999px;background:var(--field);overflow:hidden;margin-top:9px;display:none}
+.progress.show{display:block}
+.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));
+  transition:width .15s}
+.history{max-width:1380px;margin:20px auto 40px;padding:0 20px}
+.history h2{font-size:15px;margin:0 0 11px}
+.history-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.hitem{border:1px solid var(--line);border-radius:13px;background:var(--card);padding:12px;
+  display:flex;flex-direction:column;gap:4px}
+.hitem b{font-size:13px;line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hitem small{font-size:11px;color:var(--muted)}
+.hitem .acts{display:flex;gap:7px;margin-top:7px}
+.hitem .acts button{flex:1;border:1px solid var(--line);background:var(--field);color:var(--ink);
+  border-radius:8px;padding:6px 4px;font:inherit;font-size:11.5px;cursor:pointer}
+.hitem .acts button.del{color:var(--err)}
+.history-empty{font-size:12.5px;color:var(--muted);padding:14px;border:1px dashed var(--line);
+  border-radius:12px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  background:#111827;color:#fff;border-radius:999px;padding:9px 16px;font-size:12.5px;z-index:80;
+  transition:.2s opacity,.2s transform;max-width:90vw}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:#b91c1c}
+@media(max-width:980px){
+  .wrap{grid-template-columns:1fr;padding:0 14px}
+  .composer{position:static}
+  .topbar-in{padding:10px 14px}
+  .brand p{display:none}
+}
+@media(max-width:520px){
+  .style-grid{grid-template-columns:1fr}
+  .field-row{grid-template-columns:1fr}
+  .viewer{padding:12px}
+  .stage.portrait{max-width:calc(62vh * 9 / 16)}
+  .history{padding:0 14px}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="back" href="/">← 工具箱</a>
+    <div class="brand">
+      <span class="logo">🎬</span>
+      <div><h1>动画制作</h1><p>一段话 → 分镜 → 配音 → MP4</p></div>
+    </div>
+    <div class="top-actions"><span class="tb-mount"></span></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card composer">
+    <h2>把一段话变成动画</h2>
+    <p class="sub">先让模型拆成分镜，再逐镜配音。没有配音也能生成静音动画。</p>
+    <div class="quiz-hint" id="quizHint" hidden></div>
+    <textarea id="animText" maxlength="3000" placeholder="粘贴一段文字，比如：为什么我们总在拖延？不是意志力差，而是手机把注意力切成了碎片……"></textarea>
+    <div class="text-foot">
+      <span id="charCount">0 / 3000</span>
+      <button class="link-btn" id="demoBtn" type="button">填入示例</button>
+    </div>
+
+    <div class="section-label">文字 / 观点解说</div>
+    <div class="style-grid" id="styleGrid">
+      <button class="style on" type="button" data-style="kinetic">
+        <span class="ico">✳️</span><b>动态文字</b><span>大字逐词入场，适合金句和观点</span>
+      </button>
+      <button class="style" type="button" data-style="whiteboard">
+        <span class="ico">✏️</span><b>白板讲解</b><span>手绘笔迹，适合步骤和方法</span>
+      </button>
+      <button class="style" type="button" data-style="icon">
+        <span class="ico">🧩</span><b>图标解说</b><span>图标卡片，适合流程和对比</span>
+      </button>
+      <button class="style" type="button" data-style="story">
+        <span class="ico">🎭</span><b>场景故事</b><span>扁平插画场景与人物，带对话</span>
+      </button>
+    </div>
+
+    <div class="field avatar-field" id="avatarField" hidden>
+      <label>人物形象</label>
+      <div class="avatar-grid" id="avatarPicker" role="group" aria-label="选择场景故事的人物形象"></div>
+      <p class="hint">场景故事会用这套立绘；双人镜头里的同伴自动从库里配对。</p>
+    </div>
+
+    <div class="field" style="margin-top:12px">
+      <label>目标时长</label>
+      <div class="seg" id="durationSeg">
+        <button type="button" class="on" data-duration="30">30 秒</button>
+        <button type="button" data-duration="60">1 分钟</button>
+        <button type="button" data-duration="90">1.5 分钟</button>
+        <button type="button" data-duration="120">2 分钟</button>
+      </div>
+      <p class="hint" id="durationHint">按目标时长扩充或压缩旁白，实际以配音为准。</p>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label>画幅</label>
+        <div class="seg" id="aspectSeg">
+          <button type="button" class="on" data-aspect="16:9">横屏 16:9</button>
+          <button type="button" data-aspect="9:16">竖屏 9:16</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>配音</label>
+        <select id="voiceSel"><option value="">无配音</option></select>
+      </div>
+    </div>
+
+    <button class="primary" id="storyBtn" type="button">生成分镜</button>
+    <div class="story-list" id="storyList"></div>
+    <button class="primary" id="buildBtn" type="button" hidden>合成配音并生成动画</button>
+    <p class="hint">分镜和配音会写入你的历史。站内生成动画需要保持登录；导出 MP4 在本地浏览器完成录制。</p>
+  </section>
+
+  <section class="card viewer">
+    <h2>预览</h2>
+    <p class="sub" id="statusLine">选择一个风格，粘贴文字后生成分镜。</p>
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <canvas id="animCanvas" width="1920" height="1080"></canvas>
+        <div class="empty" id="emptyState">
+          <span class="big">🎞️</span>
+          <span>生成后会在这里播放动画<br>横屏、竖屏都支持</span>
+        </div>
+        <div class="banner" id="banner"></div>
+      </div>
+    </div>
+    <div class="transport">
+      <button class="play" id="playBtn" type="button" disabled title="播放/暂停">▶</button>
+      <span class="time" id="timeLabel">0.0s / 0.0s</span>
+      <input class="seek" id="seek" type="range" min="0" max="1000" value="0" disabled>
+      <button class="tool-mini" id="audioBtn" type="button" disabled>下载配音</button>
+      <button class="tool-mini" id="exportBtn" type="button" disabled>导出 MP4</button>
+    </div>
+    <div class="progress" id="progress"><i></i></div>
+    <div class="scene-strip" id="sceneStrip"></div>
+    <div class="export-row">
+      <span class="export-status" id="exportStatus">导出会在浏览器里实时录制，期间请保持本页在前台。</span>
+    </div>
+  </section>
+</main>
+
+<section class="history">
+  <h2>最近作品</h2>
+  <div class="history-grid" id="historyList"></div>
+</section>
+
+<div class="toast" id="toast"></div>
+<audio id="animAudio" preload="auto"></audio>
+
+<script src="/static/animation/engine.js?v=1" defer></script>
+<script src="/static/animation/characters.js?v=2" defer></script>
+<script src="/static/animation/styles.js?v=2" defer></script>
+<script src="/static/animation/renderer.js?v=2" defer></script>
+<script src="/static/animation/exporter.js?v=2" defer></script>
+<script src="/static/animation/app.js?v=2" defer></script>
+<script src="/static/quick-ai.js" defer></script>
+<script src="/static/fish-mascot.js?v=2" defer></script>
+<script src="/static/usage.js" defer></script>
+<script src="/static/focus-widget.js" defer></script>
+<script src="/static/asr.js" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

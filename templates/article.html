@@ -457,6 +457,43 @@ body.smart-maxed{overflow:hidden}
   min-height:16px}
 .smart-suggest-note.err{color:var(--err)}
 .smart-suggest-actions{display:flex;justify-content:flex-end;gap:8px;padding:10px 13px 12px}
+/* AI 导图：写作页里的弹窗，预览 + 插大纲 / 插图片 / 存到导图助手 */
+.smart-map{position:fixed;inset:0;z-index:72;background:rgba(15,23,42,.5);
+  display:flex;align-items:center;justify-content:center;padding:18px}
+.smart-map[hidden]{display:none}
+.smart-map-card{width:min(940px,100%);max-height:min(88vh,780px);display:flex;
+  flex-direction:column;background:var(--card);border:1px solid var(--line);
+  border-radius:18px;box-shadow:0 30px 80px -24px rgba(15,23,42,.6);overflow:hidden}
+.smart-map-head{display:flex;align-items:center;gap:9px;padding:12px 15px;
+  border-bottom:1px solid var(--line);flex-wrap:wrap}
+.smart-map-head b{font-size:14px;color:var(--ink)}
+.smart-map-head span{font-size:11px;color:var(--muted)}
+.smart-map-head button{margin-left:auto;border:0;background:transparent;color:var(--muted);
+  font-size:20px;line-height:1;cursor:pointer}
+.smart-map-body{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);
+  gap:12px;padding:14px 15px;min-height:0;overflow:auto}
+.smart-map-form{display:flex;flex-direction:column;gap:7px;min-width:0}
+.smart-map-form label{font-size:11px;color:var(--muted);font-weight:650}
+.smart-map-form input,.smart-map-form select{width:100%;min-height:36px;border:1px solid var(--line);
+  border-radius:9px;background:var(--field);color:var(--text);padding:6px 9px;font-size:12.5px;outline:none}
+.smart-map-form input:focus,.smart-map-form select:focus{border-color:var(--acc-line);
+  box-shadow:0 0 0 3px var(--acc-l)}
+.smart-map-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}
+.smart-map-actions{display:flex;align-items:center;gap:8px;margin-top:3px;flex-wrap:wrap}
+.smart-map-note{font-size:11px;color:var(--muted);line-height:1.5;min-height:16px}
+.smart-map-note.err{color:var(--err)}
+.smart-map-preview{position:relative;border:1px solid var(--line);border-radius:12px;
+  background:var(--soft);overflow:hidden;min-height:340px;display:flex}
+.smart-map-preview .smart-map-empty{margin:auto;padding:30px 16px;text-align:center;
+  color:var(--muted);font-size:12.5px;line-height:1.8}
+#smartMapChart{width:100%;height:min(58vh,460px);min-height:340px;flex:1 1 auto}
+.smart-map-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 15px 14px;
+  border-top:1px solid var(--line);flex-wrap:wrap}
+@media (max-width:760px){
+  .smart-map{padding:10px;align-items:flex-start}
+  .smart-map-body{grid-template-columns:1fr}
+  #smartMapChart{height:300px;min-height:260px}
+}
 /* 选题工作区：沿用文章页配色，类名加 wi- 前缀避免和写作区冲突 */
 .ideas{max-width:900px;margin:0 auto}
 .ideas-lead{margin:0 0 14px;padding:9px 12px;border:1px dashed var(--acc-line);border-radius:10px;
@@ -886,6 +923,8 @@ body.smart-maxed{overflow:hidden}
           <button type="button" id="smartImageBtn" title="上传图片，也可直接粘贴截图">图片</button>
           <input type="file" id="smartImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
             hidden>
+          <button type="button" id="smartMapBtn"
+            title="用 AI 把主题拆成思维导图：可插入大纲、插入图片，或存到导图助手">导图</button>
           <div class="smart-tool-group ai">
             <span class="smart-tool-label">AI</span>
             <button type="button" data-ai="polish">润色</button>
@@ -944,6 +983,66 @@ body.smart-maxed{overflow:hidden}
   <div class="smart-suggest-actions">
     <button class="btn" id="smartSuggestCancel" type="button">放弃</button>
     <button class="btn gold" id="smartSuggestApply" type="button" disabled>替换选中</button>
+  </div>
+</div>
+
+<div class="smart-map" id="smartMap" hidden role="dialog" aria-modal="true"
+  aria-labelledby="smartMapTitle" aria-describedby="smartMapNote">
+  <div class="smart-map-card">
+    <div class="smart-map-head">
+      <b id="smartMapTitle">AI 思维导图</b>
+      <span>生成后可以插入大纲、插入图片，或存到思维导图助手</span>
+      <button type="button" id="smartMapClose" aria-label="关闭">×</button>
+    </div>
+    <div class="smart-map-body">
+      <div class="smart-map-form">
+        <label for="smartMapTopic">主题</label>
+        <input type="text" id="smartMapTopic" maxlength="800" autocomplete="off"
+          placeholder="默认用文档标题；也可以写一句想拆解的内容">
+        <div class="smart-map-row">
+          <div>
+            <label for="smartMapPurpose">用途</label>
+            <select id="smartMapPurpose">
+              <option value="writing" selected>写作大纲</option>
+              <option value="learning">学习路线</option>
+              <option value="project">项目拆解</option>
+              <option value="general">通用结构</option>
+            </select>
+          </div>
+          <div>
+            <label for="smartMapDepth">深度</label>
+            <select id="smartMapDepth">
+              <option value="brief">简要</option>
+              <option value="standard" selected>标准</option>
+              <option value="deep">深入</option>
+            </select>
+          </div>
+          <div>
+            <label for="smartMapBreadth">一级分支</label>
+            <select id="smartMapBreadth">
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+            </select>
+          </div>
+        </div>
+        <div class="smart-map-actions">
+          <button class="btn primary" id="smartMapGenerate" type="button">生成导图</button>
+          <span class="smart-map-note" id="smartMapNote" role="status" aria-live="polite">
+            会调用一次文本模型
+          </span>
+        </div>
+      </div>
+      <div class="smart-map-preview" id="smartMapPreview">
+        <p class="smart-map-empty">生成后会在这里预览导图。</p>
+      </div>
+    </div>
+    <div class="smart-map-foot">
+      <button class="btn" id="smartMapOutline" type="button" disabled>插入大纲</button>
+      <button class="btn" id="smartMapImage" type="button" disabled>插入图片</button>
+      <button class="btn" id="smartMapSave" type="button" disabled>存到导图助手</button>
+    </div>
   </div>
 </div>
 

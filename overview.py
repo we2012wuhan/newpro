@@ -47,6 +47,7 @@ TOOL_META = {
     'site-collect': {'name': '网站收集', 'ico': '🔖', 'href': '/site-collect', 'deep': True},
     'first_principles': {'name': '第一性原理', 'ico': '🧩', 'href': '/ask-hub?tab=fp', 'deep': True},
     'web-search': {'name': '联网搜索', 'ico': '🌐', 'href': '/web-search', 'deep': True},
+    'flow': {'name': '语音工作流', 'ico': '🪄', 'href': '/flow', 'deep': False},
     'image-gen': {'name': 'AI 文生图', 'ico': '🎨', 'href': '/image-gen', 'deep': False},
     'video-gen': {'name': 'AI 文生视频', 'ico': '🎥', 'href': '/video-gen', 'deep': False},
     # /trip 现在只展示我的地点，旧行程记录仍可汇总，但没有可回看的单条页面。
@@ -149,6 +150,8 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(payload.get('goal'))
     if tool == 'web-search':
         return _text(payload.get('query')) or _text(payload.get('answer'))
+    if tool == 'flow':
+        return _text(payload.get('text')) or _text(payload.get('sceneName'))
     if tool == 'image-gen':
         return _text(payload.get('prompt'))
     if tool == 'video-gen':
