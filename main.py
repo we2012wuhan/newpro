@@ -86,13 +86,6 @@ app.include_router(model_settings_router)
 from web_search import router as web_search_router  # noqa: E402
 app.include_router(web_search_router)
 
-# RAG 实验台：页面在 /rag-lab
-# 把 README + docs 切块，BM25 / 中文二元组检索 -> 可选让模型只依据资料带引用回答
-# -> 用 golden set 算 Recall / MRR 并做失败归因。核心逻辑在 rag_lab 包，
-# 命令行 `python -m rag_lab` 和网页调用的是同一套函数，结果一致。
-from rag_lab.web import router as rag_lab_router  # noqa: E402
-app.include_router(rag_lab_router)
-
 # 首页「说一句打开工具」：/api/voice-nav（纯规则匹配，不用模型）
 from voice_nav import router as voice_nav_router  # noqa: E402
 app.include_router(voice_nav_router)
@@ -271,6 +264,10 @@ app.include_router(study_router)
 # 思维导图助手「我的导图」页签：用户自己建大纲式思维导图（存 history，tool='study-map'）
 from study_map import router as study_map_router  # noqa: E402
 app.include_router(study_map_router)
+
+# 知识库：上传文档 -> 自动生成思维导图 -> 点导图节点聚焦 + 原文混合检索带引用问答
+from kb import router as kb_router  # noqa: E402
+app.include_router(kb_router)
 
 # 附加功能：翻译助手（输入中文 -> 免费公共接口 MyMemory 返回英文 -> 小写/大写/驼峰等格式一键复制，无需密钥）
 # 浏览器访问 http://127.0.0.1:8000/translator 即可使用。

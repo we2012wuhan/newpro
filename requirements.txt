@@ -9,3 +9,4 @@ pypdf
 python-docx
 paramiko
 imageio-ffmpeg
+pymilvus>=2.4.3; sys_platform == "linux"

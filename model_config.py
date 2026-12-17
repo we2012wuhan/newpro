@@ -32,6 +32,10 @@
   OPENAI_BASE_URL      中转地址，填到 /v1 为止                                 可选
   OPENAI_MODEL         中转的默认模型名                                       可选
   OPENAI_MODELS        首页下拉里的模型清单，逗号分隔                          可选
+  EMBED_API_KEY        知识库向量模型的 Key，不填就只做关键词（BM25）检索       可选
+  EMBED_BASE_URL       向量接口地址，默认硅基流动 https://api.siliconflow.cn/v1 可选
+  EMBED_MODEL          向量模型名，默认 BAAI/bge-m3                         可选
+  EMBED_DIM            向量维度，默认 1024，换模型时按实际维度改              可选
 
 页面里那些「模型设置 / API Key」输入框已经全部删掉，前端也不再缓存 Key。
 首页只切换 data/llm.json 里的 provider + model，Key 始终留在服务端环境变量。
@@ -90,6 +94,13 @@ ENV_IQS_ENDPOINT = 'ALIYUN_IQS_ENDPOINT'
 ENV_IQS_ENGINE_FAST = 'ALIYUN_IQS_ENGINE_FAST'
 ENV_IQS_ENGINE_DEEP = 'ALIYUN_IQS_ENGINE_DEEP'
 
+# 知识库向量模型（embedding）：OpenAI 兼容的 /embeddings 接口。
+# 只填 Key 就按默认（硅基流动 bge-m3）走；换服务商时 Base / Model 要一起改。
+ENV_EMBED_KEY = 'EMBED_API_KEY'
+ENV_EMBED_BASE = 'EMBED_BASE_URL'
+ENV_EMBED_MODEL = 'EMBED_MODEL'
+ENV_EMBED_DIM = 'EMBED_DIM'
+
 _DEFAULT_BASE = 'https://api.deepseek.com'
 _DEFAULT_MODEL = 'deepseek-flash'
 _DEFAULT_PROVIDER = 'deepseek'
@@ -129,6 +140,12 @@ _DEFAULT_ARK_VIDEO_MODELS = (
 _DEFAULT_IQS_ENDPOINT = 'https://cloud-iqs.aliyuncs.com/search/unified'
 _DEFAULT_IQS_ENGINE_FAST = 'CNLiteBasic'
 _DEFAULT_IQS_ENGINE_DEEP = 'CNAuto'
+
+# 向量模型的默认服务商：硅基流动（OpenAI 兼容 /embeddings，bge-m3 免费额度可用）。
+# 换一家时三项要一起改；模型变了维度也可能变，旧向量需要重建。
+_DEFAULT_EMBED_BASE = 'https://api.siliconflow.cn/v1'
+_DEFAULT_EMBED_MODEL = 'BAAI/bge-m3'
+_DEFAULT_EMBED_DIM = 1024
 
 _DEFAULT_TTS_VOICE = 'zh_female_vv_uranus_bigtts'   # 豆包「Vv」女声（大模型音色）
 _DEFAULT_TTS_RESOURCE = 'seed-tts-2.0'              # 资源 ID：要和音色配套，错配会 403
@@ -629,3 +646,46 @@ def iqs_engine_deep() -> str:
 
 def iqs_ready() -> bool:
     return bool(iqs_api_key())
+
+
+# ---------------- 知识库向量模型（embedding） ----------------
+def embed_key() -> str:
+    return os.environ.get(ENV_EMBED_KEY, '').strip()
+
+
+def embed_base() -> str:
+    return (os.environ.get(ENV_EMBED_BASE, '').strip()
+            or _DEFAULT_EMBED_BASE).rstrip('/')
+
+
+def embed_model() -> str:
+    return os.environ.get(ENV_EMBED_MODEL, '').strip() or _DEFAULT_EMBED_MODEL
+
+
+def embed_endpoint(base: str = '') -> str:
+    """Base URL 自动补 /embeddings，填全了就不动。"""
+    url = (base or embed_base()).strip().rstrip('/')
+    if url.endswith('/embeddings'):
+        return url
+    return url + '/embeddings'
+
+
+def embed_dim() -> int:
+    """向量维度。填错（字母、0、负数）不报错，退回默认 1024。"""
+    raw = os.environ.get(ENV_EMBED_DIM, '').strip()
+    if not raw:
+        return _DEFAULT_EMBED_DIM
+    try:
+        val = int(raw)
+    except ValueError:
+        return _DEFAULT_EMBED_DIM
+    return val if val > 0 else _DEFAULT_EMBED_DIM
+
+
+def embed_ready() -> bool:
+    return bool(embed_key())
+
+
+def embed_missing_hint() -> str:
+    """只说缺哪个变量，绝不返回 Key 本身。"""
+    return '服务端没有配置向量模型 Key（%s）' % ENV_EMBED_KEY

@@ -654,6 +654,67 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_video_gen_usage_user "
     "ON video_gen_usage(user, created_at)",
+    # ---- 知识库（/kb）：文档 / 文本块（含 embedding 事实源）/ 对话消息 ----
+    """
+    CREATE TABLE IF NOT EXISTS kb_docs(
+        id               TEXT PRIMARY KEY,
+        user             TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        filename         TEXT NOT NULL,
+        ext              TEXT NOT NULL,
+        size             INTEGER NOT NULL DEFAULT 0,
+        text             TEXT NOT NULL,
+        truncated        INTEGER NOT NULL DEFAULT 0,
+        char_count       INTEGER NOT NULL DEFAULT 0,
+        chunk_count      INTEGER NOT NULL DEFAULT 0,
+        embed_status     TEXT NOT NULL DEFAULT 'skipped',
+        embed_error      TEXT NOT NULL DEFAULT '',
+        embed_model      TEXT NOT NULL DEFAULT '',
+        embed_dim        INTEGER NOT NULL DEFAULT 0,
+        map_title        TEXT NOT NULL DEFAULT '',
+        map_json         TEXT NOT NULL DEFAULT '',
+        map_nodes        INTEGER NOT NULL DEFAULT 0,
+        map_status       TEXT NOT NULL DEFAULT 'pending',
+        map_error        TEXT NOT NULL DEFAULT '',
+        map_model        TEXT NOT NULL DEFAULT '',
+        map_updated_at   TEXT NOT NULL DEFAULT '',
+        map_saved_record INTEGER NOT NULL DEFAULT 0,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_docs_user "
+    "ON kb_docs(user, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS kb_chunks(
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        doc_id    TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user      TEXT NOT NULL,
+        seq       INTEGER NOT NULL,
+        heading   TEXT NOT NULL DEFAULT '',
+        text      TEXT NOT NULL,
+        char_len  INTEGER NOT NULL DEFAULT 0,
+        embedding BLOB,
+        emb_dim   INTEGER NOT NULL DEFAULT 0,
+        emb_model TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id, seq)",
+    """
+    CREATE TABLE IF NOT EXISTS kb_messages(
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        doc_id         TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user           TEXT NOT NULL,
+        role           TEXT NOT NULL,
+        content        TEXT NOT NULL,
+        focus_json     TEXT NOT NULL DEFAULT '[]',
+        citations_json TEXT NOT NULL DEFAULT '[]',
+        mode           TEXT NOT NULL DEFAULT '',
+        model          TEXT NOT NULL DEFAULT '',
+        created_at     TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_messages_doc ON kb_messages(doc_id, id)",
 )
 
 

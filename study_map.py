@@ -27,6 +27,7 @@ TEXT_MAX = 200          # 单节点文字上限
 TITLE_MAX = 80          # 导图标题上限
 VERSION = 1
 DEFAULT_TITLE = '未命名导图'
+LIMIT_MSG = '最多保存 %d 张导图，先删掉一些再新建。' % LIST_MAX
 
 # AI 生成：只接受白名单选项，前端传什么都在这里收口。
 AI_DEPTHS = {'brief': (2, 3), 'standard': (3, 4), 'deep': (4, 5)}
@@ -240,6 +241,41 @@ def _ai_forest(data: dict, topic: str) -> list:
     return nodes
 
 
+def parse_ai_map(raw_text: str, fallback_title: str = '') -> dict:
+    """把模型的文本回复解析成导图 {title, nodes, nodeCount}。
+
+    知识库（kb.py）也用同一个入口生成文档导图。
+    解析失败抛 ValueError（消息可直接给用户看）。
+    """
+    data = _extract_ai_json(raw_text)
+    nodes = _ai_forest(data, fallback_title)
+    title = _SPACE_RE.sub(' ', str(data.get('title') or '')).strip()
+    title = (title or fallback_title)[:TITLE_MAX]
+    return {'title': title, 'nodes': nodes,
+            'nodeCount': _count_nodes({'nodes': nodes})}
+
+
+def save_map_copy(user: str, title: str, nodes) -> dict:
+    """把一张导图复制成「我的导图」的一条记录（tool='study-map'）。
+
+    知识库的「存到我的导图」按钮走这里；节点先清洗、再检查上限。
+    结果返回 {recordId, title, nodeCount}。
+    """
+    clean_title = _SPACE_RE.sub(' ', str(title or '')).strip()[:TITLE_MAX] or DEFAULT_TITLE
+    cleaned = _clean_nodes(nodes)
+    if storage.count_records(TOOL, user) >= LIST_MAX:
+        raise MapError(LIMIT_MSG)
+    payload = {
+        'version': VERSION,
+        'rev': 1,
+        'nodes': cleaned,
+        'updatedAt': storage.now_str(),
+    }
+    rec = storage.add_record(TOOL, user, clean_title, payload)
+    return {'recordId': rec['id'], 'title': clean_title,
+            'nodeCount': _count_nodes({'nodes': cleaned})}
+
+
 def _do_ai_generate(topic: str, purpose: str, depth: str, breadth: int):
     model = llm_model()
     key = llm_key()
@@ -275,20 +311,17 @@ def _do_ai_generate(topic: str, purpose: str, depth: str, breadth: int):
         return JSONResponse({'ok': False, 'message': '大模型返回格式异常：' + str(exc)})
 
     try:
-        data = _extract_ai_json(raw)
-        nodes = _ai_forest(data, topic)
+        parsed = parse_ai_map(raw, topic)
     except Exception as exc:
         snippet = re.sub(r'\s+', ' ', str(raw))[:180]
         return JSONResponse({'ok': False, 'message': '导图解析失败：' + str(exc)
                              + '。返回内容预览：' + snippet})
 
-    title = _SPACE_RE.sub(' ', str(data.get('title') or '')).strip()
-    title = (title or topic)[:TITLE_MAX]
     return JSONResponse({
         'ok': True,
-        'title': title,
-        'nodes': nodes,
-        'nodeCount': _count_nodes({'nodes': nodes}),
+        'title': parsed['title'],
+        'nodes': parsed['nodes'],
+        'nodeCount': parsed['nodeCount'],
         'model': model,
         'elapsed': round(time.time() - started, 1),
     })
@@ -395,7 +428,7 @@ async def study_map_create(request: Request) -> JSONResponse:
     user = _user(request)
     try:
         if storage.count_records(TOOL, user) >= LIST_MAX:
-            return _error('最多保存 %d 张导图，先删掉一些再新建。' % LIST_MAX, 409)
+            return _error(LIMIT_MSG, 409)
         payload = {
             'version': VERSION,
             'rev': 1,
