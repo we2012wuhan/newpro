@@ -10,3 +10,5 @@ python-docx
 paramiko
 imageio-ffmpeg
 pymilvus>=2.4.3; sys_platform == "linux"
+# Milvus Lite 本地向量索引引擎（Linux/Docker 用；需单独声明，pymilvus 3.x 的 extra 名是 milvus-lite）
+milvus-lite>=3.0.0; sys_platform == "linux"

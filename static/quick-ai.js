@@ -26,11 +26,14 @@
     '  border-radius:50%;border:1px solid rgba(109,124,255,.55);',
     '  background:linear-gradient(135deg,#6d7cff 0%,#2dd4bf 100%);color:#fff;',
     '  font:600 21px/1 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;',
-    '  cursor:pointer;align-items:center;justify-content:center;z-index:4;',
+    '  cursor:grab;align-items:center;justify-content:center;z-index:4;',
+    '  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;',
     '  box-shadow:0 12px 30px -10px rgba(60,80,200,.65);transition:transform .16s,box-shadow .16s}',
     '#orb.show{display:flex}',
     '#orb:hover{transform:translateY(-2px) scale(1.03);box-shadow:0 16px 34px -12px rgba(60,80,200,.78)}',
     '#orb:active{transform:scale(.97)}',
+    '#orb.dragging{transition:none;transform:none!important;cursor:grabbing;',
+    '  box-shadow:0 16px 34px -12px rgba(60,80,200,.85)}',
     '#pill{position:fixed;pointer-events:auto;display:none;align-items:center;gap:6px;',
     '  min-height:38px;padding:0 14px;border-radius:999px;border:1px solid rgba(109,124,255,.55);',
     '  background:rgba(23,26,43,.96);color:#eef1fa;',
@@ -284,6 +287,9 @@
   var LS_HIST = 'tb_ai_sessions_v1';
   var LS_CUR = 'tb_ai_current_v1';
   var LS_MEM = 'tb_ai_memory_on';
+  var LS_ORB = 'tb_quick_ai_orb_pos';
+  var orbPos = null;
+  var orbSkipClick = false;
   var embedded = false;
   try { embedded = window.self !== window.top; } catch (e) { embedded = true; }
   try {
@@ -764,6 +770,75 @@
     return null;
   }
 
+  function clampOrbPos(pos) {
+    var margin = 6;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    var size = (orb && orb.offsetWidth) || 52;
+    var maxLeft = Math.max(margin, vw - size - margin);
+    var maxTop = Math.max(margin, vh - size - margin);
+    var left = Math.round(Number(pos && pos.left) || 0);
+    var top = Math.round(Number(pos && pos.top) || 0);
+    return {
+      left: Math.min(Math.max(margin, left), maxLeft),
+      top: Math.min(Math.max(margin, top), maxTop)
+    };
+  }
+
+  function loadOrbPos() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(LS_ORB) || 'null');
+      if (raw && isFinite(raw.left) && isFinite(raw.top)) {
+        return { left: +raw.left, top: +raw.top };
+      }
+    } catch (e) { /* 坏数据当没设置过 */ }
+    return null;
+  }
+
+  function saveOrbPos(pos) {
+    try {
+      localStorage.setItem(LS_ORB, JSON.stringify({ left: pos.left, top: pos.top }));
+    } catch (e) { /* 存不了就只在本次会话生效 */ }
+  }
+
+  function layoutPanelForOrb(narrow, fallbackRight, fallbackBottom) {
+    if (narrow) {
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.right = '';
+      panel.style.bottom = '';
+      panel.style.maxHeight = '';
+      return;
+    }
+    var vw = window.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    panel.style.left = '';
+    if (!orbPos) {
+      panel.style.top = '';
+      var pb = Math.round(fallbackBottom + 52 + 12);
+      panel.style.right = '16px';
+      panel.style.bottom = pb + 'px';
+      panel.style.maxHeight = Math.max(260, vh - pb - 16) + 'px';
+      return;
+    }
+    var r = orb.getBoundingClientRect();
+    var pw = Math.min(420, vw - 24);
+    var right = Math.round(vw - r.right);
+    right = Math.min(Math.max(8, right), Math.max(8, vw - pw - 8));
+    panel.style.right = right + 'px';
+    if (r.top > vh * 0.5) {
+      var bottom = Math.max(8, Math.round(vh - r.top + 10));
+      panel.style.top = '';
+      panel.style.bottom = bottom + 'px';
+      panel.style.maxHeight = Math.max(260, vh - bottom - 16) + 'px';
+    } else {
+      var top = Math.max(8, Math.min(Math.round(r.bottom + 10), Math.max(8, vh - 260)));
+      panel.style.bottom = '';
+      panel.style.top = top + 'px';
+      panel.style.maxHeight = Math.max(260, vh - top - 16) + 'px';
+    }
+  }
+
   function layoutDock() {
     if (!orb || !panel) { return; }
     var narrow = isNarrow();
@@ -784,20 +859,22 @@
         }
       }
     }
-    orb.style.right = right + 'px';
-    orb.style.bottom = bottom + 'px';
+    if (orbPos) {
+      var pos = clampOrbPos(orbPos);
+      orbPos = pos;
+      orb.style.left = pos.left + 'px';
+      orb.style.top = pos.top + 'px';
+      orb.style.right = '';
+      orb.style.bottom = '';
+    } else {
+      orb.style.left = '';
+      orb.style.top = '';
+      orb.style.right = right + 'px';
+      orb.style.bottom = bottom + 'px';
+    }
 
     if (panel.classList.contains('show')) {
-      if (narrow) {
-        panel.style.right = '';
-        panel.style.bottom = '';
-        panel.style.maxHeight = '';
-      } else {
-        var pb = Math.round(bottom + 52 + 12);
-        panel.style.right = '16px';
-        panel.style.bottom = pb + 'px';
-        panel.style.maxHeight = Math.max(260, window.innerHeight - pb - 16) + 'px';
-      }
+      layoutPanelForOrb(narrow, right, bottom);
     }
   }
 
@@ -1662,8 +1739,64 @@
     try { return (e.composedPath ? e.composedPath() : []).indexOf(host) >= 0; } catch (err) { return false; }
   }
 
+  function bindOrbDrag() {
+    var pid = null, sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
+    orb.addEventListener('pointerdown', function (e) {
+      if (e.button && e.button !== 0) { return; }
+      var r = orb.getBoundingClientRect();
+      pid = e.pointerId;
+      sx = e.clientX;
+      sy = e.clientY;
+      ox = r.left;
+      oy = r.top;
+      moved = false;
+      try { orb.setPointerCapture(pid); } catch (err) {}
+    });
+    orb.addEventListener('pointermove', function (e) {
+      if (pid === null || e.pointerId !== pid) { return; }
+      var dx = e.clientX - sx;
+      var dy = e.clientY - sy;
+      if (!moved) {
+        if (dx * dx + dy * dy < 36) { return; }
+        moved = true;
+        orb.classList.add('dragging');
+        hidePill();
+      }
+      orbPos = clampOrbPos({ left: ox + dx, top: oy + dy });
+      orb.style.left = orbPos.left + 'px';
+      orb.style.top = orbPos.top + 'px';
+      orb.style.right = '';
+      orb.style.bottom = '';
+      if (e.cancelable) { e.preventDefault(); }
+    });
+    function endDrag(e) {
+      if (pid === null) { return; }
+      if (e && e.pointerId !== undefined && e.pointerId !== pid) { return; }
+      try {
+        if (orb.hasPointerCapture && orb.hasPointerCapture(pid)) { orb.releasePointerCapture(pid); }
+      } catch (err) {}
+      pid = null;
+      orb.classList.remove('dragging');
+      if (!moved) { return; }
+      moved = false;
+      orbPos = clampOrbPos(orbPos);
+      orb.style.left = orbPos.left + 'px';
+      orb.style.top = orbPos.top + 'px';
+      saveOrbPos(orbPos);
+      orbSkipClick = true;
+      setTimeout(function () { orbSkipClick = false; }, 250);
+      layoutDock();
+    }
+    orb.addEventListener('pointerup', endDrag);
+    orb.addEventListener('pointercancel', endDrag);
+  }
+
   function bind() {
-    orb.onclick = function () { openPanel(''); };
+    bindOrbDrag();
+    orb.onclick = function () {
+      if (orbSkipClick) { orbSkipClick = false; return; }
+      openPanel('');
+    };
     pill.onclick = function (e) { e.stopPropagation(); openPanel(S.text); };
     root.getElementById('close').onclick = closePanel;
     root.getElementById('newBtn').onclick = newChat;
@@ -1771,6 +1904,7 @@
     if (window.TB_NO_QUICK_AI) { return; }
     if (document.body && document.body.getAttribute('data-quick-ai') === 'off') { return; }
     build();
+    orbPos = loadOrbPos();
     loadStore();
     loadMemoryPref();
     bind();

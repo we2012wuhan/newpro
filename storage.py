@@ -715,6 +715,23 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_messages_doc ON kb_messages(doc_id, id)",
+    # 知识图谱：每份文档最多一张，跟文档级联删除
+    """
+    CREATE TABLE IF NOT EXISTS kb_graphs(
+        doc_id         TEXT PRIMARY KEY REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user           TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'none',
+        error          TEXT NOT NULL DEFAULT '',
+        model          TEXT NOT NULL DEFAULT '',
+        entity_count   INTEGER NOT NULL DEFAULT 0,
+        relation_count INTEGER NOT NULL DEFAULT 0,
+        truncated      INTEGER NOT NULL DEFAULT 0,
+        graph_json     TEXT NOT NULL DEFAULT '',
+        created_at     TEXT NOT NULL DEFAULT '',
+        updated_at     TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_graphs_user ON kb_graphs(user)",
 )
 
 
