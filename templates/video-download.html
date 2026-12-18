@@ -53,28 +53,17 @@ a{color:var(--acc)}
 .sub{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .tb-mount{display:inline-flex;align-items:center}
-.budget-pill{border:1px solid var(--gold-line);background:var(--gold-l);color:var(--gold);
-  border-radius:999px;padding:6px 12px;font-size:12px;font-weight:650;white-space:nowrap}
 .back{min-height:38px;display:inline-flex;align-items:center;color:var(--muted);text-decoration:none;
   border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;
   font-size:12.5px;white-space:nowrap}
 .back:hover{color:var(--ink);border-color:var(--acc-line)}
 .wrap{max-width:1080px;margin:0 auto;padding:20px 18px calc(46px + env(safe-area-inset-bottom))}
-.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
-  margin-bottom:14px}
-.hero h1{margin:0;font-size:24px;line-height:1.3;color:var(--ink);letter-spacing:-.01em}
-.hero h1 .tag{font-size:10.5px;vertical-align:middle;margin-left:7px;padding:2px 8px;
-  border-radius:999px;background:var(--acc-l);border:1px solid var(--acc-line);color:var(--acc);
-  letter-spacing:.04em;font-weight:650}
-.hero p{margin:5px 0 0;font-size:12.5px;color:var(--muted)}
 .banner{padding:10px 13px;border:1px solid var(--err-line);background:var(--err-l);color:var(--err);
   border-radius:12px;font-size:12px;line-height:1.7;margin-bottom:14px}
 .banner.info{border-color:var(--gold-line);background:var(--gold-l);color:var(--gold)}
 .layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
 .form-card{padding:15px;position:sticky;top:72px}
-.form-card h2{font-size:13px;color:var(--ink);margin:0 0 2px;font-weight:720}
-.hint{margin:2px 0 12px;font-size:11px;color:var(--muted);line-height:1.65}
 .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
 .field label{font-size:11.5px;color:var(--muted);font-weight:600}
 input,textarea{width:100%;border:1px solid var(--line);background:var(--field);
@@ -129,7 +118,6 @@ textarea{resize:vertical;min-height:108px}
 .download-note{flex:1;min-width:190px;font-size:12.5px;color:var(--muted);line-height:1.8}
 .download-note b{display:block;color:var(--ink);font-size:13px;margin-bottom:3px}
 .download-actions{padding:14px 16px;display:flex;gap:8px;flex-wrap:wrap}
-.foot{margin:18px 0 0;font-size:11px;color:var(--muted);line-height:1.8;text-align:center}
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,15px);z-index:80;
   background:var(--ink);color:var(--bg);border-radius:999px;padding:8px 16px;font-size:12.5px;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
@@ -152,7 +140,6 @@ textarea{resize:vertical;min-height:108px}
       <div class="sub hide-sm">抖音 · B站 · 小红书 · 快手 · 视频号 · 微博</div>
     </div>
     <div class="top-actions">
-      <div class="budget-pill" id="budgetPill" title="RedFox 调用预算">今日 ¥0.00</div>
       <div class="tb-mount"></div>
       <a class="back" href="/">← 返回工具箱</a>
     </div>
@@ -160,33 +147,22 @@ textarea{resize:vertical;min-height:108px}
 </header>
 
 <main class="wrap">
-  <section class="hero">
-    <div>
-      <h1>视频下载<span class="tag">RedFox</span></h1>
-      <p>粘贴作品链接或完整分享文案，自动识别平台并解析无水印视频，再由本站转发保存。</p>
-    </div>
-  </section>
-
   <div class="banner" id="statusBanner" hidden></div>
 
   <div class="layout">
     <form class="card form-card" id="downloadForm">
-      <h2>粘贴链接</h2>
-      <p class="hint">可以直接粘贴分享文案，自动从里面取出第一个作品链接。</p>
       <div class="field">
         <label for="downloadUrl">链接 / 分享文案</label>
         <textarea id="downloadUrl" maxlength="2000" placeholder="例如：复制小红书分享文案，或粘贴 https://www.bilibili.com/video/BV..."></textarea>
       </div>
       <div class="chips" id="downloadDetected"></div>
       <button class="btn primary full" id="downloadBtn" type="submit">识别并解析</button>
-      <p class="hint" id="downloadCostHint">RedFox 下载解析约 ¥0.06 / 次。支持抖音、B站、小红书、快手、视频号、微博；今日头条和海外平台暂未开放。</p>
     </form>
 
     <section class="result-col" aria-live="polite">
       <div class="empty" id="downloadEmpty">
         <div class="ico" aria-hidden="true">🎬</div>
         <b>把链接放进来</b>
-        识别出平台后调用 RedFox 解析；同一时间只处理一条，成功后点「保存视频」下载。
       </div>
       <article class="card result-card" id="downloadResult" hidden>
         <div class="head">
@@ -199,8 +175,6 @@ textarea{resize:vertical;min-height:108px}
       </article>
     </section>
   </div>
-
-  <p class="foot">只解析公开作品；上游直链可能很快过期，下载失败时重新解析即可。海报/图文笔记没有视频，无法下载。</p>
 </main>
 
 <div class="toast" id="videoToast" role="status" aria-live="polite"></div>
@@ -211,6 +185,6 @@ textarea{resize:vertical;min-height:108px}
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
-<script src="/static/video-download.js?v=1" defer></script>
+<script src="/static/video-download.js?v=2" defer></script>
 </body>
 </html>

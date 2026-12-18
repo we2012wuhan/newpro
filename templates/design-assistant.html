@@ -9,7 +9,7 @@
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/design-assistant.css">
-<link rel="stylesheet" href="/static/design-canvas.css">
+<link rel="stylesheet" href="/static/design-canvas.css?v=2">
 <link rel="stylesheet" href="/static/design-sense.css">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
@@ -236,6 +236,41 @@
         <span id="dcDocMeta"></span>
         <span class="dc-status-tip">拖拽移动 · 边角缩放 · Ctrl+Z 撤销 · Delete 删除</span>
       </div>
+
+      <div class="dc-ai" id="dcAi">
+        <button class="dc-ai-fab" id="dcAiToggle" type="button" aria-expanded="false"
+          aria-controls="dcAiPanel" title="让 AI 帮你画到当前画板">
+          <span class="dc-ai-fab-ico" aria-hidden="true">✦</span><span>AI 设计</span>
+        </button>
+        <section class="dc-ai-panel" id="dcAiPanel" hidden aria-label="AI 设计对话">
+          <header class="dc-ai-head">
+            <div class="dc-ai-title">
+              <b>AI 设计</b>
+              <span>描述想画什么，AI 直接画到当前画板</span>
+            </div>
+            <button class="dc-ai-close" id="dcAiClose" type="button"
+              aria-label="收起 AI 设计对话" title="收起">×</button>
+          </header>
+          <div class="dc-ai-msgs" id="dcAiMsgs" aria-live="polite"></div>
+          <div class="dc-ai-mode" role="group" aria-label="绘制方式">
+            <button class="dc-ai-mode-btn is-on" type="button" data-ai-mode="replace"
+              aria-pressed="true">替换当前页</button>
+            <button class="dc-ai-mode-btn" type="button" data-ai-mode="append"
+              aria-pressed="false">追加到当前页</button>
+            <span class="dc-ai-mode-tip" id="dcAiModeTip">AI 会重新排布整页</span>
+          </div>
+          <form class="dc-ai-form" id="dcAiForm">
+            <textarea id="dcAiInput" rows="2" maxlength="1000"
+              placeholder="例如：画一个登录页面，左边品牌介绍，右边登录表单"
+              aria-label="描述想画的页面"></textarea>
+            <div class="dc-ai-form-bar">
+              <span class="dc-ai-hint">Enter 发送 · Shift+Enter 换行</span>
+              <button class="dc-ai-stop" id="dcAiStop" type="button" hidden>停止</button>
+              <button class="dc-ai-send" id="dcAiSend" type="submit">生成</button>
+            </div>
+          </form>
+        </section>
+      </div>
     </div>
 
     <aside class="dc-side" id="dcSide" aria-label="属性与图层">
@@ -359,7 +394,7 @@
 <div class="da-toast" id="daToast" role="status"></div>
 
 <script src="/static/design-assistant.js" defer></script>
-<script src="/static/design-canvas.js" defer></script>
+<script src="/static/design-canvas.js?v=2" defer></script>
 <script src="/static/design-sense.js" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/asr.js?v=3" defer></script>

@@ -115,7 +115,8 @@
   var S = {
     ready: false, doc: null, page: 0, selected: '', zoom: 0.6, zoomMode: 'fit',
     history: [], hi: -1, saveTimer: 0, dirty: false, gesture: null,
-    previewOpen: false, fullscreen: false, sideCollapsed: false, lastFocus: null
+    previewOpen: false, fullscreen: false, sideCollapsed: false, lastFocus: null,
+    aiOpen: false, aiBusy: false, aiMode: 'replace', aiController: null, aiHistory: []
   };
 
   function $(id) { return document.getElementById(id); }
@@ -608,7 +609,7 @@
       var empty = mk('div', 'dc-empty');
       empty.appendChild(mk('span', 'dc-empty-ico', '＋'));
       empty.appendChild(mk('b', null, '把想法拖成画布'));
-      empty.appendChild(mk('span', null, '从左侧点选或拖入组件，也可以先载入一个设计工具示例。'));
+      empty.appendChild(mk('span', null, '从左侧点选或拖入组件，或打开右下角 AI 设计描述你想画的页面。'));
       var sample = mk('button', null, '载入设计工具示例');
       sample.type = 'button';
       sample.dataset.action = 'sample-page';
@@ -1260,6 +1261,225 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  /* ── AI 设计对话 ─────────────────────────────────────── */
+  function aiMsg(role, text, opts) {
+    var host = $('dcAiMsgs');
+    if (!host) return null;
+    var cls = 'dc-ai-msg ' + (role === 'user' ? 'user' : (opts && opts.error ? 'ai err' : 'ai'));
+    var row = mk('div', cls);
+    var bub = mk('div', 'dc-ai-bub' + (opts && opts.pending ? ' is-pending' : ''), text);
+    if (opts && opts.meta) bub.appendChild(mk('span', 'dc-ai-meta', opts.meta));
+    row.appendChild(bub);
+    host.appendChild(row);
+    host.scrollTop = host.scrollHeight;
+    return row;
+  }
+
+  function aiSeed() {
+    var host = $('dcAiMsgs');
+    if (!host || host.childNodes.length) return;
+    aiMsg('ai', '告诉我你想画什么页面，或者想改哪里。我会直接生成图层画到当前画板上，画完还可以用左侧组件和右侧属性继续微调。');
+    var page = currentPage();
+    var narrow = page && page.width < 600;
+    var tips = narrow
+      ? ['画一个手机端登录页', '画一个手机端个人主页', '画一个活动详情页']
+      : ['画一个登录页面', '画一个数据看板', '画一个活动落地页'];
+    var box = mk('div', 'dc-ai-tips');
+    tips.forEach(function (text) {
+      var btn = mk('button', 'dc-ai-tip', text);
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        var input = $('dcAiInput');
+        if (!input) return;
+        input.value = text;
+        try { input.focus(); } catch (e) {}
+      });
+      box.appendChild(btn);
+    });
+    host.appendChild(box);
+  }
+
+  function aiSetOpen(open) {
+    S.aiOpen = !!open;
+    var root = $('dcAi');
+    var panel = $('dcAiPanel');
+    var fab = $('dcAiToggle');
+    if (!root || !panel || !fab) return;
+    if (S.aiOpen) aiSeed();
+    panel.hidden = !S.aiOpen;
+    root.classList.toggle('is-open', S.aiOpen);
+    fab.setAttribute('aria-expanded', String(S.aiOpen));
+    if (S.aiOpen) {
+      var input = $('dcAiInput');
+      setTimeout(function () {
+        try { if (input) input.focus(); } catch (e) {}
+      }, 30);
+    }
+  }
+
+  function aiSetMode(mode) {
+    S.aiMode = mode === 'append' ? 'append' : 'replace';
+    var root = $('dcAi');
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.dc-ai-mode-btn'), function (btn) {
+      var on = btn.dataset.aiMode === S.aiMode;
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    var tip = $('dcAiModeTip');
+    if (tip) {
+      tip.textContent = S.aiMode === 'append'
+        ? '只新增图层，不覆盖已有内容'
+        : 'AI 会重新排布整页并替换当前页';
+    }
+  }
+
+  function aiSetBusy(busy) {
+    S.aiBusy = !!busy;
+    var send = $('dcAiSend');
+    var stop = $('dcAiStop');
+    if (send) {
+      send.disabled = S.aiBusy;
+      send.textContent = S.aiBusy ? '生成中…' : '生成';
+    }
+    if (stop) stop.hidden = !S.aiBusy;
+  }
+
+  function aiPagePayload() {
+    var page = currentPage();
+    if (!page) return null;
+    var items = page.items.slice(0, 80).map(function (it) {
+      return {
+        type: it.type, name: it.name, text: cleanText(it.text, 80),
+        x: it.x, y: it.y, w: it.w, h: it.h
+      };
+    });
+    return {
+      page: {
+        width: page.width, height: page.height,
+        name: page.name, background: page.background
+      },
+      items: items
+    };
+  }
+
+  function aiApplyItems(rawItems, mode) {
+    if (!S.ready || !S.doc) return 0;
+    var page = currentPage();
+    if (!page) return 0;
+    var incoming = Array.isArray(rawItems) ? rawItems : [];
+    if (!incoming.length) return 0;
+    var prevCount = page.items.length;
+    var source = mode === 'append' ? page.items.concat(incoming) : incoming;
+    var cleaned = normalizeDoc({
+      version: 1,
+      pages: [{
+        id: page.id, name: page.name, width: page.width, height: page.height,
+        background: page.background, items: source
+      }]
+    }).pages[0].items;
+    var count = 0;
+    if (mode === 'append') {
+      var added = cleaned.slice(prevCount);
+      if (!added.length) return 0;
+      page.items = page.items.concat(added);
+      count = added.length;
+    } else {
+      if (!cleaned.length) return 0;
+      page.items = cleaned;
+      count = cleaned.length;
+    }
+    S.selected = '';
+    afterEdit();
+    var wrap = $('dcStageWrap');
+    if (wrap) { wrap.scrollTop = 0; wrap.scrollLeft = 0; }
+    return count;
+  }
+
+  function aiSubmit() {
+    if (S.aiBusy) return;
+    var input = $('dcAiInput');
+    if (!input) return;
+    var request = String(input.value || '').replace(/\r\n?/g, '\n').trim();
+    if (!request) {
+      try { input.focus(); } catch (e) {}
+      return;
+    }
+    if (request.length > 1000) request = request.slice(0, 1000);
+    if (!S.ready) initWorkspace();
+    var payload = aiPagePayload();
+    if (!payload) { toast('画布还没准备好，请稍后再试'); return; }
+    if (typeof fetch !== 'function') {
+      aiMsg('ai', '当前浏览器不支持请求模型，请更换浏览器后再试。', { error: true });
+      return;
+    }
+    var mode = S.aiMode === 'append' ? 'append' : 'replace';
+    var targetPageId = currentPage() ? currentPage().id : '';
+    input.value = '';
+    aiMsg('user', request);
+    S.aiHistory.push({ role: 'user', content: request });
+    var pending = aiMsg('ai', '正在设计页面并生成图层…', { pending: true });
+    aiSetBusy(true);
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    S.aiController = controller;
+    var history = S.aiHistory.slice(-9, -1);
+    function settle(restore) {
+      if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
+      S.aiController = null;
+      aiSetBusy(false);
+      if (restore && !input.value.trim()) input.value = request;
+    }
+    fetch('/design-assistant/api/canvas-design', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        request: request, mode: mode,
+        page: payload.page, items: payload.items,
+        history: history
+      }),
+      signal: controller ? controller.signal : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (!res.ok || !data || !data.ok) {
+          throw new Error((data && data.message) || ('AI 设计请求失败（' + res.status + '）'));
+        }
+        return data;
+      });
+    }).then(function (data) {
+      settle(false);
+      var reply = String(data.reply || '').trim() || '已经处理好了。';
+      var items = Array.isArray(data.items) ? data.items : [];
+      var resultMode = data.mode === 'append' ? 'append' : 'replace';
+      var samePage = !!(currentPage() && currentPage().id === targetPageId);
+      var count = (items.length && samePage) ? aiApplyItems(items, resultMode) : 0;
+      var meta = '';
+      if (items.length && !samePage) {
+        meta = '你已切换页面，这次结果没有画到画板；切回原页面再发一次即可。';
+      } else if (count > 0) {
+        meta = resultMode === 'append'
+          ? ('已追加 ' + count + ' 个图层到当前页 · 可用撤销或 Ctrl+Z 回退')
+          : ('已绘制 ' + count + ' 个图层到当前页 · 可用撤销或 Ctrl+Z 回退');
+      } else if (items.length) {
+        meta = '当前页图层已满或内容没有变化，未改动画板';
+      }
+      aiMsg('ai', reply, { meta: meta });
+      S.aiHistory.push({ role: 'assistant', content: reply });
+      if (S.aiHistory.length > 12) S.aiHistory = S.aiHistory.slice(-12);
+      if (count > 0) {
+        toast(resultMode === 'append'
+          ? 'AI 已追加到当前页，Ctrl+Z 可撤销'
+          : 'AI 已完成绘制，Ctrl+Z 可撤销');
+      }
+    }).catch(function (err) {
+      settle(true);
+      if (err && err.name === 'AbortError') {
+        aiMsg('ai', '已停止生成。');
+        return;
+      }
+      aiMsg('ai', (err && err.message) ? err.message : '生成失败，请稍后重试。', { error: true });
+    });
+  }
+
   /* ── 键盘 ───────────────────────────────────────────── */
   function onKeydown(e) {
     if (S.previewOpen) {
@@ -1471,6 +1691,46 @@
     $('dcSideFold').addEventListener('click', function () { setSideCollapsed(true); });
     $('dcSideOpen').addEventListener('click', function () { setSideCollapsed(false); });
     $('dcSideClose').addEventListener('click', closeSide);
+
+    var aiToggle = $('dcAiToggle');
+    if (aiToggle) aiToggle.addEventListener('click', function () { aiSetOpen(true); });
+    var aiClose = $('dcAiClose');
+    if (aiClose) aiClose.addEventListener('click', function () { aiSetOpen(false); });
+    var aiRoot = $('dcAi');
+    if (aiRoot) {
+      Array.prototype.forEach.call(aiRoot.querySelectorAll('.dc-ai-mode-btn'), function (btn) {
+        btn.addEventListener('click', function () { aiSetMode(btn.dataset.aiMode); });
+      });
+    }
+    var aiForm = $('dcAiForm');
+    if (aiForm) aiForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      aiSubmit();
+    });
+    var aiInput = $('dcAiInput');
+    if (aiInput) {
+      aiInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          aiSetOpen(false);
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          if (e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          aiSubmit();
+        }
+      });
+    }
+    var aiStop = $('dcAiStop');
+    if (aiStop) {
+      aiStop.addEventListener('click', function () {
+        if (!S.aiController) return;
+        try { S.aiController.abort(); } catch (e) {}
+      });
+    }
+    aiSetMode(S.aiMode);
+
     document.addEventListener('keydown', onKeydown);
     window.addEventListener('resize', onResize);
     window.addEventListener('pagehide', function () {

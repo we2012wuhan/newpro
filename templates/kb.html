@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=8">
+<link rel="stylesheet" href="/static/kb.css?v=12">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -47,6 +47,10 @@
         <div class="drop-hint" id="kbUploadHint">支持 txt / md / html / pdf / docx / xlsx，最大 30 MB</div>
         <input id="kbFile" type="file" accept=".txt,.md,.markdown,.html,.htm,.pdf,.docx,.xlsx,.xls" hidden>
       </div>
+      <div class="url-import" id="kbUrlImport">
+        <input id="kbUrlInput" class="url-input" type="text" inputmode="url" placeholder="或粘贴网页链接，如 https://…" maxlength="1000" autocomplete="off" aria-label="网页链接">
+        <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入知识库">导入网页</button>
+      </div>
       <div class="upload-msg hide" id="kbUploadMsg" role="status"></div>
       <div class="side-title">
         <span>我的文档</span>
@@ -59,8 +63,8 @@
     <main class="main">
       <section class="card empty" id="kbEmpty">
         <div class="empty-ico">📚</div>
-        <h2>上传一份文档，开始提问</h2>
-        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）。上传后自动生成思维导图；单击导图节点可以聚焦到该分支提问，回答带原文引用，可点开对照原段落。</p>
+        <h2>上传一份文档，或导入一个网页，开始提问</h2>
+        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）文件，也可以粘贴网页链接直接导入正文。导入后自动生成思维导图；单击导图节点可以聚焦到该分支提问，回答带原文引用，可点开对照原段落。</p>
       </section>
 
       <div id="kbDocView" class="hide doc-view mob-map">
@@ -106,6 +110,10 @@
                 </span>
               </div>
               <div class="map-tools">
+                <span class="mastery-count map-only" id="kbMasteryCount"></span>
+                <button type="button" class="tool-btn map-only" id="kbOnlyWeakBtn" title="只显示标记为「模糊」或「不会」的节点">只看没掌握</button>
+                <button type="button" class="tool-btn map-only" id="kbRecallBtn" title="遮住节点文字，先回忆再点击揭晓">遮盖自测</button>
+                <button type="button" class="tool-btn map-only hide" id="kbRecallResetBtn" title="重新遮住全部节点">重新遮盖</button>
                 <select id="kbMapStyle" class="tool-select" title="导图 / 图谱背景样式（与思维导图助手共用）" aria-label="导图背景样式">
                   <option value="candy">糖果</option>
                   <option value="minimal">极简</option>
@@ -137,12 +145,16 @@
                 <button type="button" class="entity-close" id="kbEntityClose" aria-label="关闭详情" title="关闭">×</button>
                 <div class="entity-body" id="kbEntityBody"></div>
               </aside>
+              <aside class="node-panel hide" id="kbNodePanel" aria-label="节点学习面板">
+                <button type="button" class="entity-close" id="kbNodeClose" aria-label="关闭节点学习面板" title="关闭">×</button>
+                <div class="node-panel-body" id="kbNodeBody"></div>
+              </aside>
               <div class="map-mask hide" id="kbMapMask">
                 <div class="mask-text" id="kbMapMaskText"></div>
                 <button type="button" id="kbMapRetryBtn" class="btn btn-main hide">重试生成</button>
               </div>
             </div>
-            <div class="map-hint" id="kbMapHint">单击节点选中为提问上下文，再点一次取消；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
+            <div class="map-hint" id="kbMapHint">单击节点：查看原文依据、标记掌握度、分支出题，并作为提问聚焦；再点一次取消；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
           </section>
 
           <section class="card chat-card" id="kbChat">
@@ -173,7 +185,8 @@
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/kb.js?v=6" defer></script>
+<script src="/static/voice.js?v=2" defer></script>
+<script src="/static/kb.js?v=10" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

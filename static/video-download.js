@@ -61,8 +61,8 @@
 
   function cacheRefs() {
     [
-      'budgetPill', 'statusBanner', 'downloadForm', 'downloadUrl', 'downloadDetected',
-      'downloadBtn', 'downloadCostHint', 'downloadEmpty', 'downloadResult',
+      'statusBanner', 'downloadForm', 'downloadUrl', 'downloadDetected',
+      'downloadBtn', 'downloadEmpty', 'downloadResult',
       'dlBadges', 'dlTitle', 'dlMeta', 'dlPreview', 'dlActions', 'videoToast',
     ].forEach((id) => { refs[id] = document.getElementById(id); });
   }
@@ -204,24 +204,6 @@
     return m + ':' + String(s).padStart(2, '0');
   }
 
-  function renderBudget() {
-    const st = state.status || {};
-    const budget = Number(st.budget || 0);
-    const spent = Number(st.spentToday || 0);
-    if (budget > 0) {
-      refs.budgetPill.textContent = '今日 ¥' + money(spent) + ' / ¥' + money(budget);
-    } else {
-      refs.budgetPill.textContent = '今日 ¥' + money(spent) + ' · 不限';
-    }
-    if (refs.downloadCostHint) {
-      const cost = Number(st.downloadCost || 0.06);
-      const maxMb = Number(st.downloadMaxMb || 2048);
-      refs.downloadCostHint.textContent = 'RedFox 下载解析约 ¥' + money(cost) +
-        ' / 次，单条最大 ' + maxMb + ' MB。支持抖音、B站、小红书、快手、视频号、微博；' +
-        '今日头条和海外平台暂未开放。小红书请粘贴 App 里「分享 → 复制链接」的完整文案。';
-    }
-  }
-
   function renderStatus() {
     const st = state.status || {};
     const banner = refs.statusBanner;
@@ -238,7 +220,6 @@
       banner.textContent = '';
       if (!state.busy) refs.downloadBtn.disabled = false;
     }
-    renderBudget();
   }
 
   function applyStatus(data) {

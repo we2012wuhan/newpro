@@ -662,6 +662,7 @@ SCHEMA = (
         title            TEXT NOT NULL,
         filename         TEXT NOT NULL,
         ext              TEXT NOT NULL,
+        source_url       TEXT NOT NULL DEFAULT '',
         size             INTEGER NOT NULL DEFAULT 0,
         text             TEXT NOT NULL,
         truncated        INTEGER NOT NULL DEFAULT 0,
@@ -732,6 +733,19 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_graphs_user ON kb_graphs(user)",
+    # 知识库学习状态：每份文档每个导图节点的掌握度（known / fuzzy / unknown）
+    """
+    CREATE TABLE IF NOT EXISTS kb_mastery(
+        doc_id     TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user       TEXT NOT NULL,
+        node_id    TEXT NOT NULL,
+        level      TEXT NOT NULL,
+        node_text  TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (doc_id, user, node_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_mastery_user ON kb_mastery(user, doc_id)",
 )
 
 
@@ -756,6 +770,9 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute('PRAGMA table_info(daily_notes)')}
     if 'importance' not in columns:
         conn.execute('ALTER TABLE daily_notes ADD COLUMN importance INTEGER NOT NULL DEFAULT 0')
+    kb_cols = {row[1] for row in conn.execute('PRAGMA table_info(kb_docs)')}
+    if 'source_url' not in kb_cols:
+        conn.execute("ALTER TABLE kb_docs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
 
 
 def connect() -> sqlite3.Connection:
