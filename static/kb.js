@@ -9,7 +9,7 @@
     docs: [],
     doc: null,
     messages: [],
-    /* 右侧面板：'chat' AI 提问 | 'source' 原文预览 */
+    /* 右侧面板：'chat' AI 提问 | 'source' 原文预览 | 'note' 节点笔记 */
     rightMode: 'chat',
     source: null,           // { docId, loading, error, data }
     sourceSeq: 0,
@@ -62,7 +62,30 @@
     nodeMenu: { open: false, nodeId: null },
     feyn: null,
     feynSeq: 0,
-    feynVoiceSeq: null
+    feynVoiceSeq: null,
+    /* 节点笔记：当前文档笔记、右侧笔记面板与全局「我的笔记」 */
+    notes: [],              // 当前文档的笔记列表（新→旧）
+    noteCounts: {},         // nodeId -> 已绑定笔记条数（用于导图节点标记）
+    notesState: { docId: '', loading: false, loaded: false, error: '' },
+    notesSeq: 0,
+    notePaneNodeId: null,
+    noteFocusId: null,
+    noteDrafts: {},         // noteId -> 正在编辑但未保存的正文
+    noteDraftTimers: {},
+    noteSaveSeq: {},
+    noteDeleting: {},
+    noteNewDrafts: {},      // docId|nodeId -> 新笔记输入框草稿
+    noteNewTimer: null,
+    noteNewPending: null,
+    noteNewBusy: false,
+    noteNewSeq: 0,
+    notesIndex: {
+      open: false, notes: [], truncated: false, limit: 300, loading: false,
+      error: '', query: '', docId: '', seq: 0,
+      rebind: null, rebindNodes: {}, rebindPick: {}, rebindLoading: false,
+      rebindError: '', rebindBusy: false
+    },
+    notesSearchTimer: null
   };
 
   /* ---------------- 基础工具 ---------------- */
@@ -452,7 +475,7 @@
       hint.textContent = '只看没掌握：只展示标记为「模糊」或「不会」的节点（保留祖先路径作上下文）；再点一次按钮恢复全图。';
       return;
     }
-    hint.textContent = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
+    hint.textContent = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
   }
 
   function updateMasteryUI() {
@@ -881,6 +904,17 @@
     if (pathEl) {
       pathEl.textContent = full.length > 1 ? full.slice(0, -1).join(' › ') : '根节点';
       pathEl.title = full.join(' › ');
+    }
+    var noteCount = countOfNode(id);
+    var noteLabel = $('kbMenuNoteLabel');
+    var noteSub = $('kbMenuNoteSub');
+    if (noteLabel) {
+      noteLabel.textContent = noteCount ? ('查看笔记（' + noteCount + '）') : '记笔记';
+    }
+    if (noteSub) {
+      noteSub.textContent = noteCount
+        ? ('这个节点已有 ' + noteCount + ' 条笔记，点开查看或继续写')
+        : '给这个节点写一条纯文本笔记';
     }
     var branchBtn = $('kbMenuBranch');
     if (branchBtn) {
@@ -1925,6 +1959,10 @@
     /* 10 个字以内完整显示；更长的仍按当前列宽截断，超出部分用省略号。 */
     var shown = !text ? ' ' : (text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, labelLimit));
     if (mastery) { shown += ' ' + (MASTERY_MARK[mastery] || ''); }
+    if (!masked) {
+      var noteCount = countOfNode(node.id);
+      if (noteCount) { shown += ' 📝' + (noteCount > 1 ? String(noteCount) : ''); }
+    }
     if (masked) { shown = '？ 点击回忆'; }
     var label = cfg.label(depth, isLeaf, color);
     label.formatter = function () { return shown; };
@@ -2365,7 +2403,7 @@
        连线弹簧 / 向心重力迭代，标签只给重要度前 10 的枢纽节点显示，避免拥挤。
      - 默认「核心视图」最多 24 实体 / 36 关系，可一键切到全部（最多 80 / 200）。 */
   var GRAPH_HINT = '单击实体查看详情并高亮一跳关系；双击实体只看它的一跳关系；悬停连线显示关系，点击连线看原文依据；拖动平移，滚轮缩放';
-  var MAP_HINT = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
+  var MAP_HINT = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
   var GRAPH_CATS = [
     { name: '概念', color: '#6d7cff' },
     { name: '人物', color: '#f59e0b' },
@@ -4096,11 +4134,897 @@
     btn.textContent = busy ? '思考中…' : '提问';
   }
 
+  /* ---------------- 节点笔记：右侧笔记面板 / 全局「我的笔记」 ---------------- */
+  var NOTE_MAX = 10000;
+
+  function noteKey(docId, nodeId) {
+    return String(docId || '') + '|' + String(nodeId || '');
+  }
+
+  function noteNormalize(value) {
+    return String(value == null ? '' : value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
+
+  function hasNoteDraft(noteId) {
+    return Object.prototype.hasOwnProperty.call(S.noteDrafts, noteId);
+  }
+
+  function countOfNode(id) {
+    return Number(S.noteCounts && S.noteCounts[id]) || 0;
+  }
+
+  function findCurrentNote(noteId) {
+    var list = S.notes || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === noteId) { return list[i]; }
+    }
+    return null;
+  }
+
+  function recomputeNoteCounts() {
+    var counts = {};
+    (S.notes || []).forEach(function (n) {
+      if (n && n.status !== 'orphan' && n.nodeId) {
+        counts[n.nodeId] = (counts[n.nodeId] || 0) + 1;
+      }
+    });
+    S.noteCounts = counts;
+  }
+
+  function notesForNode(nodeId) {
+    return (S.notes || []).filter(function (n) {
+      return n && n.nodeId === nodeId && n.status !== 'orphan';
+    });
+  }
+
+  function redrawNotesOnMap() {
+    if (S.view !== 'graph' && S.tree && S.doc && S.doc.nodes && S.doc.nodes.length) {
+      drawChart();
+    }
+  }
+
+  function clearNoteTimers() {
+    Object.keys(S.noteDraftTimers || {}).forEach(function (id) {
+      clearTimeout(S.noteDraftTimers[id]);
+    });
+    S.noteDraftTimers = {};
+    if (S.noteNewTimer) {
+      clearTimeout(S.noteNewTimer);
+      S.noteNewTimer = null;
+    }
+    S.noteNewPending = null;
+  }
+
+  function resetNotesState() {
+    S.notesSeq += 1;
+    S.notes = [];
+    S.noteCounts = {};
+    S.notesState = { docId: '', loading: false, loaded: false, error: '' };
+    S.notePaneNodeId = null;
+    S.noteFocusId = null;
+    S.noteDrafts = {};
+    S.noteSaveSeq = {};
+    S.noteDeleting = {};
+    S.noteNewDrafts = {};
+    S.noteNewSeq += 1;
+    S.noteNewBusy = false;
+    clearNoteTimers();
+  }
+
+  function ensureNotesLoaded(force) {
+    var d = S.doc;
+    if (!d) { return; }
+    var st = S.notesState || {};
+    if (!force && st.docId === d.id && (st.loading || st.loaded)) {
+      if (S.rightMode === 'note') { renderNotePane(); }
+      return;
+    }
+    S.notesSeq += 1;
+    var seq = S.notesSeq;
+    var docId = d.id;
+    var keep = !!force && st.docId === docId;
+    if (!keep) {
+      S.notes = [];
+      S.noteCounts = {};
+      S.notePaneNodeId = S.notePaneNodeId || null;
+    }
+    S.notesState = { docId: docId, loading: true, loaded: keep ? !!st.loaded : false, error: '' };
+    if (S.rightMode === 'note') { renderNotePane(); }
+    api('/kb/api/docs/' + encodeURIComponent(docId) + '/notes').then(function (data) {
+      if (seq !== S.notesSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      S.notesState.loading = false;
+      S.notesState.loaded = true;
+      S.notesState.error = '';
+      S.notes = (data && Array.isArray(data.notes)) ? data.notes : [];
+      S.noteCounts = (data && data.counts) || {};
+      if (S.rightMode === 'note') { renderNotePane(); }
+      redrawNotesOnMap();
+      if (S.notesIndex.open) { loadNotesIndex(); }
+    }).catch(function (err) {
+      if (seq !== S.notesSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      S.notesState.loading = false;
+      S.notesState.error = errMsg(err);
+      if (S.rightMode === 'note') { renderNotePane(); }
+    });
+  }
+
+  function noteCardEl(noteId) {
+    var body = $('kbNoteBody');
+    if (!body) { return null; }
+    var cards = body.querySelectorAll('.note-card');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].getAttribute('data-note-id') === noteId) { return cards[i]; }
+    }
+    return null;
+  }
+
+  function setNoteSaveState(noteId, text, cls) {
+    var card = noteCardEl(noteId);
+    if (!card) { return; }
+    var st = card.querySelector('.note-save-state');
+    if (!st) { return; }
+    st.textContent = text || '';
+    st.className = 'note-save-state' + (cls ? ' ' + cls : '');
+  }
+
+  function updateNoteCardTime(noteId, updatedAt) {
+    var card = noteCardEl(noteId);
+    if (!card) { return; }
+    var t = card.querySelector('.note-card-time');
+    if (t) { t.textContent = '更新于 ' + fmtTime(updatedAt); }
+  }
+
+  function setNewNoteState(text, cls) {
+    var st = $('kbNoteNewState');
+    if (!st) { return; }
+    st.textContent = text || '';
+    st.className = 'note-compose-state' + (cls ? ' ' + cls : '');
+  }
+
+  function setNoteAddBusy(busy) {
+    var btn = $('kbNoteAddBtn');
+    if (!btn) { return; }
+    btn.disabled = !!busy;
+    btn.textContent = busy ? '保存中…' : '添加笔记';
+  }
+
+  function scheduleNoteSave(noteId) {
+    if (S.noteDraftTimers[noteId]) { clearTimeout(S.noteDraftTimers[noteId]); }
+    S.noteDraftTimers[noteId] = setTimeout(function () {
+      delete S.noteDraftTimers[noteId];
+      saveNoteDraftNow(noteId);
+    }, 1000);
+  }
+
+  function onNoteCardInput(noteId, ta) {
+    S.noteDrafts[noteId] = ta.value;
+    setNoteSaveState(noteId, '未保存…', 'dirty');
+    scheduleNoteSave(noteId);
+  }
+
+  function saveNoteDraftNow(noteId) {
+    if (S.noteDeleting[noteId]) { return; }
+    if (S.noteDraftTimers[noteId]) {
+      clearTimeout(S.noteDraftTimers[noteId]);
+      delete S.noteDraftTimers[noteId];
+    }
+    if (!hasNoteDraft(noteId)) { return; }
+    var draft = S.noteDrafts[noteId];
+    var note = findCurrentNote(noteId);
+    if (!note) { delete S.noteDrafts[noteId]; return; }
+    var body = noteNormalize(draft).trim();
+    if (!body) {
+      setNoteSaveState(noteId, '内容为空，未保存；不需要可删除', 'err');
+      return;
+    }
+    if (body.length > NOTE_MAX) {
+      setNoteSaveState(noteId, '笔记太长了，请控制在 ' + NOTE_MAX + ' 字以内', 'err');
+      return;
+    }
+    if (body === noteNormalize(note.body || '').trim()) {
+      delete S.noteDrafts[noteId];
+      setNoteSaveState(noteId, '已保存', 'saved');
+      return;
+    }
+    var docIdNow = S.doc && S.doc.id;
+    delete S.noteDrafts[noteId];
+    S.noteSaveSeq[noteId] = (S.noteSaveSeq[noteId] || 0) + 1;
+    var seq = S.noteSaveSeq[noteId];
+    setNoteSaveState(noteId, '保存中…', '');
+    api('/kb/api/notes/' + encodeURIComponent(noteId), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: body })
+    }).then(function (data) {
+      if (seq !== S.noteSaveSeq[noteId]) { return; }
+      var saved = data && data.note;
+      var cur = findCurrentNote(noteId);
+      if (cur && saved) {
+        cur.body = saved.body;
+        cur.updatedAt = saved.updatedAt;
+      }
+      if (!hasNoteDraft(noteId)) {
+        setNoteSaveState(noteId, '已保存 ' + fmtTime(saved && saved.updatedAt), 'saved');
+        updateNoteCardTime(noteId, saved && saved.updatedAt);
+      } else {
+        setNoteSaveState(noteId, '未保存…', 'dirty');
+      }
+    }).catch(function (err) {
+      if (seq !== S.noteSaveSeq[noteId]) { return; }
+      if (S.doc && S.doc.id === docIdNow && findCurrentNote(noteId) && !hasNoteDraft(noteId)) {
+        S.noteDrafts[noteId] = draft;
+      }
+      setNoteSaveState(noteId, '保存失败：' + errMsg(err), 'err');
+    });
+  }
+
+  function flushAllNoteDrafts() {
+    Object.keys(S.noteDrafts || {}).forEach(function (noteId) {
+      saveNoteDraftNow(noteId);
+    });
+  }
+
+  function submitNewNote(docId, nodeId, opts) {
+    opts = opts || {};
+    var key = noteKey(docId, nodeId);
+    if (!Object.prototype.hasOwnProperty.call(S.noteNewDrafts, key)) { return; }
+    var raw = S.noteNewDrafts[key];
+    var body = noteNormalize(raw).trim();
+    if (!body) {
+      delete S.noteNewDrafts[key];
+      return;
+    }
+    if (body.length > NOTE_MAX) {
+      setNewNoteState('笔记太长了，请控制在 ' + NOTE_MAX + ' 字以内。', 'err');
+      return;
+    }
+    if (S.noteNewBusy) {
+      setTimeout(function () {
+        if (S.doc && S.doc.id === docId && S.notePaneNodeId === nodeId) {
+          submitNewNote(docId, nodeId, opts);
+        } else {
+          var pendingKey = noteKey(docId, nodeId);
+          if (Object.prototype.hasOwnProperty.call(S.noteNewDrafts, pendingKey)) {
+            var rawPending = S.noteNewDrafts[pendingKey];
+            var pendingText = noteNormalize(rawPending).trim();
+            if (pendingText) {
+              postJson('/kb/api/docs/' + encodeURIComponent(docId) + '/notes', {
+                nodeId: nodeId, body: pendingText
+              }).then(function () {
+                if (S.noteNewDrafts[pendingKey] === rawPending) { delete S.noteNewDrafts[pendingKey]; }
+              }).catch(function () { /* 保留草稿，稍后可重试 */ });
+            }
+          }
+        }
+      }, 350);
+      return;
+    }
+    if (S.noteNewTimer) {
+      clearTimeout(S.noteNewTimer);
+      S.noteNewTimer = null;
+    }
+    S.noteNewPending = null;
+    S.noteNewBusy = true;
+    S.noteNewSeq += 1;
+    var seq = S.noteNewSeq;
+    setNoteAddBusy(true);
+    setNewNoteState('保存中…', '');
+    postJson('/kb/api/docs/' + encodeURIComponent(docId) + '/notes', {
+      nodeId: nodeId, body: body
+    }).then(function (data) {
+      S.noteNewBusy = false;
+      setNoteAddBusy(false);
+      if (seq !== S.noteNewSeq) { return; }
+      var note = data && data.note;
+      if (S.noteNewDrafts[key] === raw) { delete S.noteNewDrafts[key]; }
+      var sameDoc = !!(S.doc && S.doc.id === docId);
+      if (sameDoc && S.notesState.docId === docId) {
+        if (S.notesState.loaded) {
+          if (note) {
+            var exists = false;
+            (S.notes || []).forEach(function (n) { if (n && n.id === note.id) { exists = true; } });
+            if (!exists) { S.notes.unshift(note); }
+            recomputeNoteCounts();
+            redrawNotesOnMap();
+          }
+        } else {
+          ensureNotesLoaded(true);
+        }
+      }
+      if (sameDoc && S.rightMode === 'note') {
+        if (S.notePaneNodeId === nodeId) {
+          renderNotePane();
+          if (note && opts.focusNew) {
+            var card = noteCardEl(note.id);
+            if (card) {
+              var ta = card.querySelector('.note-edit');
+              if (ta) {
+                try { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; } catch (e) { /* 忽略 */ }
+              }
+            }
+          }
+        } else {
+          renderNotePane();
+          var curKey = noteKey(S.doc.id, S.notePaneNodeId);
+          if (Object.prototype.hasOwnProperty.call(S.noteNewDrafts, curKey) &&
+              noteNormalize(S.noteNewDrafts[curKey]).trim()) {
+            setNewNoteState('未保存…', 'dirty');
+          } else {
+            setNewNoteState('', '');
+          }
+        }
+      }
+      if (S.notesIndex.open) { loadNotesIndex(); }
+    }).catch(function (err) {
+      S.noteNewBusy = false;
+      setNoteAddBusy(false);
+      if (S.doc && S.doc.id === docId && S.rightMode === 'note') {
+        if (S.notePaneNodeId === nodeId) {
+          setNewNoteState('保存失败：' + errMsg(err), 'err');
+        } else {
+          var errKey = noteKey(S.doc.id, S.notePaneNodeId);
+          if (Object.prototype.hasOwnProperty.call(S.noteNewDrafts, errKey) &&
+              noteNormalize(S.noteNewDrafts[errKey]).trim()) {
+            setNewNoteState('未保存…', 'dirty');
+          } else {
+            setNewNoteState('', '');
+          }
+        }
+      }
+    });
+  }
+
+  function flushNewNoteDraft() {
+    if (S.noteNewTimer) {
+      clearTimeout(S.noteNewTimer);
+      S.noteNewTimer = null;
+    }
+    var p = S.noteNewPending;
+    S.noteNewPending = null;
+    if (!p) { return; }
+    var key = noteKey(p.docId, p.nodeId);
+    if (!Object.prototype.hasOwnProperty.call(S.noteNewDrafts, key)) { return; }
+    if (noteNormalize(S.noteNewDrafts[key]).trim()) {
+      submitNewNote(p.docId, p.nodeId, { focusNew: false });
+    } else {
+      delete S.noteNewDrafts[key];
+    }
+  }
+
+  function onNewNoteInput() {
+    var ta = $('kbNoteNewInput');
+    if (!ta || !S.doc || !S.notePaneNodeId) { return; }
+    var key = noteKey(S.doc.id, S.notePaneNodeId);
+    S.noteNewDrafts[key] = ta.value;
+    if (!noteNormalize(ta.value).trim()) {
+      if (S.noteNewTimer) {
+        clearTimeout(S.noteNewTimer);
+        S.noteNewTimer = null;
+      }
+      S.noteNewPending = null;
+      setNewNoteState('', '');
+      return;
+    }
+    setNewNoteState('未保存…', 'dirty');
+    S.noteNewPending = { docId: S.doc.id, nodeId: S.notePaneNodeId };
+    if (S.noteNewTimer) { clearTimeout(S.noteNewTimer); }
+    S.noteNewTimer = setTimeout(function () {
+      S.noteNewTimer = null;
+      var p = S.noteNewPending;
+      S.noteNewPending = null;
+      if (!p) { return; }
+      submitNewNote(p.docId, p.nodeId, { focusNew: true });
+    }, 1000);
+  }
+
+  function addNewNoteNow() {
+    if (!S.doc || !S.notePaneNodeId) { return; }
+    var docId = S.doc.id;
+    var nodeId = S.notePaneNodeId;
+    var key = noteKey(docId, nodeId);
+    var ta = $('kbNoteNewInput');
+    if (!Object.prototype.hasOwnProperty.call(S.noteNewDrafts, key)) {
+      S.noteNewDrafts[key] = ta ? ta.value : '';
+    }
+    if (!noteNormalize(S.noteNewDrafts[key]).trim()) {
+      setNewNoteState('先写点内容再保存。', 'err');
+      if (ta) { ta.focus(); }
+      return;
+    }
+    if (S.noteNewTimer) {
+      clearTimeout(S.noteNewTimer);
+      S.noteNewTimer = null;
+    }
+    S.noteNewPending = null;
+    submitNewNote(docId, nodeId, { focusNew: true });
+  }
+
+  function renderNoteCard(note) {
+    var card = el('div', 'note-card');
+    card.setAttribute('data-note-id', note.id);
+    var head = el('div', 'note-card-head');
+    head.appendChild(el('span', 'note-card-time', '更新于 ' + fmtTime(note.updatedAt)));
+    var dirty = hasNoteDraft(note.id);
+    head.appendChild(el('span', 'note-save-state' + (dirty ? ' dirty' : ' saved'),
+      dirty ? '未保存…' : '已保存'));
+    var saveBtn = el('button', 'link-btn', '保存');
+    saveBtn.type = 'button';
+    saveBtn.title = '立即保存（Ctrl+S / Ctrl+Enter）';
+    saveBtn.addEventListener('click', function () { saveNoteDraftNow(note.id); });
+    head.appendChild(saveBtn);
+    var delBtn = el('button', 'link-btn', '删除');
+    delBtn.type = 'button';
+    delBtn.addEventListener('click', function () { deleteNote(note.id); });
+    head.appendChild(delBtn);
+    card.appendChild(head);
+
+    var ta = document.createElement('textarea');
+    ta.className = 'note-edit';
+    ta.maxLength = NOTE_MAX;
+    ta.placeholder = '写下对这个节点的笔记…';
+    ta.setAttribute('aria-label', '编辑笔记');
+    ta.value = hasNoteDraft(note.id) ? S.noteDrafts[note.id] : (note.body || '');
+    ta.addEventListener('input', function () { onNoteCardInput(note.id, ta); });
+    ta.addEventListener('blur', function () {
+      if (hasNoteDraft(note.id)) { saveNoteDraftNow(note.id); }
+    });
+    ta.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S' || e.key === 'Enter')) {
+        e.preventDefault();
+        saveNoteDraftNow(note.id);
+      }
+    });
+    card.appendChild(ta);
+    return card;
+  }
+
+  function renderNotePane() {
+    var meta = $('kbNoteMeta');
+    var body = $('kbNoteBody');
+    var input = $('kbNoteNewInput');
+    var addBtn = $('kbNoteAddBtn');
+    if (!meta || !body) { return; }
+    meta.textContent = '';
+    body.textContent = '';
+    if (!S.doc) {
+      meta.textContent = '还没有选中文档';
+      body.appendChild(el('div', 'note-empty', '先在左侧选择或上传一份文档。'));
+      if (input) { input.value = ''; input.disabled = true; }
+      if (addBtn) { addBtn.disabled = true; }
+      return;
+    }
+    var nodeId = S.notePaneNodeId;
+    var node = (S.tree && nodeId) ? S.tree.byId[nodeId] : null;
+    if (!nodeId || !node) {
+      meta.textContent = (S.doc.title || '当前文档') + ' · 未选择节点';
+      body.appendChild(el('div', 'note-empty', '右键导图节点（手机点聚焦条「节点操作」）选择「记笔记 / 查看笔记」，即可在这里查看和编辑这个节点的笔记。'));
+      if (input) { input.value = ''; input.disabled = true; }
+      if (addBtn) { addBtn.disabled = true; }
+      setNewNoteState('', '');
+      return;
+    }
+    var full = nodePath(nodeId);
+    var list = notesForNode(nodeId);
+    meta.textContent = '路径：' + full.join(' › ') + ' · ' + (list.length ? list.length + ' 条笔记' : '还没有笔记');
+    meta.title = full.join(' › ');
+    if (input) {
+      input.disabled = false;
+      input.value = S.noteNewDrafts[noteKey(S.doc.id, nodeId)] || '';
+    }
+    if (addBtn) { addBtn.disabled = !!S.noteNewBusy; }
+    setNoteAddBusy(!!S.noteNewBusy);
+
+    var st = S.notesState || {};
+    if (st.docId === S.doc.id && st.loading && !st.loaded) {
+      var loading = el('div', 'note-state');
+      loading.appendChild(el('span', 'np-spinner'));
+      loading.appendChild(document.createTextNode('正在读取笔记…'));
+      body.appendChild(loading);
+      return;
+    }
+    if (st.docId === S.doc.id && st.error && !st.loaded) {
+      var errBox = el('div', 'note-state note-error');
+      errBox.appendChild(document.createTextNode('读取笔记失败：' + st.error + ' '));
+      var retry = el('button', 'np-btn', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { ensureNotesLoaded(true); });
+      errBox.appendChild(retry);
+      body.appendChild(errBox);
+      return;
+    }
+    if (!list.length) {
+      body.appendChild(el('div', 'note-empty',
+        '这个节点还没有笔记。在下面写一条吧——一个节点可以记多条，纯文本，停止输入后自动保存。'));
+    } else {
+      list.forEach(function (note) { body.appendChild(renderNoteCard(note)); });
+    }
+    if (S.noteFocusId) {
+      var target = noteCardEl(S.noteFocusId);
+      S.noteFocusId = null;
+      if (target) {
+        try { target.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 忽略 */ }
+      }
+    }
+  }
+
+  function openNotePane(nodeId) {
+    if (!S.doc || !S.tree || !S.tree.byId[nodeId]) { return; }
+    flushAllNoteDrafts();
+    flushNewNoteDraft();
+    if (isFull() && fullChatOff()) { setFullChat(false); }
+    if (window.TBASR && window.TBASR.recording && window.TBASR.recording()) {
+      try { window.TBASR.cancel(); } catch (e) { /* 忽略 */ }
+    }
+    S.notePaneNodeId = nodeId;
+    if (!S.focus || S.focus.id !== nodeId) {
+      try { setFocus(nodeId, { force: true, keepPanel: true }); } catch (e) { /* 忽略 */ }
+    }
+    setRightMode('note');
+    if (!isFull() && window.matchMedia &&
+        window.matchMedia('(max-width:1024px)').matches) {
+      if (S.view !== 'chat') { switchView('chat'); }
+    }
+    ensureNotesLoaded(false);
+    renderNotePane();
+  }
+
+  function deleteNote(noteId) {
+    if (!noteId) { return; }
+    if (!window.confirm('确定删除这条笔记吗？删除后无法恢复。')) { return; }
+    S.noteDeleting[noteId] = true;
+    if (S.noteDraftTimers[noteId]) {
+      clearTimeout(S.noteDraftTimers[noteId]);
+      delete S.noteDraftTimers[noteId];
+    }
+    delete S.noteDrafts[noteId];
+    api('/kb/api/notes/' + encodeURIComponent(noteId), { method: 'DELETE' }).then(function () {
+      delete S.noteDeleting[noteId];
+      delete S.noteSaveSeq[noteId];
+      S.notes = (S.notes || []).filter(function (n) { return n.id !== noteId; });
+      recomputeNoteCounts();
+      redrawNotesOnMap();
+      if (S.rightMode === 'note') { renderNotePane(); }
+      if (S.notesIndex.open) { loadNotesIndex(); }
+      toast('笔记已删除');
+    }).catch(function (err) {
+      delete S.noteDeleting[noteId];
+      toast('删除笔记失败：' + errMsg(err), true);
+      if (S.rightMode === 'note') { renderNotePane(); }
+    });
+  }
+
+  /* ---- 全局「我的笔记」 ---- */
+  function renderNotesDocFilter() {
+    var sel = $('kbNotesDocFilter');
+    if (!sel) { return; }
+    sel.textContent = '';
+    var all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部文档';
+    sel.appendChild(all);
+    (S.docs || []).forEach(function (d) {
+      var opt = document.createElement('option');
+      opt.value = d.id;
+      opt.textContent = d.title || d.filename || d.id;
+      sel.appendChild(opt);
+    });
+    if (S.notesIndex.docId) { sel.value = S.notesIndex.docId; }
+  }
+
+  function openNotesModal() {
+    var mask = $('kbNotesMask');
+    if (!mask) { return; }
+    flushAllNoteDrafts();
+    flushNewNoteDraft();
+    S.notesIndex.open = true;
+    S.notesIndex.query = '';
+    S.notesIndex.docId = '';
+    S.notesIndex.notes = [];
+    S.notesIndex.truncated = false;
+    S.notesIndex.error = '';
+    S.notesIndex.rebind = null;
+    S.notesIndex.rebindError = '';
+    S.notesIndex.rebindBusy = false;
+    var input = $('kbNotesSearch');
+    if (input) { input.value = ''; }
+    renderNotesDocFilter();
+    var sel = $('kbNotesDocFilter');
+    if (sel) { sel.value = ''; }
+    mask.classList.remove('hide');
+    document.body.classList.add('kb-notes-open');
+    loadNotesIndex();
+    if (input) {
+      try { input.focus(); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  function closeNotesModal() {
+    var mask = $('kbNotesMask');
+    if (mask) { mask.classList.add('hide'); }
+    S.notesIndex.open = false;
+    S.notesIndex.rebind = null;
+    S.notesIndex.rebindError = '';
+    S.notesIndex.rebindBusy = false;
+    S.notesIndex.seq += 1;
+    S.notesIndex.loading = false;
+    document.body.classList.remove('kb-notes-open');
+    if (S.notesSearchTimer) {
+      clearTimeout(S.notesSearchTimer);
+      S.notesSearchTimer = null;
+    }
+  }
+
+  function loadNotesIndex() {
+    if (!S.notesIndex.open) { return; }
+    S.notesIndex.seq += 1;
+    var seq = S.notesIndex.seq;
+    S.notesIndex.loading = true;
+    S.notesIndex.error = '';
+    renderNotesModal();
+    var params = [];
+    if (S.notesIndex.query) { params.push('q=' + encodeURIComponent(S.notesIndex.query)); }
+    if (S.notesIndex.docId) { params.push('docId=' + encodeURIComponent(S.notesIndex.docId)); }
+    api('/kb/api/notes' + (params.length ? '?' + params.join('&') : '')).then(function (data) {
+      if (seq !== S.notesIndex.seq || !S.notesIndex.open) { return; }
+      S.notesIndex.loading = false;
+      S.notesIndex.error = '';
+      S.notesIndex.notes = (data && Array.isArray(data.notes)) ? data.notes : [];
+      S.notesIndex.truncated = !!(data && data.truncated);
+      S.notesIndex.limit = (data && Number(data.limit)) || 300;
+      renderNotesModal();
+    }).catch(function (err) {
+      if (seq !== S.notesIndex.seq || !S.notesIndex.open) { return; }
+      S.notesIndex.loading = false;
+      S.notesIndex.error = errMsg(err);
+      renderNotesModal();
+    });
+  }
+
+  function locateNote(note) {
+    if (!note) { return; }
+    if (note.status === 'orphan') {
+      toast('这条笔记未归档，请先「重新绑定」到节点。', true);
+      return;
+    }
+    closeNotesModal();
+    if (S.doc && S.doc.id === note.docId) {
+      focusNoteNode(note);
+      return;
+    }
+    selectDoc(note.docId, {
+      afterLoad: function () { focusNoteNode(note); }
+    });
+  }
+
+  function focusNoteNode(note) {
+    if (!S.doc || S.doc.id !== note.docId) { return; }
+    if (!S.tree || !S.tree.byId[note.nodeId]) {
+      toast('这条笔记对应的节点在当前导图中已不存在，可以在「我的笔记」里重新绑定。', true);
+      return;
+    }
+    S.noteFocusId = note.id;
+    openNotePane(note.nodeId);
+  }
+
+  function toggleRebind(note) {
+    var rb = S.notesIndex.rebind;
+    if (rb && rb.noteId === note.id) {
+      S.notesIndex.rebind = null;
+      S.notesIndex.rebindError = '';
+      renderNotesModal();
+      return;
+    }
+    S.notesIndex.rebind = { noteId: note.id, note: note };
+    S.notesIndex.rebindError = '';
+    delete S.notesIndex.rebindPick[note.id];
+    renderNotesModal();
+    loadDocNodesForRebind(note.docId);
+  }
+
+  function loadDocNodesForRebind(docId) {
+    if (S.notesIndex.rebindNodes[docId]) {
+      renderNotesModal();
+      return;
+    }
+    S.notesIndex.rebindLoading = true;
+    S.notesIndex.rebindError = '';
+    renderNotesModal();
+    api('/kb/api/docs/' + encodeURIComponent(docId)).then(function (data) {
+      var nodes = (data && data.doc && data.doc.nodes) || [];
+      var opts = [];
+      function walk(list, prefix) {
+        (Array.isArray(list) ? list : []).forEach(function (n) {
+          if (!n || typeof n !== 'object') { return; }
+          var id = n.id != null ? String(n.id) : '';
+          var text = String(n.text || '').trim() || '（未命名节点）';
+          var full = prefix.concat([text]);
+          if (id) { opts.push({ id: id, label: full.join(' › ') }); }
+          walk(n.children, full);
+        });
+      }
+      walk(nodes, []);
+      S.notesIndex.rebindNodes[docId] = opts;
+      S.notesIndex.rebindLoading = false;
+      renderNotesModal();
+    }).catch(function (err) {
+      S.notesIndex.rebindLoading = false;
+      S.notesIndex.rebindError = errMsg(err);
+      renderNotesModal();
+    });
+  }
+
+  function confirmRebind(note) {
+    if (S.notesIndex.rebindBusy) { return; }
+    var pick = S.notesIndex.rebindPick[note.id] || '';
+    if (!pick) {
+      toast('先选择一个要绑定的节点。', true);
+      return;
+    }
+    S.notesIndex.rebindBusy = true;
+    renderNotesModal();
+    postJson('/kb/api/notes/' + encodeURIComponent(note.id) + '/rebind', { nodeId: pick }).then(function (data) {
+      S.notesIndex.rebindBusy = false;
+      S.notesIndex.rebind = null;
+      delete S.notesIndex.rebindPick[note.id];
+      var updated = data && data.note;
+      toast('笔记已重新绑定到节点：' + ((updated && updated.nodeText) || ''));
+      loadNotesIndex();
+      if (S.doc && S.doc.id === note.docId) { ensureNotesLoaded(true); }
+    }).catch(function (err) {
+      S.notesIndex.rebindBusy = false;
+      renderNotesModal();
+      toast('重新绑定失败：' + errMsg(err), true);
+    });
+  }
+
+  function renderRebindBox(note) {
+    var box = el('div', 'notes-rebind');
+    if (S.notesIndex.rebindLoading) {
+      box.appendChild(el('span', 'notes-rebind-hint', '正在读取文档节点…'));
+      return box;
+    }
+    if (S.notesIndex.rebindError) {
+      box.appendChild(el('span', 'notes-rebind-err', '读取节点失败：' + S.notesIndex.rebindError));
+      var retryBtn = el('button', 'link-btn', '重试');
+      retryBtn.type = 'button';
+      retryBtn.addEventListener('click', function () { loadDocNodesForRebind(note.docId); });
+      box.appendChild(retryBtn);
+      return box;
+    }
+    var nodes = S.notesIndex.rebindNodes[note.docId] || [];
+    if (!nodes.length) {
+      box.appendChild(el('span', 'notes-rebind-hint',
+        '这份文档还没有导图节点，无法重新绑定；可以重新生成导图后再试。'));
+      return box;
+    }
+    var sel = document.createElement('select');
+    sel.setAttribute('aria-label', '选择要绑定的节点');
+    var ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = '选择当前导图里的节点…';
+    sel.appendChild(ph);
+    nodes.forEach(function (item) {
+      var opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.label.length > 64 ? item.label.slice(0, 63) + '…' : item.label;
+      sel.appendChild(opt);
+    });
+    sel.value = S.notesIndex.rebindPick[note.id] || '';
+    sel.addEventListener('change', function () {
+      S.notesIndex.rebindPick[note.id] = sel.value;
+    });
+    box.appendChild(sel);
+    var okBtn = el('button', 'btn btn-main btn-sm', S.notesIndex.rebindBusy ? '绑定中…' : '确认绑定');
+    okBtn.type = 'button';
+    okBtn.disabled = !!S.notesIndex.rebindBusy;
+    okBtn.addEventListener('click', function () { confirmRebind(note); });
+    box.appendChild(okBtn);
+    var cancelBtn = el('button', 'link-btn', '取消');
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', function () {
+      S.notesIndex.rebind = null;
+      renderNotesModal();
+    });
+    box.appendChild(cancelBtn);
+    return box;
+  }
+
+  function renderNotesItem(note) {
+    var orphan = note.status === 'orphan';
+    var item = el('div', 'notes-item' + (orphan ? ' orphan' : ''));
+    var head = el('div', 'notes-item-head');
+    var title = el('div', 'notes-item-title');
+    title.appendChild(document.createTextNode(note.nodeText || '（未命名节点）'));
+    if (orphan) { title.appendChild(badge('未归档', 'warn')); }
+    head.appendChild(title);
+
+    var acts = el('div', 'notes-item-acts');
+    if (orphan) {
+      var rbOpen = S.notesIndex.rebind && S.notesIndex.rebind.noteId === note.id;
+      var rbBtn = el('button', 'link-btn', rbOpen ? '取消绑定' : '重新绑定');
+      rbBtn.type = 'button';
+      rbBtn.title = '把这条笔记绑定到这份文档当前导图里的一个节点';
+      rbBtn.addEventListener('click', function () { toggleRebind(note); });
+      acts.appendChild(rbBtn);
+    } else {
+      var locBtn = el('button', 'link-btn', '定位');
+      locBtn.type = 'button';
+      locBtn.title = '打开文档并定位到节点笔记';
+      locBtn.addEventListener('click', function () { locateNote(note); });
+      acts.appendChild(locBtn);
+    }
+    var delBtn = el('button', 'link-btn', '删除');
+    delBtn.type = 'button';
+    delBtn.addEventListener('click', function () { deleteNote(note.id); });
+    acts.appendChild(delBtn);
+    head.appendChild(acts);
+    item.appendChild(head);
+
+    var crumbs = (note.path || []).slice();
+    if (crumbs.length && crumbs[crumbs.length - 1] === note.nodeText) { crumbs = crumbs.slice(0, -1); }
+    var pathText = (note.docTitle || '未命名文档') + (crumbs.length ? ' · ' + crumbs.join(' › ') : '');
+    item.appendChild(el('div', 'notes-item-path', pathText));
+    item.appendChild(el('div', 'notes-item-body', note.body || ''));
+    item.appendChild(el('div', 'notes-item-time', '更新于 ' + fmtTime(note.updatedAt)));
+
+    if (orphan && S.notesIndex.rebind && S.notesIndex.rebind.noteId === note.id) {
+      item.appendChild(renderRebindBox(note));
+    }
+    return item;
+  }
+
+  function renderNotesModal() {
+    var list = $('kbNotesList');
+    var count = $('kbNotesCount');
+    if (!list) { return; }
+    list.textContent = '';
+    var idx = S.notesIndex;
+    if (count) {
+      if (idx.loading) {
+        count.textContent = '正在读取…';
+      } else {
+        count.textContent = '共 ' + idx.notes.length + ' 条' +
+          (idx.truncated ? '（仅显示前 ' + idx.limit + ' 条，可用搜索或筛选缩小范围）' : '');
+      }
+    }
+    if (idx.loading && !idx.notes.length) {
+      var loading = el('div', 'note-state');
+      loading.appendChild(el('span', 'np-spinner'));
+      loading.appendChild(document.createTextNode('正在读取笔记…'));
+      list.appendChild(loading);
+      return;
+    }
+    if (idx.error) {
+      var errBox = el('div', 'note-state note-error');
+      errBox.appendChild(document.createTextNode('读取笔记失败：' + idx.error + ' '));
+      var retry = el('button', 'np-btn', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { loadNotesIndex(); });
+      errBox.appendChild(retry);
+      list.appendChild(errBox);
+      return;
+    }
+    if (!idx.notes.length) {
+      var emptyText = (idx.query || idx.docId)
+        ? '没有匹配的笔记。换个关键词或筛选条件试试。'
+        : '还没有节点笔记。在导图里右键任意节点，选择「记笔记」开始记录吧。';
+      list.appendChild(el('div', 'notes-empty', emptyText));
+      return;
+    }
+    idx.notes.forEach(function (note) {
+      if (note) { list.appendChild(renderNotesItem(note)); }
+    });
+  }
+
   /* ---------------- 文档视图 ---------------- */
   function renderDoc() {
     if (!S.doc) { clearDocView(); return; }
     $('kbEmpty').classList.add('hide');
     $('kbDocView').classList.remove('hide');
+    var docHead = $('kbDocHead');
+    if (docHead) { docHead.classList.remove('hide'); }
     renderHeader();
     updateMasteryUI();
     applyPanel();
@@ -4116,18 +5040,23 @@
     if (S.rightMode === 'source' && (!S.source || S.source.docId !== S.doc.id)) {
       refreshSourcePane();
     }
+    ensureNotesLoaded(false);
+    if (S.rightMode === 'note') { renderNotePane(); }
   }
 
   function clearDocView() {
     stopVoice();
     stopPoll();
     if (isFull()) { setFull(false); }
+    flushAllNoteDrafts();
+    flushNewNoteDraft();
     S.doc = null;
     S.messages = [];
     S.focus = null;
     S.tree = null;
     resetSourceState();
     setRightMode('chat');
+    resetNotesState();
     resetLearningState(null);
     disposeChart();
     resetGraphState(null);
@@ -4136,6 +5065,8 @@
       S.graphChart = null;
     }
     $('kbDocView').classList.add('hide');
+    var docHead = $('kbDocHead');
+    if (docHead) { docHead.classList.add('hide'); }
     $('kbEmpty').classList.remove('hide');
     renderDocs();
   }
@@ -4156,11 +5087,17 @@
       if (!S.doc || S.doc.id !== docId) { return; }
       api('/kb/api/docs/' + encodeURIComponent(docId)).then(function (data) {
         if (!S.doc || S.doc.id !== docId) { return; }
+        var wasBuilding = S.doc.mapStatus === 'running' || S.doc.mapStatus === 'pending';
         S.doc = data.doc;
         S.tree = null;
         S.focus = null;
         resetLearningState(S.doc.mastery);
         if (S.doc.nodes && S.doc.nodes.length) { ensureTree(S.doc.nodes); }
+        var mapSettled = wasBuilding && S.doc.mapStatus !== 'running' && S.doc.mapStatus !== 'pending';
+        if (mapSettled) {
+          resetNotesState();
+          ensureNotesLoaded(true);
+        }
         renderDoc();
         if (S.doc.mapStatus === 'running' || S.doc.mapStatus === 'pending') {
           startPolling();
@@ -4179,7 +5116,10 @@
     var token = S.loadToken;
     stopVoice();
     stopPoll();
+    flushAllNoteDrafts();
+    flushNewNoteDraft();
     resetSourceState();
+    resetNotesState();
     resetGraphState(null);
     if (S.feyn && S.feyn.open) { closeFeynman({ force: true }); }
     closeNodeMenu();
@@ -4199,6 +5139,9 @@
         S.messages = (mdata && mdata.messages) || [];
         renderDocs();
         renderDoc();
+        if (typeof opts.afterLoad === 'function') {
+          try { opts.afterLoad(); } catch (e) { /* 忽略定位回调异常 */ }
+        }
         if (opts.autoMap && S.doc.mapStatus === 'pending' &&
             !(S.doc.nodes && S.doc.nodes.length)) {
           generateMap();
@@ -4317,6 +5260,8 @@
   function generateMap() {
     if (!S.doc || S.mapping) { return; }
     var docId = S.doc.id;
+    flushAllNoteDrafts();
+    flushNewNoteDraft();
     S.mapping = true;
     S.doc.mapStatus = 'running';
     S.doc.mapError = '';
@@ -4341,6 +5286,8 @@
       updateFocusUI();
       renderHeader();
       renderMap();
+      resetNotesState();
+      ensureNotesLoaded(true);
       setAskBusy(S.asking);
       refreshDocs(true);
     }).catch(function (err) {
@@ -4406,10 +5353,14 @@
     if (!S.doc) { return; }
     var docId = S.doc.id;
     var title = S.doc.title || S.doc.filename || '这份文档';
-    if (!window.confirm('确定删除《' + title + '》吗？文档、导图和对话记录会一起删掉。')) { return; }
+    if (!window.confirm('确定删除《' + title + '》吗？文档、导图、对话记录和节点笔记会一起删掉。')) { return; }
     api('/kb/api/docs/' + encodeURIComponent(docId), { method: 'DELETE' }).then(function () {
       toast('文档已删除');
       return refreshDocs(true).then(function () {
+        if (S.notesIndex.open) {
+          renderNotesDocFilter();
+          loadNotesIndex();
+        }
         if (S.docs.length) { selectDoc(S.docs[0].id); }
         else { clearDocView(); }
       });
@@ -4622,12 +5573,21 @@
   }
 
   function setRightMode(mode) {
-    var m = mode === 'source' ? 'source' : 'chat';
+    if (S.rightMode === 'note' && mode !== 'note') {
+      flushAllNoteDrafts();
+      flushNewNoteDraft();
+    }
+    var m = (mode === 'source' || mode === 'note') ? mode : 'chat';
     S.rightMode = m;
     var chat = $('kbChat');
-    if (chat) { chat.classList.toggle('source-mode', m === 'source'); }
+    if (chat) {
+      chat.classList.toggle('source-mode', m === 'source');
+      chat.classList.toggle('note-mode', m === 'note');
+    }
     var pane = $('kbSourcePane');
     if (pane) { pane.classList.toggle('hide', m !== 'source'); }
+    var notePane = $('kbNotePane');
+    if (notePane) { notePane.classList.toggle('hide', m !== 'note'); }
     var btn = $('kbSourceBtn');
     if (btn) {
       btn.classList.toggle('on', m === 'source');
@@ -4638,6 +5598,10 @@
     if (m === 'source') {
       if (S.doc) { ensureSourceLoaded(); }
       renderSourcePane();
+    }
+    if (m === 'note') {
+      ensureNotesLoaded(false);
+      renderNotePane();
     }
   }
 
@@ -4656,8 +5620,9 @@
   function syncFullChatBtn() {
     var off = fullChatOff();
     var isSource = S.rightMode === 'source';
-    var what = isSource ? '原文' : '对话';
-    var fullWhat = isSource ? '原文预览' : 'AI 对话';
+    var isNote = S.rightMode === 'note';
+    var what = isSource ? '原文' : (isNote ? '笔记' : '对话');
+    var fullWhat = isSource ? '原文预览' : (isNote ? '节点笔记' : 'AI 对话');
     var btn = $('kbFullChatBtn');
     if (btn) {
       btn.textContent = off ? ('显示' + what) : ('隐藏' + what);
@@ -4669,6 +5634,8 @@
     if (closeBtn) { closeBtn.title = '折叠右侧' + fullWhat; }
     var srcCloseBtn = $('kbFullSourceCloseBtn');
     if (srcCloseBtn) { srcCloseBtn.title = '折叠右侧' + fullWhat; }
+    var noteCloseBtn = $('kbFullNoteCloseBtn');
+    if (noteCloseBtn) { noteCloseBtn.title = '折叠右侧' + fullWhat; }
   }
 
   function setFullChat(off) {
@@ -4679,7 +5646,7 @@
 
   function setFull(on) {
     document.body.classList.toggle('kb-full', !!on);
-    /* 进入全屏默认收起右侧对话/原文面板，让导图独占整屏；点「显示对话」再展开。 */
+    /* 进入全屏默认收起右侧对话/原文/笔记面板，让导图独占整屏；点「显示对话」再展开。 */
     document.body.classList.toggle('kb-full-chat-off', !!on);
     var btn = $('kbMapFullBtn');
     if (btn) {
@@ -4844,6 +5811,82 @@
         var id = S.nodeMenu && S.nodeMenu.nodeId;
         closeNodeMenu();
         if (id) { openFeynman(id); }
+      });
+    }
+    var menuNote = $('kbMenuNote');
+    if (menuNote) {
+      menuNote.addEventListener('click', function () {
+        var id = S.nodeMenu && S.nodeMenu.nodeId;
+        closeNodeMenu();
+        if (id) { openNotePane(id); }
+      });
+    }
+    var notesBtn = $('kbNotesBtn');
+    if (notesBtn) {
+      notesBtn.addEventListener('click', openNotesModal);
+    }
+    var notesClose = $('kbNotesClose');
+    if (notesClose) {
+      notesClose.addEventListener('click', closeNotesModal);
+    }
+    var notesMask = $('kbNotesMask');
+    if (notesMask) {
+      notesMask.addEventListener('click', function (e) {
+        if (e.target === notesMask) { closeNotesModal(); }
+      });
+    }
+    var notesSearch = $('kbNotesSearch');
+    if (notesSearch) {
+      notesSearch.addEventListener('input', function () {
+        S.notesIndex.query = String(notesSearch.value || '').trim();
+        if (S.notesSearchTimer) { clearTimeout(S.notesSearchTimer); }
+        S.notesSearchTimer = setTimeout(function () {
+          S.notesSearchTimer = null;
+          loadNotesIndex();
+        }, 250);
+      });
+      notesSearch.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          if (S.notesSearchTimer) {
+            clearTimeout(S.notesSearchTimer);
+            S.notesSearchTimer = null;
+          }
+          S.notesIndex.query = String(notesSearch.value || '').trim();
+          loadNotesIndex();
+        }
+      });
+    }
+    var notesFilter = $('kbNotesDocFilter');
+    if (notesFilter) {
+      notesFilter.addEventListener('change', function () {
+        S.notesIndex.docId = notesFilter.value || '';
+        S.notesIndex.rebind = null;
+        S.notesIndex.rebindError = '';
+        loadNotesIndex();
+      });
+    }
+    var noteBackBtn = $('kbNoteBackBtn');
+    if (noteBackBtn) {
+      noteBackBtn.addEventListener('click', function () { setRightMode('chat'); });
+    }
+    var fullNoteCloseBtn = $('kbFullNoteCloseBtn');
+    if (fullNoteCloseBtn) {
+      fullNoteCloseBtn.addEventListener('click', function () { setFullChat(true); });
+    }
+    var noteAddBtn = $('kbNoteAddBtn');
+    if (noteAddBtn) {
+      noteAddBtn.addEventListener('click', addNewNoteNow);
+    }
+    var noteNewInput = $('kbNoteNewInput');
+    if (noteNewInput) {
+      noteNewInput.addEventListener('input', onNewNoteInput);
+      noteNewInput.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) &&
+            (e.key === 's' || e.key === 'S' || e.key === 'Enter')) {
+          e.preventDefault();
+          addNewNoteNow();
+        }
       });
     }
     var menuStudy = $('kbMenuStudy');
@@ -5034,6 +6077,11 @@
       if (S.feyn && S.feyn.open) {
         e.preventDefault();
         closeFeynman();
+        return;
+      }
+      if (S.notesIndex && S.notesIndex.open) {
+        e.preventDefault();
+        closeNotesModal();
         return;
       }
       if (S.nodeMenu && S.nodeMenu.open) {

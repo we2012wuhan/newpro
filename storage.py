@@ -778,6 +778,27 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_feynman_cards_doc "
     "ON kb_feynman_cards(doc_id, user)",
+    # 知识库节点笔记：一个节点可以有多条纯文本笔记；重新生成导图时按节点路径 / 文字重定位，
+    # 匹配不到就标成 orphan 保留，不跟着导图一起丢。
+    """
+    CREATE TABLE IF NOT EXISTS kb_node_notes(
+        id         TEXT PRIMARY KEY,
+        user       TEXT NOT NULL,
+        doc_id     TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        node_id    TEXT NOT NULL DEFAULT '',
+        node_text  TEXT NOT NULL DEFAULT '',
+        node_path  TEXT NOT NULL DEFAULT '[]',
+        body       TEXT NOT NULL DEFAULT '',
+        tags       TEXT NOT NULL DEFAULT '',
+        status     TEXT NOT NULL DEFAULT 'linked',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_node_notes_doc "
+    "ON kb_node_notes(doc_id, user, node_id)",
+    "CREATE INDEX IF NOT EXISTS idx_kb_node_notes_user "
+    "ON kb_node_notes(user, updated_at DESC)",
 )
 
 

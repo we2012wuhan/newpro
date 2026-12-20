@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=16">
+<link rel="stylesheet" href="/static/kb.css?v=18">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -25,9 +25,26 @@
       <div class="mark">📚</div>
       <div>
         <h1>知识库</h1>
-        <div class="logo-sub">上传文档 → 自动生成导图 → 点节点聚焦提问</div>
       </div>
     </div>
+    <section class="card doc-head hide" id="kbDocHead" aria-label="当前文档">
+      <div class="doc-head-main">
+        <div class="doc-title-row">
+          <h2 id="kbDocTitle"></h2>
+          <span class="badge badge-ext" id="kbDocExt"></span>
+        </div>
+        <div class="doc-meta" id="kbDocMeta"></div>
+      </div>
+      <div class="doc-head-right">
+        <div class="doc-badges" id="kbDocBadges"></div>
+        <div class="doc-actions">
+          <button type="button" class="btn btn-icon" id="kbSideShow" title="展开文档栏" aria-label="展开文档栏">☰</button>
+          <button type="button" id="kbReindexBtn" class="btn hide">重建向量</button>
+          <button type="button" id="kbRegenBtn" class="btn">重新生成导图</button>
+          <button type="button" id="kbDeleteBtn" class="btn btn-danger">删除文档</button>
+        </div>
+      </div>
+    </section>
     <!-- 主题切换和语音导航共用这一栏，voice-nav.js 会优先把 🎤 挂进 .top-actions。 -->
     <div class="top-right top-actions">
       <span class="tb-mount"></span>
@@ -52,6 +69,10 @@
         <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入知识库">导入网页</button>
       </div>
       <div class="upload-msg hide" id="kbUploadMsg" role="status"></div>
+      <button type="button" class="notes-entry" id="kbNotesBtn" title="搜索、定位和管理全部节点笔记">
+        <span class="notes-entry-ico">📝</span>
+        <span class="notes-entry-txt"><strong>我的笔记</strong><small>搜索全部节点笔记，管理未归档笔记</small></span>
+      </button>
       <div class="side-title">
         <span>我的文档</span>
         <span class="side-count" id="kbDocCount"></span>
@@ -64,29 +85,10 @@
       <section class="card empty" id="kbEmpty">
         <div class="empty-ico">📚</div>
         <h2>上传一份文档，或导入一个网页，开始提问</h2>
-        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）文件，也可以粘贴网页链接直接导入正文。导入后自动生成思维导图；单击导图节点可以聚焦到该分支提问，右键节点可使用费曼学习法、标记掌握度、查看原文依据和分支出题，回答带原文引用，可点开对照原段落。</p>
+        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）文件，也可以粘贴网页链接直接导入正文。导入后自动生成思维导图；单击导图节点可以聚焦到该分支提问，右键节点可记笔记、使用费曼学习法、标记掌握度、查看原文依据和分支出题，回答带原文引用，可点开对照原段落。</p>
       </section>
 
       <div id="kbDocView" class="hide doc-view mob-map">
-        <section class="card doc-head">
-          <div class="doc-head-main">
-            <div class="doc-title-row">
-              <h2 id="kbDocTitle"></h2>
-              <span class="badge badge-ext" id="kbDocExt"></span>
-            </div>
-            <div class="doc-meta" id="kbDocMeta"></div>
-          </div>
-          <div class="doc-head-right">
-            <div class="doc-badges" id="kbDocBadges"></div>
-            <div class="doc-actions">
-              <button type="button" class="btn btn-icon" id="kbSideShow" title="展开文档栏" aria-label="展开文档栏">☰</button>
-              <button type="button" id="kbReindexBtn" class="btn hide">重建向量</button>
-              <button type="button" id="kbRegenBtn" class="btn">重新生成导图</button>
-              <button type="button" id="kbDeleteBtn" class="btn btn-danger">删除文档</button>
-            </div>
-          </div>
-        </section>
-
         <div class="view-tabs" role="tablist">
           <button type="button" class="view-tab on" id="kbTabMap" role="tab">导图</button>
           <button type="button" class="view-tab" id="kbTabGraph" role="tab">图谱</button>
@@ -157,7 +159,7 @@
                 <button type="button" id="kbMapRetryBtn" class="btn btn-main hide">重试生成</button>
               </div>
             </div>
-            <div class="map-hint" id="kbMapHint">单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
+            <div class="map-hint" id="kbMapHint">单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
           </section>
 
           <section class="card chat-card" id="kbChat">
@@ -193,6 +195,24 @@
               <div class="source-meta" id="kbSourceMeta"></div>
               <div class="source-body" id="kbSourceBody" tabindex="0"></div>
             </div>
+            <div class="note-pane hide" id="kbNotePane" aria-label="节点笔记">
+              <div class="chat-head">
+                <h3>节点笔记</h3>
+                <div class="chat-head-acts">
+                  <button type="button" class="link-btn" id="kbNoteBackBtn" title="回到 AI 提问">回到提问</button>
+                  <button type="button" class="link-btn full-chat-close" id="kbFullNoteCloseBtn" title="折叠右侧节点笔记">收起</button>
+                </div>
+              </div>
+              <div class="note-meta" id="kbNoteMeta"></div>
+              <div class="note-body" id="kbNoteBody"></div>
+              <div class="note-compose">
+                <textarea id="kbNoteNewInput" rows="2" maxlength="10000" placeholder="给这个节点记一条笔记（纯文本），停止输入后自动保存…"></textarea>
+                <div class="note-compose-bar">
+                  <span class="note-compose-state" id="kbNoteNewState"></span>
+                  <button type="button" class="btn btn-main btn-sm" id="kbNoteAddBtn">添加笔记</button>
+                </div>
+              </div>
+            </div>
           </section>
         </div>
       </div>
@@ -207,6 +227,10 @@
   <button type="button" class="nm-item" id="kbMenuFeynman" role="menuitem">
     <span class="nm-ico">💡</span>
     <span class="nm-txt"><strong>费曼学习法</strong><small>先讲一遍，让 AI 找漏洞并追问</small></span>
+  </button>
+  <button type="button" class="nm-item" id="kbMenuNote" role="menuitem">
+    <span class="nm-ico">📝</span>
+    <span class="nm-txt"><strong id="kbMenuNoteLabel">记笔记</strong><small id="kbMenuNoteSub">给这个节点写一条纯文本笔记</small></span>
   </button>
   <button type="button" class="nm-item" id="kbMenuStudy" role="menuitem">
     <span class="nm-ico">🎯</span>
@@ -243,11 +267,27 @@
   </div>
 </div>
 
+<div class="feyn-mask hide" id="kbNotesMask" role="dialog" aria-modal="true" aria-labelledby="kbNotesTitle">
+  <div class="feyn-modal notes-modal">
+    <button type="button" class="entity-close feyn-close" id="kbNotesClose" aria-label="关闭我的笔记" title="关闭">×</button>
+    <div class="feyn-head">
+      <div class="feyn-kicker">我的笔记</div>
+      <h3 id="kbNotesTitle">全部节点笔记</h3>
+      <div class="notes-filters">
+        <input id="kbNotesSearch" class="notes-search" type="search" maxlength="100" placeholder="搜索笔记正文、节点、路径或文档标题…" autocomplete="off" aria-label="搜索笔记">
+        <select id="kbNotesDocFilter" class="notes-doc-filter" aria-label="按文档筛选"></select>
+        <span class="notes-count" id="kbNotesCount"></span>
+      </div>
+    </div>
+    <div class="feyn-body notes-body" id="kbNotesList"></div>
+  </div>
+</div>
+
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
-<script src="/static/kb.js?v=15" defer></script>
+<script src="/static/kb.js?v=17" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

@@ -20,6 +20,12 @@
 #   GET    /kb/api/docs/{id}/feynman          读取节点费曼学习记录（轮次 / 卡片 / 原文提示）
 #   POST   /kb/api/docs/{id}/feynman          提交一轮讲解，返回 AI 反馈与追问
 #   POST   /kb/api/docs/{id}/feynman/card     根据通过的一轮讲解生成 / 保存费曼卡片
+#   GET    /kb/api/docs/{id}/notes            读取文档的节点笔记（含未归档笔记与节点计数）
+#   POST   /kb/api/docs/{id}/notes            给导图节点新建一条笔记
+#   GET    /kb/api/notes?q=&docId=            全局搜索 / 浏览当前账号的全部节点笔记
+#   PATCH  /kb/api/notes/{noteId}             修改一条笔记正文
+#   DELETE /kb/api/notes/{noteId}             删除一条笔记
+#   POST   /kb/api/notes/{noteId}/rebind      把未归档笔记重新绑定到文档里的某个节点
 #   POST   /kb/api/docs/{id}/ask              基于导图 + 原文提问
 #   GET    /kb/api/docs/{id}/messages         历史消息
 #   DELETE /kb/api/docs/{id}/messages         清空对话
@@ -27,7 +33,7 @@
 #   POST   /kb/api/vectors/rebuild            重建 Milvus 索引
 #
 # 数据表（kb_docs / kb_chunks / kb_messages / kb_mastery / kb_feynman_rounds /
-# kb_feynman_cards）在 storage.SCHEMA 里；
+# kb_feynman_cards / kb_node_notes）在 storage.SCHEMA 里；
 # 向量层（embedding 接口 / Milvus Lite / SQLite 回退）在 kb_vectors.py。
 from __future__ import annotations
 
@@ -90,6 +96,9 @@ FEYNMAN_EXPLANATION_MAX = 4000
 FEYNMAN_AUDIENCE_MAX = 40
 FEYNMAN_SOURCE_K = 4
 FEYNMAN_HISTORY_MAX = 20
+NOTE_BODY_MAX = 10000
+NOTE_INDEX_LIMIT = 300
+NOTE_PATH_DEPTH = 12
 UPLOAD_ALLOWED = ('.txt', '.md', '.markdown', '.html', '.htm', '.pdf', '.docx',
                   '.xlsx', '.xls')
 UPLOAD_HINT = 'txt / md / markdown / html / pdf / docx / xlsx'
@@ -1476,6 +1485,286 @@ def _feynman_save_card(user: str, doc_id: str, node_id: str, node_text: str,
     out['audience'] = audience[:FEYNMAN_AUDIENCE_MAX]
     out['updatedAt'] = now
     return out
+
+
+# =========================================================
+# 节点笔记：挂在导图节点上的多条纯文本笔记
+# =========================================================
+def _clean_note_path(raw) -> list:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or '[]')
+        except (TypeError, ValueError):
+            raw = []
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for part in raw[-NOTE_PATH_DEPTH:]:
+        text = ' '.join(str(part or '').split())[:120]
+        if text:
+            out.append(text)
+    return out
+
+
+def _note_path_from_entry(entry: dict) -> list:
+    path = list(entry.get('path') or [])
+    text = str(entry.get('text') or '')
+    if text:
+        path.append(text)
+    return _clean_note_path(path)
+
+
+def _note_out(row: dict) -> dict:
+    return {
+        'id': str(row.get('id') or ''),
+        'docId': str(row.get('doc_id') or ''),
+        'docTitle': str(row.get('doc_title') or ''),
+        'nodeId': str(row.get('node_id') or ''),
+        'nodeText': str(row.get('node_text') or ''),
+        'path': _clean_note_path(row.get('node_path')),
+        'body': str(row.get('body') or ''),
+        'status': 'orphan' if row.get('status') == 'orphan' else 'linked',
+        'createdAt': str(row.get('created_at') or ''),
+        'updatedAt': str(row.get('updated_at') or ''),
+    }
+
+
+def _note_counts(notes: list) -> dict:
+    counts = {}
+    for note in notes:
+        if note.get('status') != 'linked':
+            continue
+        node_id = note.get('nodeId') or ''
+        if not node_id:
+            continue
+        counts[node_id] = int(counts.get(node_id) or 0) + 1
+    return counts
+
+
+def _note_row_get(user: str, note_id: str):
+    conn = storage.connect()
+    try:
+        row = conn.execute(
+            'SELECT n.*, d.title AS doc_title FROM kb_node_notes n '
+            'JOIN kb_docs d ON d.id=n.doc_id WHERE n.id=? AND n.user=?',
+            (note_id, user)).fetchone()
+    except sqlite3.Error as exc:
+        raise storage.StorageUnavailable('读取笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return dict(row) if row else None
+
+
+def _notes_doc_load(user: str, doc_id: str):
+    conn = storage.connect()
+    try:
+        rows = conn.execute(
+            'SELECT n.*, d.title AS doc_title FROM kb_node_notes n '
+            'JOIN kb_docs d ON d.id=n.doc_id WHERE n.doc_id=? AND n.user=? '
+            'ORDER BY n.updated_at DESC, n.id DESC', (doc_id, user)).fetchall()
+    except sqlite3.Error as exc:
+        raise storage.StorageUnavailable('读取笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    notes = [_note_out(dict(row)) for row in rows]
+    return notes, _note_counts(notes)
+
+
+def _like_pattern(query: str) -> str:
+    escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    return '%' + escaped + '%'
+
+
+def _notes_index_load(user: str, query: str = '', doc_id: str = ''):
+    where = ['n.user=?']
+    args = [user]
+    if doc_id:
+        where.append('n.doc_id=?')
+        args.append(doc_id)
+    if query:
+        like = _like_pattern(query)
+        where.append("(n.body LIKE ? ESCAPE '\\' OR n.node_text LIKE ? ESCAPE '\\' "
+                     "OR n.node_path LIKE ? ESCAPE '\\' OR d.title LIKE ? ESCAPE '\\')")
+        args.extend([like, like, like, like])
+    args.append(NOTE_INDEX_LIMIT + 1)
+    sql = ('SELECT n.*, d.title AS doc_title FROM kb_node_notes n '
+           'JOIN kb_docs d ON d.id=n.doc_id WHERE ' + ' AND '.join(where) +
+           ' ORDER BY n.updated_at DESC, n.id DESC LIMIT ?')
+    conn = storage.connect()
+    try:
+        rows = conn.execute(sql, args).fetchall()
+    except sqlite3.Error as exc:
+        raise storage.StorageUnavailable('读取笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    notes = [_note_out(dict(row)) for row in rows]
+    return notes[:NOTE_INDEX_LIMIT], len(notes) > NOTE_INDEX_LIMIT
+
+
+def _note_create(user: str, doc_id: str, entry: dict, body: str) -> dict:
+    note_id = uuid.uuid4().hex[:16]
+    now = storage.now_str()
+    path_json = json.dumps(_note_path_from_entry(entry), ensure_ascii=False)
+    conn = storage.connect()
+    try:
+        conn.execute(
+            'INSERT INTO kb_node_notes(id, user, doc_id, node_id, node_text, node_path, '
+            'body, tags, status, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (note_id, user, doc_id, entry['id'], str(entry['text'])[:200], path_json,
+             body, '', 'linked', now, now))
+        conn.commit()
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('保存笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    row = _note_row_get(user, note_id)
+    return _note_out(row or {})
+
+
+def _note_update(user: str, note_id: str, body: str):
+    now = storage.now_str()
+    conn = storage.connect()
+    try:
+        cur = conn.execute(
+            'UPDATE kb_node_notes SET body=?, updated_at=? WHERE id=? AND user=?',
+            (body, now, note_id, user))
+        conn.commit()
+        changed = cur.rowcount > 0
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('保存笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    if not changed:
+        return None
+    row = _note_row_get(user, note_id)
+    return _note_out(row or {})
+
+
+def _note_delete(user: str, note_id: str) -> bool:
+    conn = storage.connect()
+    try:
+        cur = conn.execute('DELETE FROM kb_node_notes WHERE id=? AND user=?',
+                           (note_id, user))
+        conn.commit()
+        return cur.rowcount > 0
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('删除笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _note_rebind(user: str, note_id: str, entry: dict):
+    path_json = json.dumps(_note_path_from_entry(entry), ensure_ascii=False)
+    now = storage.now_str()
+    conn = storage.connect()
+    try:
+        cur = conn.execute(
+            'UPDATE kb_node_notes SET node_id=?, node_text=?, node_path=?, status=?, '
+            'updated_at=? WHERE id=? AND user=?',
+            (entry['id'], str(entry['text'])[:200], path_json, 'linked', now,
+             note_id, user))
+        conn.commit()
+        changed = cur.rowcount > 0
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('保存笔记失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    if not changed:
+        return None
+    row = _note_row_get(user, note_id)
+    return _note_out(row or {})
+
+
+def _notes_relink(user: str, doc_id: str) -> None:
+    """导图重新生成后按路径 / 节点文字重定位笔记，匹配不到的保留为未归档。"""
+    conn = storage.connect()
+    try:
+        doc_row = conn.execute(
+            'SELECT map_json FROM kb_docs WHERE id=? AND user=?',
+            (doc_id, user)).fetchone()
+        rows = conn.execute(
+            'SELECT id, node_id, node_text, node_path, status FROM kb_node_notes '
+            'WHERE doc_id=? AND user=?', (doc_id, user)).fetchall()
+        if not doc_row or not rows:
+            return
+        nodes = []
+        try:
+            payload = json.loads(doc_row['map_json'] or '{}')
+            if isinstance(payload, dict) and isinstance(payload.get('nodes'), list):
+                nodes = payload['nodes']
+        except (TypeError, ValueError):
+            nodes = []
+        index = _map_node_index(nodes)
+        by_path = {}
+        by_text = {}
+        for nid, entry in index.items():
+            full = _note_path_from_entry(entry)
+            by_path['\x1f'.join(full)] = nid
+            text = entry['text']
+            if text:
+                by_text.setdefault(text, []).append(nid)
+
+        def shared_prefix(old_anc, new_anc):
+            count = 0
+            for a, b in zip(old_anc, new_anc):
+                if a != b:
+                    break
+                count += 1
+            return (count, -len(new_anc))
+
+        updates = []
+        for row in rows:
+            note_id = row['id']
+            old_node_id = str(row['node_id'] or '')
+            old_text = ' '.join(str(row['node_text'] or '').split())[:200]
+            old_path = _clean_note_path(row['node_path'])
+            matched = None
+            if old_node_id in index:
+                matched = old_node_id
+            else:
+                key = '\x1f'.join(old_path)
+                if key and key in by_path:
+                    matched = by_path[key]
+                elif old_text and old_text in by_text:
+                    candidates = list(by_text[old_text])
+                    old_anc = old_path[:-1] if old_path else []
+                    candidates.sort(
+                        key=lambda nid: shared_prefix(
+                            old_anc, _note_path_from_entry(index[nid])[:-1]),
+                        reverse=True)
+                    matched = candidates[0] if candidates else None
+            if matched:
+                entry = index[matched]
+                new_text = entry['text']
+                new_path_json = json.dumps(_note_path_from_entry(entry),
+                                           ensure_ascii=False)
+                new_status = 'linked'
+                new_node_id = matched
+            else:
+                new_text = str(row['node_text'] or '')
+                new_path_json = json.dumps(old_path, ensure_ascii=False)
+                new_status = 'orphan'
+                new_node_id = old_node_id
+            if (new_node_id != old_node_id or new_text != str(row['node_text'] or '')
+                    or new_path_json != str(row['node_path'] or '')
+                    or new_status != str(row['status'] or '')):
+                updates.append((new_node_id, new_text, new_path_json, new_status, note_id))
+        if updates:
+            conn.executemany(
+                'UPDATE kb_node_notes SET node_id=?, node_text=?, node_path=?, status=? '
+                'WHERE id=? AND user=?',
+                [item + (user,) for item in updates])
+        conn.commit()
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('更新笔记位置失败：%s' % exc) from exc
+    finally:
+        conn.close()
 
 
 # =========================================================
@@ -3070,6 +3359,7 @@ async def kb_doc_map(doc_id: str, request: Request) -> JSONResponse:
             'map_updated_at': now, 'map_saved_record': 0,
         })
         _learning_clear(user, doc_id)
+        _notes_relink(user, doc_id)
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse({'ok': True, 'title': result['title'], 'nodes': result['nodes'],
@@ -3340,6 +3630,115 @@ async def kb_doc_feynman_card(doc_id: str, request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse(data)
+
+
+@router.get('/kb/api/docs/{doc_id}/notes')
+def kb_doc_notes_list(doc_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    try:
+        row = _doc_get(user, doc_id)
+        if not row:
+            return _error('找不到这份文档。', 404)
+        notes, counts = _notes_doc_load(user, doc_id)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'notes': notes, 'counts': counts})
+
+
+@router.post('/kb/api/docs/{doc_id}/notes')
+async def kb_doc_notes_create(doc_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    node_id = str(payload.get('nodeId') or '').strip()
+    body = str(payload.get('body') or '').replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not node_id or len(node_id) > 80:
+        return _error('缺少有效的节点 ID。')
+    if not body:
+        return _error('先写点内容再保存。')
+    if len(body) > NOTE_BODY_MAX:
+        return _error('笔记太长了，请控制在 %d 字以内。' % NOTE_BODY_MAX)
+    try:
+        row = _doc_get(user, doc_id)
+        if not row:
+            return _error('找不到这份文档。', 404)
+        entry = _map_node_for(row, node_id)
+        note = _note_create(user, doc_id, entry, body)
+    except KbError as exc:
+        return _error(str(exc), exc.status)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'note': note}, status_code=201)
+
+
+@router.get('/kb/api/notes')
+def kb_notes_index(request: Request, q: str = '', docId: str = '') -> JSONResponse:
+    user = _user(request)
+    query = ' '.join(str(q or '').split())[:200]
+    doc_id = str(docId or '').strip()[:80]
+    try:
+        notes, truncated = _notes_index_load(user, query, doc_id)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'notes': notes, 'truncated': truncated,
+                         'limit': NOTE_INDEX_LIMIT})
+
+
+@router.patch('/kb/api/notes/{note_id}')
+async def kb_notes_update(note_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    body = str(payload.get('body') or '').replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not body:
+        return _error('笔记内容不能为空；不需要的笔记可以直接删除。')
+    if len(body) > NOTE_BODY_MAX:
+        return _error('笔记太长了，请控制在 %d 字以内。' % NOTE_BODY_MAX)
+    try:
+        if not _note_row_get(user, note_id):
+            return _error('找不到这条笔记。', 404)
+        note = _note_update(user, note_id, body)
+        if not note:
+            return _error('找不到这条笔记。', 404)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'note': note})
+
+
+@router.delete('/kb/api/notes/{note_id}')
+def kb_notes_delete(note_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    try:
+        if not _note_row_get(user, note_id):
+            return _error('找不到这条笔记。', 404)
+        if not _note_delete(user, note_id):
+            return _error('找不到这条笔记。', 404)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True})
+
+
+@router.post('/kb/api/notes/{note_id}/rebind')
+async def kb_notes_rebind(note_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    node_id = str(payload.get('nodeId') or '').strip()
+    if not node_id or len(node_id) > 80:
+        return _error('缺少有效的节点 ID。')
+    try:
+        row = _note_row_get(user, note_id)
+        if not row:
+            return _error('找不到这条笔记。', 404)
+        doc = _doc_get(user, row['doc_id'])
+        if not doc:
+            return _error('找不到这份文档。', 404)
+        entry = _map_node_for(doc, node_id)
+        note = _note_rebind(user, note_id, entry)
+        if not note:
+            return _error('找不到这条笔记。', 404)
+    except KbError as exc:
+        return _error(str(exc), exc.status)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'note': note})
 
 
 @router.post('/kb/api/docs/{doc_id}/ask')
