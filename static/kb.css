@@ -237,8 +237,23 @@ body{
     radial-gradient(circle at 1px 1px, var(--kb-line) 1px, transparent 0) 0 0/22px 22px,
     var(--kb-card-2);
 }
-/* 导图背景与 static/study-map.css 的四套样式一一对应（由 kb.js 写入 data-map-style）。 */
+/* 导图背景与 static/study-map.css 的四套样式一一对应（由 kb.js 写入 data-map-style）。
+   candy 跟随主题：浅色是淡紫/淡青糖果光斑 + 白底胶囊；只有深色主题才用夜间星空底。
+   blueprint / neon 在思维导图助手里本身就是深色风格，这里保持一致。 */
 .map-box[data-map-style="candy"]{
+  background-color:#f7f8ff;
+  background-image:
+    radial-gradient(620px 320px at 10% -10%, rgba(139,92,246,.15), transparent 62%),
+    radial-gradient(560px 320px at 96% 108%, rgba(34,211,238,.13), transparent 62%),
+    radial-gradient(420px 260px at 82% -14%, rgba(236,72,153,.08), transparent 60%),
+    radial-gradient(circle at 1px 1px, rgba(139,92,246,.16) 1px, transparent 1.4px),
+    radial-gradient(circle at 1px 1px, rgba(56,189,248,.10) 1px, transparent 1.4px);
+  background-size:auto, auto, auto, 22px 22px, 44px 44px;
+  background-position:0 0, 0 0, 0 0, 0 0, 11px 11px;
+  border-color:rgba(139,92,246,.28);
+  box-shadow:inset 0 0 70px rgba(139,92,246,.04);
+}
+[data-theme="dark"] .map-box[data-map-style="candy"]{
   background-color:#070d1a;
   background-image:
     radial-gradient(620px 320px at 10% -10%, rgba(139,92,246,.24), transparent 62%),
@@ -246,9 +261,7 @@ body{
     radial-gradient(420px 260px at 82% -14%, rgba(236,72,153,.10), transparent 60%),
     radial-gradient(circle at 1px 1px, rgba(167,139,250,.24) 1px, transparent 1.4px),
     radial-gradient(circle at 1px 1px, rgba(56,189,248,.12) 1px, transparent 1.4px);
-  background-size:auto, auto, auto, 22px 22px, 44px 44px;
-  background-position:0 0, 0 0, 0 0, 0 0, 11px 11px;
-  border-color:rgba(139,92,246,.30);
+  border-color:rgba(139,92,246,.36);
   box-shadow:inset 0 0 90px rgba(2,8,20,.62), inset 0 0 26px rgba(139,92,246,.07);
 }
 .map-box[data-map-style="minimal"]{

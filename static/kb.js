@@ -1846,8 +1846,9 @@
       emphasisInk: dark ? '#f1f5ff' : '#0f172a',
       selectColor: dark ? '#fde68a' : '#7c3aed',
       branch: candyDot,
+      /* 糖果样式下，二级及以下节点统一用正文墨色和同样的字号，叶子不再泛灰。 */
       labelColor: function (depth, i) {
-        return depth <= 1 ? candyText(i) : (depth === 2 ? ink : muted);
+        return depth <= 1 ? candyText(i) : ink;
       },
       edge: function () {
         return { color: candyLine, width: 1.3, opacity: 1, curveness: 0 };
@@ -1855,7 +1856,7 @@
       label: function (depth, isLeaf, color) {
         return { position: 'right', align: 'left',
                  verticalAlign: 'middle', distance: 0,
-                 fontSize: depth <= 1 ? 14 : (depth === 2 ? 12.8 : 12.2),
+                 fontSize: depth <= 1 ? 14 : 12.8,
                  fontWeight: depth <= 1 ? 700 : 400,
                  /* 给文字垫一层和画布同色的底，直角连线从背后穿过时不会压字。 */
                  backgroundColor: dark ? '#0a0f1e' : field,
@@ -4678,6 +4679,8 @@
 
   function setFull(on) {
     document.body.classList.toggle('kb-full', !!on);
+    /* 进入全屏默认收起右侧对话/原文面板，让导图独占整屏；点「显示对话」再展开。 */
+    document.body.classList.toggle('kb-full-chat-off', !!on);
     var btn = $('kbMapFullBtn');
     if (btn) {
       btn.textContent = on ? '退出全屏' : '全屏';
