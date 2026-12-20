@@ -13,6 +13,8 @@
 # 页面上的每个按钮对应一个接口：
 #   GET  /db/api/overview                  库信息 + 表清单 + 每张表行数
 #   GET  /db/api/table?name=&limit=&offset=  翻某张表的数据（含结构 / 索引）
+#   GET  /db/api/vectors                   知识库向量库概览 + 向量块列表
+#   GET  /db/api/vector?chunk_id=          单条向量的完整数值与统计
 #   POST /db/api/query                     跑一条只读 SQL
 #   GET  /db/api/export?name=              把某张表导成 CSV
 #   POST /db/api/export                    把查询结果导成 CSV
@@ -20,7 +22,9 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import io
+import math
 import os
 import sqlite3
 import tempfile
@@ -32,6 +36,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
+import kb_vectors
+import model_config
 import storage
 
 router = APIRouter()
@@ -42,6 +48,15 @@ MAX_ROWS = 500          # 单次最多返回 / 导出多少行
 DEFAULT_LIMIT = 50      # 翻表默认一页多少行
 MAX_SQL_LEN = 4000      # SQL 最长多少字
 OK_HEADS = ('select', 'with', 'explain')   # 只放行这三类语句
+_VEC_SORT = {           # 向量列表可排序字段 → 真实 SQL 表达式（白名单）
+    'id': 'c.id',
+    'doc': 'COALESCE(d.title, d.filename, c.doc_id)',
+    'seq': 'c.seq',
+    'model': 'c.emb_model',
+    'dim': 'c.emb_dim',
+    'chars': 'c.char_len',
+    'bytes': 'length(c.embedding)',
+}
 
 _FALLBACK = (
     '<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8">'
@@ -88,6 +103,13 @@ def _tables(conn) -> list:
         "SELECT name FROM sqlite_master WHERE type IN ('table','view') "
         "AND name NOT LIKE 'sqlite_%' ORDER BY name")
     return [r['name'] for r in rows]
+
+
+def _has_table(conn, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name = ?",
+        (name,)).fetchone()
+    return row is not None
 
 
 def _columns(conn, table: str) -> list:
@@ -285,6 +307,270 @@ def db_table(name: str = '', limit: int = DEFAULT_LIMIT, offset: int = 0,
         'indexes': indexes, 'ddl': (ddl['sql'] if ddl else '') or '',
         'ms': round((time.perf_counter() - started) * 1000, 1),
     })
+
+# ---------------- 向量库浏览（知识库 kb_chunks.embedding） ----------------
+def _vec_preview(blob, count: int = 8) -> list:
+    """只取前几个浮点数做预览，别把 1024 维全塞进列表 JSON。"""
+    if not blob:
+        return []
+    vals = kb_vectors.unpack_vector(bytes(blob[:count * 4]))
+    return [round(v, 5) for v in vals]
+
+
+def _vec_store_info() -> dict:
+    """只读描述向量存储位置，不主动连接 Milvus（避免浏览页面产生副作用）。"""
+    try:
+        pymilvus = importlib.util.find_spec('pymilvus') is not None
+    except Exception:
+        pymilvus = False
+    milvus_path = kb_vectors.kb_dir() / 'kb_milvus.db'
+    exists = milvus_path.exists()
+    size, mtime = 0, ''
+    if exists:
+        try:
+            st = milvus_path.stat()
+            size = st.st_size
+            mtime = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(st.st_mtime))
+        except OSError:
+            exists = False
+    embed_ready = bool(model_config.embed_ready())
+    return {
+        'requested': kb_vectors.backend_requested(),
+        'pymilvusInstalled': pymilvus,
+        'milvusPath': str(milvus_path),
+        'milvusExists': exists,
+        'milvusBytes': size,
+        'milvusModified': mtime,
+        'current': {
+            'embedReady': embed_ready,
+            'embedModel': model_config.embed_model(),
+            'embedDim': model_config.embed_dim(),
+            'embedMissingHint': '' if embed_ready else model_config.embed_missing_hint(),
+        },
+    }
+
+
+def _vec_stats(conn) -> dict:
+    stats = {'chunks': 0, 'vectors': 0, 'missing': 0, 'docs': 0, 'docsWithVectors': 0,
+             'storageBytes': 0, 'groups': []}
+    if not _has_table(conn, 'kb_chunks'):
+        return stats
+    row = conn.execute(
+        "SELECT COUNT(*) AS chunks, "
+        "COALESCE(SUM(CASE WHEN embedding IS NOT NULL AND length(embedding) >= 4 "
+        "THEN 1 ELSE 0 END), 0) AS vectors, "
+        "COALESCE(SUM(CASE WHEN embedding IS NOT NULL THEN length(embedding) ELSE 0 END), 0) "
+        "AS bytes FROM kb_chunks").fetchone()
+    chunks = int(row['chunks'] or 0)
+    vectors = int(row['vectors'] or 0)
+    stats.update({
+        'chunks': chunks,
+        'vectors': vectors,
+        'missing': max(0, chunks - vectors),
+        'storageBytes': int(row['bytes'] or 0),
+    })
+    if _has_table(conn, 'kb_docs'):
+        stats['docs'] = int(conn.execute('SELECT COUNT(*) FROM kb_docs').fetchone()[0] or 0)
+    stats['docsWithVectors'] = int(conn.execute(
+        'SELECT COUNT(DISTINCT doc_id) FROM kb_chunks '
+        'WHERE embedding IS NOT NULL AND length(embedding) >= 4').fetchone()[0] or 0)
+    groups = []
+    for g in conn.execute(
+            'SELECT emb_model AS model, emb_dim AS dim, COUNT(*) AS count, '
+            'COALESCE(SUM(length(embedding)), 0) AS bytes FROM kb_chunks '
+            'WHERE embedding IS NOT NULL AND length(embedding) >= 4 '
+            'GROUP BY emb_model, emb_dim ORDER BY count DESC, dim DESC'):
+        groups.append({
+            'model': str(g['model'] or ''),
+            'dim': int(g['dim'] or 0),
+            'count': int(g['count'] or 0),
+            'bytes': int(g['bytes'] or 0),
+        })
+    stats['groups'] = groups
+    return stats
+
+
+def _vec_documents(conn) -> list:
+    if not _has_table(conn, 'kb_docs'):
+        return []
+    join_sql = ('LEFT JOIN kb_chunks c ON c.doc_id = d.id'
+                if _has_table(conn, 'kb_chunks') else
+                'LEFT JOIN (SELECT NULL AS doc_id) c ON 1 = 0')
+    out = []
+    for r in conn.execute(
+            "SELECT d.id, d.title, d.filename, d.ext, d.user, d.embed_status, "
+            "d.embed_model, d.embed_dim, d.created_at, COUNT(c.id) AS chunks, "
+            "COALESCE(SUM(CASE WHEN c.embedding IS NOT NULL AND length(c.embedding) >= 4 "
+            "THEN 1 ELSE 0 END), 0) AS vectors "
+            "FROM kb_docs d %s GROUP BY d.id ORDER BY d.created_at DESC, d.id DESC" % join_sql):
+        out.append({
+            'id': r['id'],
+            'title': r['title'] or '',
+            'filename': r['filename'] or '',
+            'ext': r['ext'] or '',
+            'user': r['user'] or '',
+            'embedStatus': r['embed_status'] or '',
+            'embedModel': r['embed_model'] or '',
+            'embedDim': int(r['embed_dim'] or 0),
+            'createdAt': r['created_at'] or '',
+            'chunks': int(r['chunks'] or 0),
+            'vectors': int(r['vectors'] or 0),
+        })
+    return out
+
+
+def _vec_row(row) -> dict:
+    blob = row['embedding']
+    has = bool(blob) and len(blob) >= 4
+    return {
+        'id': int(row['id']),
+        'docId': row['doc_id'] or '',
+        'docTitle': row['doc_title'] or row['doc_filename'] or row['doc_id'] or '',
+        'docFilename': row['doc_filename'] or '',
+        'user': row['user'] or '',
+        'seq': int(row['seq'] or 0),
+        'heading': row['heading'] or '',
+        'text': row['text'] or '',
+        'charLen': int(row['char_len'] or 0),
+        'model': row['emb_model'] or '',
+        'dim': int(row['emb_dim'] or 0),
+        'hasVector': has,
+        'vectorLen': (len(blob) // 4) if has else 0,
+        'vectorBytes': len(blob) if blob else 0,
+        'preview': _vec_preview(blob) if has else [],
+    }
+
+
+@router.get('/db/api/vectors')
+def db_vectors(doc_id: str = '', limit: int = DEFAULT_LIMIT, offset: int = 0,
+               order: str = 'id', dir: str = 'asc', q: str = '') -> JSONResponse:
+    """知识库向量库：SQLite 事实源概览 + 向量块翻页，全程只读连接。"""
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_ROWS))
+    offset = max(0, int(offset or 0))
+    order_key = str(order or 'id').strip().lower()
+    if order_key not in _VEC_SORT:
+        order_key = 'id'
+    direction = 'ASC' if str(dir).lower() == 'asc' else 'DESC'
+    keyword = (q or '').strip()
+    doc_filter = (doc_id or '').strip()
+    try:
+        conn = connect_ro()
+    except storage.StorageUnavailable as exc:
+        return _err(_db_error(exc), 500)
+    started = time.perf_counter()
+    try:
+        if not _has_table(conn, 'kb_chunks'):
+            stats = _vec_stats(conn)
+            stats['store'] = _vec_store_info()
+            return JSONResponse({
+                'ok': True, 'table': 'kb_chunks', 'tableExists': False,
+                'stats': stats, 'documents': [], 'rows': [],
+                'total': 0, 'limit': limit, 'offset': offset,
+                'order': order_key, 'dir': direction.lower(),
+                'search': keyword, 'docId': doc_filter,
+                'ms': round((time.perf_counter() - started) * 1000, 1),
+            })
+        stats = _vec_stats(conn)
+        stats['store'] = _vec_store_info()
+        documents = _vec_documents(conn)
+        has_docs = _has_table(conn, 'kb_docs')
+        where, args = [], []
+        if doc_filter:
+            where.append('c.doc_id = ?')
+            args.append(doc_filter)
+        if keyword:
+            like = '%' + keyword + '%'
+            if has_docs:
+                where.append(
+                    "(c.text LIKE ? OR c.heading LIKE ? OR c.emb_model LIKE ? OR "
+                    "c.doc_id LIKE ? OR COALESCE(d.title, '') LIKE ? OR "
+                    "COALESCE(d.filename, '') LIKE ?)")
+                args.extend([like] * 6)
+            else:
+                where.append('(c.text LIKE ? OR c.heading LIKE ? OR c.emb_model LIKE ? OR '
+                             'c.doc_id LIKE ?)')
+                args.extend([like] * 4)
+        where_sql = (' WHERE ' + ' AND '.join(where)) if where else ''
+        base_from = ('FROM kb_chunks c LEFT JOIN kb_docs d ON d.id = c.doc_id'
+                     if has_docs else 'FROM kb_chunks c')
+        total = int(conn.execute(
+            'SELECT COUNT(*) ' + base_from + where_sql, args).fetchone()[0] or 0)
+        select_doc = (", d.title AS doc_title, d.filename AS doc_filename"
+                      if has_docs else
+                      ", '' AS doc_title, '' AS doc_filename")
+        sort_expr = _VEC_SORT[order_key]
+        if not has_docs and order_key == 'doc':
+            sort_expr = 'c.doc_id'
+        sql = (
+            'SELECT c.id, c.doc_id, c.user, c.seq, c.heading, c.text, c.char_len, '
+            'c.embedding, c.emb_dim, c.emb_model' + select_doc + ' ' +
+            base_from + where_sql +
+            ' ORDER BY %s %s, c.id ASC LIMIT ? OFFSET ?' % (sort_expr, direction))
+        raw = conn.execute(sql, args + [limit, offset]).fetchall()
+        rows = [_vec_row(r) for r in raw]
+    except sqlite3.Error as exc:
+        return _err('查询向量库失败：%s' % exc, 500)
+    finally:
+        conn.close()
+    return JSONResponse({
+        'ok': True, 'table': 'kb_chunks', 'tableExists': True,
+        'stats': stats, 'documents': documents, 'rows': rows,
+        'total': total, 'limit': limit, 'offset': offset,
+        'order': order_key, 'dir': direction.lower(),
+        'search': keyword, 'docId': doc_filter,
+        'ms': round((time.perf_counter() - started) * 1000, 1),
+    })
+
+
+@router.get('/db/api/vector')
+def db_vector_detail(chunk_id: str = '') -> JSONResponse:
+    """单条向量详情：完整浮点数值 + 范数 / 最值等统计。"""
+    try:
+        cid = int(str(chunk_id or '').strip())
+    except (TypeError, ValueError):
+        return _err('chunk_id 必须是数字')
+    if cid <= 0:
+        return _err('chunk_id 必须是正整数')
+    try:
+        conn = connect_ro()
+    except storage.StorageUnavailable as exc:
+        return _err(_db_error(exc), 500)
+    try:
+        if not _has_table(conn, 'kb_chunks'):
+            return _err('还没有 kb_chunks 表：先在知识库里上传一份文档。', 404)
+        join = ' LEFT JOIN kb_docs d ON d.id = c.doc_id' if _has_table(conn, 'kb_docs') else ''
+        doc_cols = (', d.title AS doc_title, d.filename AS doc_filename' if join else
+                    ", '' AS doc_title, '' AS doc_filename")
+        row = conn.execute(
+            'SELECT c.id, c.doc_id, c.user, c.seq, c.heading, c.text, c.char_len, '
+            'c.embedding, c.emb_dim, c.emb_model' + doc_cols +
+            ' FROM kb_chunks c' + join + ' WHERE c.id = ?', (cid,)).fetchone()
+        if row is None:
+            return _err('没有编号为 %d 的向量记录' % cid, 404)
+        chunk = _vec_row(row)
+        vector = None
+        if chunk['hasVector']:
+            vals = kb_vectors.unpack_vector(row['embedding'])
+            if vals:
+                norm = math.sqrt(sum(v * v for v in vals))
+                vector = {
+                    'values': [round(v, 7) for v in vals],
+                    'stats': {
+                        'dim': len(vals),
+                        'bytes': chunk['vectorBytes'],
+                        'norm': round(norm, 6),
+                        'min': round(min(vals), 6),
+                        'max': round(max(vals), 6),
+                        'mean': round(sum(vals) / len(vals), 6),
+                        'normalized': abs(norm - 1.0) <= 1e-3,
+                    },
+                }
+    except sqlite3.Error as exc:
+        return _err('读取向量失败：%s' % exc, 500)
+    finally:
+        conn.close()
+    return JSONResponse({'ok': True, 'chunk': chunk, 'vector': vector})
+
 
 def _clean_sql(sql: str) -> str:
     """只读校验：空白 / 超长 / 多条语句 / 非查询语句，全部拦在这里。"""

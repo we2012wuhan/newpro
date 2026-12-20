@@ -9,6 +9,10 @@
     docs: [],
     doc: null,
     messages: [],
+    /* 右侧面板：'chat' AI 提问 | 'source' 原文预览 */
+    rightMode: 'chat',
+    source: null,           // { docId, loading, error, data }
+    sourceSeq: 0,
     tree: null,
     focus: null,          // {id, text, path:[...]}
     chart: null,
@@ -53,7 +57,12 @@
     nodeSource: null,
     nodePanelNodeId: null,
     quiz: null,             // {nodeId, loading, error, questions, index, selected, checked, correct, done}
-    quizSeq: 0
+    quizSeq: 0,
+    /* 右键节点菜单 / 费曼学习法弹窗 */
+    nodeMenu: { open: false, nodeId: null },
+    feyn: null,
+    feynSeq: 0,
+    feynVoiceSeq: null
   };
 
   /* ---------------- 基础工具 ---------------- */
@@ -306,8 +315,11 @@
       S.quiz = null;
       S.quizSeq += 1;
     }
+    if (!opts.keepPanel && S.nodePanelNodeId && S.nodePanelNodeId !== id) {
+      closeNodePanel();
+    }
     updateFocusUI();
-    openNodePanel(id);
+    if (opts.openPanel) { openNodePanel(id); }
     drawChart();
   }
 
@@ -433,14 +445,14 @@
     var hint = $('kbMapHint');
     if (!hint) { return; }
     if (S.recallMode) {
-      hint.textContent = '遮盖自测中：根节点和一级分支保留作提示，其余节点已遮住；先回忆，再单击节点揭晓，然后在右侧面板标记掌握度。';
+      hint.textContent = '遮盖自测中：根节点和一级分支保留作提示，其余节点已遮住；先回忆，再单击节点揭晓，右键节点（或点聚焦条「节点操作」）可标记掌握度或做费曼讲解。';
       return;
     }
     if (S.onlyWeak) {
       hint.textContent = '只看没掌握：只展示标记为「模糊」或「不会」的节点（保留祖先路径作上下文）；再点一次按钮恢复全图。';
       return;
     }
-    hint.textContent = '单击节点：查看原文依据、标记掌握度、分支出题，并作为提问聚焦；再点一次取消；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
+    hint.textContent = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
   }
 
   function updateMasteryUI() {
@@ -479,11 +491,14 @@
     S.nodeSource = null;
     S.quiz = null;
     S.quizSeq += 1;
+    closeNodeMenu();
     closeNodePanel();
     updateFocusUI();
   }
 
   function resetLearningState(mastery) {
+    if (S.feyn && S.feyn.open) { closeFeynman({ force: true }); }
+    closeNodeMenu();
     S.mastery = mastery || {};
     S.masterySeq = {};
     S.onlyWeak = false;
@@ -535,6 +550,11 @@
 
   function openNodePanel(id) {
     if (!S.doc || !S.tree || !S.tree.byId[id]) { return; }
+    closeNodeMenu();
+    if (!S.focus || S.focus.id !== id) {
+      setFocus(id, { force: true, keepPanel: true });
+    }
+    if (!S.focus || S.focus.id !== id) { return; }
     var panel = $('kbNodePanel');
     if (panel) { panel.classList.remove('hide'); }
     var cached = S.sourceCache[id];
@@ -564,6 +584,7 @@
       removedFocus = true;
     }
     if (!removedFocus) { renderNodePanel(); }
+    syncFeynMastery(id);
     updateMasteryUI();
     refreshMapView();
 
@@ -582,6 +603,7 @@
       } else if (S.focus) {
         renderNodePanel();
       }
+      syncFeynMastery(id);
       updateMasteryUI();
       refreshMapView();
     }).catch(function (err) {
@@ -589,6 +611,7 @@
       if (!S.doc || S.doc.id !== docId) { return; }
       if (prev) { S.mastery[id] = prev; } else { delete S.mastery[id]; }
       buildFilterTree();
+      syncFeynMastery(id);
       updateMasteryUI();
       if (S.focus) { renderNodePanel(); }
       refreshMapView();
@@ -746,6 +769,9 @@
       panel.classList.add('hide');
       return;
     }
+    if (panel.classList.contains('hide') && S.nodePanelNodeId !== S.focus.id) {
+      return;
+    }
     var id = S.focus.id;
     var node = S.tree.byId[id];
     var sameNode = S.nodePanelNodeId === id;
@@ -834,6 +860,833 @@
 
     body.scrollTop = prevScroll;
     S.nodePanelNodeId = id;
+  }
+
+  /* ---------------- 导图节点右键菜单 ---------------- */
+  function closeNodeMenu() {
+    var menu = $('kbNodeMenu');
+    if (menu) { menu.classList.add('hide'); }
+    S.nodeMenu = { open: false, nodeId: null };
+  }
+
+  function showNodeMenu(id, x, y) {
+    var menu = $('kbNodeMenu');
+    if (!menu || !S.tree || !S.tree.byId[id]) { return; }
+    if (isNodeMasked(id)) { closeNodeMenu(); return; }
+    var node = S.tree.byId[id];
+    var full = nodePath(id);
+    var title = $('kbNodeMenuTitle');
+    var pathEl = $('kbNodeMenuPath');
+    if (title) { title.textContent = node.text || '（未命名节点）'; }
+    if (pathEl) {
+      pathEl.textContent = full.length > 1 ? full.slice(0, -1).join(' › ') : '根节点';
+      pathEl.title = full.join(' › ');
+    }
+    var branchBtn = $('kbMenuBranch');
+    if (branchBtn) {
+      var kids = node.children || [];
+      branchBtn.classList.toggle('hide', !kids.length);
+      var label = branchBtn.querySelector('strong');
+      if (label) {
+        label.textContent = (node.collapsed ? '展开分支' : '收起分支') + '（' + kids.length + ' 个子节点）';
+      }
+    }
+    menu.classList.remove('hide');
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    var rect = menu.getBoundingClientRect();
+    var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    var left = Math.max(8, Math.min(Number(x) || 0, vw - rect.width - 8));
+    var top = Math.max(8, Math.min(Number(y) || 0, vh - rect.height - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    S.nodeMenu = { open: true, nodeId: id };
+    var first = $('kbMenuFeynman');
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); }
+    }
+  }
+
+  function menuPointFromEvent(p) {
+    var ev = p && p.event;
+    var raw = ev && ev.event ? ev.event : ev;
+    var x = raw ? Number(raw.clientX) : NaN;
+    var y = raw ? Number(raw.clientY) : NaN;
+    if (!isFinite(x) || !isFinite(y)) {
+      var box = $('kbMapBox');
+      if (box) {
+        var rect = box.getBoundingClientRect();
+        x = rect.left + rect.width / 2;
+        y = rect.top + rect.height / 2;
+      } else {
+        x = 100;
+        y = 100;
+      }
+    }
+    return { x: x, y: y };
+  }
+
+  /* ---------------- 费曼学习法弹窗 ---------------- */
+  var FEYNMAN_MAX = 4000;
+  var FEYNMAN_AUD_MAX = 40;
+
+  function feynDraftKey(docId, nodeId) {
+    return 'tb_kb_feyn_draft_' + docId + '_' + nodeId;
+  }
+
+  function readFeynDraft(docId, nodeId) {
+    try {
+      var raw = window.localStorage.getItem(feynDraftKey(docId, nodeId));
+      if (!raw) { return null; }
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== 'object') { return null; }
+      var text = typeof data.text === 'string' ? data.text : '';
+      var audience = typeof data.audience === 'string' ? data.audience : '';
+      if (!text && !audience) { return null; }
+      return {
+        text: text.slice(0, FEYNMAN_MAX),
+        audience: audience.slice(0, FEYNMAN_AUD_MAX)
+      };
+    } catch (e) { return null; }
+  }
+
+  function saveFeynDraft() {
+    var f = S.feyn;
+    if (!f || !f.docId || !f.nodeId) { return; }
+    try {
+      var text = String(f.explanation || '');
+      var audience = String(f.audience || '');
+      if (!text && !audience) {
+        window.localStorage.removeItem(feynDraftKey(f.docId, f.nodeId));
+        return;
+      }
+      window.localStorage.setItem(feynDraftKey(f.docId, f.nodeId), JSON.stringify({
+        text: text, audience: audience
+      }));
+    } catch (e) { /* 忽略本地草稿写入失败 */ }
+  }
+
+  function maxFeynVersion(rounds) {
+    var max = 0;
+    (rounds || []).forEach(function (r) {
+      var v = Number(r && r.version) || 0;
+      if (v > max) { max = v; }
+    });
+    return max;
+  }
+
+  function findFeynRound(rounds, id) {
+    if (!rounds || !id) { return null; }
+    for (var i = 0; i < rounds.length; i++) {
+      if (rounds[i] && rounds[i].id === id) { return rounds[i]; }
+    }
+    return null;
+  }
+
+  function setFeynStep(node, on, done) {
+    if (!node) { return; }
+    node.classList.toggle('on', !!on);
+    node.classList.toggle('done', !!done);
+  }
+
+  function scrollFeynTo(body, target, offset) {
+    if (!body || !target) { return; }
+    var top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+    body.scrollTop = Math.max(0, top - (offset || 12));
+  }
+
+  function closeFeynman(opts) {
+    if (!S.feyn || !S.feyn.open) { return true; }
+    if (!(opts && opts.force) && S.feyn.dirty && !S.feyn.submitting) {
+      var ok = window.confirm('这段讲解还没提交给 AI。关闭后会保留草稿，确定关闭吗？');
+      if (!ok) { return false; }
+    }
+    saveFeynDraft();
+    cancelFeynVoice();
+    S.feynVoiceSeq = null;
+    S.feyn.open = false;
+    S.feynSeq += 1;
+    var mask = $('kbFeynMask');
+    if (mask) { mask.classList.add('hide'); }
+    document.body.classList.remove('kb-feyn-open');
+    S.feyn = null;
+    return true;
+  }
+
+  function openFeynman(id) {
+    if (!S.doc || !S.tree || !S.tree.byId[id]) { return; }
+    closeNodeMenu();
+    if (S.feyn && S.feyn.open) {
+      if (!closeFeynman({ force: true })) { return; }
+    }
+    if (!S.focus || S.focus.id !== id) {
+      setFocus(id, { force: true, keepPanel: true });
+    }
+    if (!S.focus || S.focus.id !== id) { return; }
+    var node = S.tree.byId[id];
+    var full = nodePath(id);
+    S.feynSeq += 1;
+    var seq = S.feynSeq;
+    S.feyn = {
+      open: true, seq: seq, docId: S.doc.id, nodeId: id,
+      nodeText: node.text || '', path: full.slice(0, -1),
+      loading: true, error: '',
+      outline: '', sources: [],
+      rounds: [], card: null,
+      explanation: '', audience: '',
+      submitting: false, errorSubmit: '',
+      cardBusy: false, errorCard: '',
+      activeRoundId: null, feedback: null,
+      dirty: false, showHistory: false
+    };
+    var draft = readFeynDraft(S.doc.id, id);
+    if (draft) {
+      S.feyn.explanation = draft.text || '';
+      S.feyn.audience = draft.audience || '';
+    }
+    var body = $('kbFeynBody');
+    if (body) { body.scrollTop = 0; }
+    document.body.classList.add('kb-feyn-open');
+    renderFeynman();
+    loadFeynmanState(S.doc.id, id, seq);
+  }
+
+  function loadFeynmanState(docId, nodeId, seq) {
+    api('/kb/api/docs/' + encodeURIComponent(docId) + '/feynman?nodeId=' +
+        encodeURIComponent(nodeId)).then(function (data) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      var f = S.feyn;
+      f.loading = false;
+      f.error = '';
+      if (data && data.node) {
+        if (data.node.text) { f.nodeText = String(data.node.text); }
+        if (Array.isArray(data.node.path)) { f.path = data.node.path; }
+      }
+      f.outline = (data && typeof data.outline === 'string') ? data.outline : '';
+      f.sources = (data && Array.isArray(data.sources)) ? data.sources : [];
+      f.rounds = (data && Array.isArray(data.rounds)) ? data.rounds : [];
+      f.card = (data && data.card) || null;
+      var draft = readFeynDraft(docId, nodeId);
+      if (!f.explanation && draft && draft.text) { f.explanation = draft.text; }
+      if (!f.audience && draft && draft.audience) { f.audience = draft.audience; }
+      if (!String(f.explanation || '').trim() && f.rounds.length) {
+        f.explanation = String(f.rounds[0].explanation || '');
+      }
+      if (f.rounds.length) {
+        var keep = findFeynRound(f.rounds, f.activeRoundId);
+        if (!keep) {
+          f.activeRoundId = f.rounds[0].id;
+          f.feedback = f.rounds[0].feedback || null;
+        }
+      }
+      renderFeynman();
+    }).catch(function (err) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      S.feyn.loading = false;
+      S.feyn.error = errMsg(err);
+      renderFeynman();
+    });
+  }
+
+  function retryFeynmanLoad() {
+    var f = S.feyn;
+    if (!f || !f.open) { return; }
+    f.loading = true;
+    f.error = '';
+    renderFeynman();
+    loadFeynmanState(f.docId, f.nodeId, f.seq);
+  }
+
+  function syncFeynMastery(nodeId) {
+    if (!S.feyn || !S.feyn.open || S.feyn.nodeId !== nodeId) { return; }
+    var cur = masteryOf(nodeId);
+    var btns = document.querySelectorAll('#kbFeynBody .feyn-mbtn');
+    Array.prototype.forEach.call(btns, function (btn) {
+      var level = btn.getAttribute('data-level') || '';
+      var on = level === cur;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function feynCiteNodes(num, src) {
+    var wrap = el('span', 'feyn-cite-wrap');
+    var btn = el('button', 'feyn-cite', '[' + num + ']');
+    btn.type = 'button';
+    btn.title = '查看第 ' + num + ' 条原文摘录';
+    btn.setAttribute('aria-label', '查看原文摘录 ' + num);
+    var pop = el('span', 'feyn-cite-box');
+    pop.hidden = true;
+    pop.appendChild(el('span', 'feyn-cite-head',
+      '第 ' + ((Number(src.seq) || 0) + 1) + ' 段' + (src.heading ? ' · ' + src.heading : '')));
+    pop.appendChild(el('span', 'feyn-cite-body', src.text || ''));
+    btn.addEventListener('click', function (ev) {
+      if (ev && ev.stopPropagation) { ev.stopPropagation(); }
+      pop.hidden = !pop.hidden;
+      btn.classList.toggle('on', !pop.hidden);
+    });
+    wrap.appendChild(btn);
+    return { wrap: wrap, pop: pop };
+  }
+
+  function appendFeynRich(parent, text, sources) {
+    var s = String(text || '');
+    if (!s) { return; }
+    var map = {};
+    (sources || []).forEach(function (item) {
+      if (item && item.n != null) { map[Number(item.n)] = item; }
+    });
+    var re = /\[(\d{1,3})\]/g;
+    var last = 0;
+    var m;
+    while ((m = re.exec(s))) {
+      if (m.index > last) {
+        parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      }
+      var num = Number(m[1]);
+      var src = map[num];
+      if (src) {
+        var nodes = feynCiteNodes(num, src);
+        parent.appendChild(nodes.wrap);
+        parent.appendChild(nodes.pop);
+      } else {
+        parent.appendChild(document.createTextNode(m[0]));
+      }
+      last = re.lastIndex;
+    }
+    if (last < s.length) {
+      parent.appendChild(document.createTextNode(s.slice(last)));
+    }
+  }
+
+  function updateFeynSubmitUI() {
+    var f = S.feyn;
+    if (!f) { return; }
+    var ta = $('kbFeynInput');
+    var btn = $('kbFeynSubmit');
+    var count = $('kbFeynCount');
+    var len = ta ? ta.value.length : String(f.explanation || '').length;
+    if (count) { count.textContent = len + ' / ' + FEYNMAN_MAX + ' 字'; }
+    if (!btn) { return; }
+    if (f.submitting) {
+      btn.disabled = true;
+      btn.textContent = '';
+      btn.appendChild(el('span', 'np-spinner'));
+      btn.appendChild(document.createTextNode('AI 正在听你讲…'));
+    } else {
+      btn.disabled = !String(f.explanation || '').trim();
+      btn.textContent = (f.rounds && f.rounds.length) ? '提交这一轮' : '提交给 AI 反馈';
+    }
+  }
+
+  function saveFeynDraftFromInputs() {
+    var f = S.feyn;
+    if (!f) { return; }
+    var ta = $('kbFeynInput');
+    if (ta) { f.explanation = ta.value; }
+    var aud = $('kbFeynAudience');
+    if (aud) { f.audience = aud.value; }
+  }
+
+  function submitFeynman() {
+    var f = S.feyn;
+    if (!f || !f.open || f.submitting) { return; }
+    saveFeynDraftFromInputs();
+    var text = String(f.explanation || '').trim();
+    if (!text) {
+      toast('先写下你的讲解，再让 AI 反馈', true);
+      var ta0 = $('kbFeynInput');
+      if (ta0) { ta0.focus(); }
+      return;
+    }
+    cancelFeynVoice();
+    var docId = f.docId;
+    var nodeId = f.nodeId;
+    var seq = f.seq;
+    var audience = String(f.audience || '').trim().slice(0, FEYNMAN_AUD_MAX);
+    saveFeynDraft();
+    f.submitting = true;
+    f.errorSubmit = '';
+    renderFeynman();
+    postJson('/kb/api/docs/' + encodeURIComponent(docId) + '/feynman', {
+      nodeId: nodeId,
+      explanation: text,
+      audience: audience
+    }).then(function (data) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      var f2 = S.feyn;
+      f2.submitting = false;
+      var round = data && data.round;
+      if (round) {
+        f2.rounds = (f2.rounds || []).filter(function (r) { return r.id !== round.id; });
+        f2.rounds.unshift(round);
+        f2.activeRoundId = round.id;
+        f2.feedback = round.feedback || null;
+      }
+      f2.dirty = false;
+      f2.errorSubmit = '';
+      saveFeynDraft();
+      renderFeynman();
+      toast(round && round.passed
+        ? '这一轮通过啦，可以生成费曼卡片了'
+        : 'AI 反馈好了，按追问再讲一轮吧');
+      setTimeout(function () {
+        if (!S.feyn || S.feyn.seq !== seq) { return; }
+        var body = $('kbFeynBody');
+        var fb = body ? body.querySelector('.feyn-fb') : null;
+        scrollFeynTo(body, fb, 12);
+      }, 30);
+    }).catch(function (err) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      S.feyn.submitting = false;
+      S.feyn.errorSubmit = errMsg(err);
+      saveFeynDraft();
+      renderFeynman();
+      toast('AI 反馈失败：' + errMsg(err), true);
+    });
+  }
+
+  function generateFeynCard() {
+    var f = S.feyn;
+    if (!f || !f.open || f.cardBusy) { return; }
+    saveFeynDraftFromInputs();
+    saveFeynDraft();
+    var docId = f.docId;
+    var nodeId = f.nodeId;
+    var seq = f.seq;
+    f.cardBusy = true;
+    f.errorCard = '';
+    renderFeynman();
+    postJson('/kb/api/docs/' + encodeURIComponent(docId) + '/feynman/card', {
+      nodeId: nodeId
+    }).then(function (data) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      S.feyn.cardBusy = false;
+      S.feyn.card = (data && data.card) || null;
+      S.feyn.errorCard = '';
+      renderFeynman();
+      toast('费曼卡片已生成并保存');
+      setTimeout(function () {
+        if (!S.feyn || S.feyn.seq !== seq) { return; }
+        var body = $('kbFeynBody');
+        var cs = body ? body.querySelector('.feyn-card-sec') : null;
+        scrollFeynTo(body, cs, 12);
+      }, 30);
+    }).catch(function (err) {
+      if (!S.feyn || !S.feyn.open || S.feyn.seq !== seq) { return; }
+      if (S.feyn.docId !== docId || S.feyn.nodeId !== nodeId) { return; }
+      S.feyn.cardBusy = false;
+      S.feyn.errorCard = errMsg(err);
+      renderFeynman();
+      toast('生成费曼卡片失败：' + errMsg(err), true);
+    });
+  }
+
+  function loadFeynRoundForEdit(round) {
+    var f = S.feyn;
+    if (!f || !round) { return; }
+    f.explanation = String(round.explanation || '');
+    f.dirty = true;
+    f.showHistory = true;
+    saveFeynDraft();
+    renderFeynman();
+    var ta = $('kbFeynInput');
+    if (ta) {
+      ta.focus();
+      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* 忽略 */ }
+      var sec = ta.closest ? ta.closest('.feyn-sec') : null;
+      var body = $('kbFeynBody');
+      scrollFeynTo(body, sec, 12);
+    }
+  }
+
+  function renderFeynmanFeedback(body, f) {
+    var round = findFeynRound(f.rounds, f.activeRoundId);
+    var fb = f.feedback || (round && round.feedback) || null;
+    if (!fb) { return; }
+    var passed = !!fb.passed;
+    var sec = el('section', 'feyn-sec feyn-fb ' + (passed ? 'feyn-fb-pass' : 'feyn-fb-fail'));
+    var titleRow = el('div', 'feyn-sec-title-row');
+    titleRow.appendChild(el('div', 'feyn-sec-title',
+      'AI 反馈' + (round ? ' · 第 ' + round.version + ' 轮' : '')));
+    titleRow.appendChild(badge(passed ? '通过' : '再讲一轮', passed ? 'ok' : 'warn'));
+    sec.appendChild(titleRow);
+
+    if (fb.verdict) {
+      var verdict = el('div', 'feyn-verdict');
+      appendFeynRich(verdict, fb.verdict, f.sources);
+      sec.appendChild(verdict);
+    }
+
+    var covered = Array.isArray(fb.covered) ? fb.covered : [];
+    if (covered.length) {
+      sec.appendChild(el('div', 'feyn-group-title', '你讲清楚了'));
+      var ul = el('ul', 'feyn-list');
+      covered.forEach(function (item) {
+        var li = el('li', '');
+        appendFeynRich(li, item, f.sources);
+        ul.appendChild(li);
+      });
+      sec.appendChild(ul);
+    }
+
+    var gaps = Array.isArray(fb.gaps) ? fb.gaps : [];
+    if (gaps.length) {
+      sec.appendChild(el('div', 'feyn-group-title', passed ? '可以再补的细节' : '需要补全与追问'));
+      gaps.forEach(function (gap) {
+        var box = el('div', 'feyn-gap');
+        if (gap && gap.point) {
+          var p = el('div', 'feyn-gap-point');
+          appendFeynRich(p, gap.point, f.sources);
+          box.appendChild(p);
+        }
+        if (gap && gap.question) {
+          var q = el('div', 'feyn-follow');
+          q.appendChild(el('b', '', '追问：'));
+          appendFeynRich(q, gap.question, f.sources);
+          box.appendChild(q);
+        }
+        if (box.childNodes.length) { sec.appendChild(box); }
+      });
+    }
+
+    var jargon = Array.isArray(fb.jargon) ? fb.jargon : [];
+    if (jargon.length) {
+      sec.appendChild(el('div', 'feyn-group-title', '换成人话'));
+      var tags = el('div', 'feyn-tags');
+      jargon.forEach(function (word) {
+        tags.appendChild(el('span', 'feyn-tag', String(word || '')));
+      });
+      sec.appendChild(tags);
+    }
+
+    var mis = Array.isArray(fb.misconceptions) ? fb.misconceptions : [];
+    if (mis.length) {
+      sec.appendChild(el('div', 'feyn-group-title', '理解偏差与纠正'));
+      mis.forEach(function (item) {
+        var box = el('div', 'feyn-mis');
+        appendFeynRich(box, item, f.sources);
+        sec.appendChild(box);
+      });
+    }
+
+    if (passed && !f.card) {
+      sec.appendChild(el('div', 'feyn-sub', '这一轮通过了，可以在下方生成并保存费曼卡片。'));
+    } else if (!passed) {
+      sec.appendChild(el('div', 'feyn-sub', '按上面的追问再讲一轮，把漏洞补上。'));
+    } else if (f.card) {
+      sec.appendChild(el('div', 'feyn-sub', '最新一轮已通过，可以按最新讲述重新生成卡片。'));
+    }
+    body.appendChild(sec);
+  }
+
+  function renderFeynCard(body, f) {
+    var csec = el('section', 'feyn-sec feyn-card-sec');
+    var head = el('div', 'feyn-sec-title-row');
+    head.appendChild(el('div', 'feyn-sec-title', '费曼卡片'));
+    if (f.card) { head.appendChild(badge('已保存', 'ok')); }
+    csec.appendChild(head);
+
+    var latest = f.rounds.length ? f.rounds[0] : null;
+    var canCard = !!(latest && latest.passed);
+    if (f.card) {
+      var c = f.card;
+      if (c.summary) { csec.appendChild(el('div', 'feyn-card-summary', c.summary)); }
+      var addField = function (label, value) {
+        if (!value) { return; }
+        var field = el('div', 'feyn-card-field');
+        field.appendChild(el('div', 'feyn-card-label', label));
+        field.appendChild(el('div', 'feyn-card-text', value));
+        csec.appendChild(field);
+      };
+      addField('大白话解释', c.plain);
+      addField('生活类比', c.analogy);
+      addField('适用边界', c.boundary);
+      var pitfalls = Array.isArray(c.pitfalls) ? c.pitfalls : [];
+      if (pitfalls.length) {
+        var pf = el('div', 'feyn-card-field');
+        pf.appendChild(el('div', 'feyn-card-label', '易错点'));
+        var ul = el('ul', 'feyn-list');
+        pitfalls.forEach(function (item) { ul.appendChild(el('li', '', String(item || ''))); });
+        pf.appendChild(ul);
+        csec.appendChild(pf);
+      }
+      addField('自测问题', c.selfCheck);
+      if (c.audience) { addField('讲给谁听', c.audience); }
+      var foot = el('div', 'feyn-card-foot');
+      foot.appendChild(el('span', 'feyn-card-time',
+        c.updatedAt ? ('更新于 ' + fmtTime(c.updatedAt)) : ''));
+      if (canCard) {
+        var regen = el('button', 'np-btn', f.cardBusy ? '正在重新生成…' : '按最新讲述重新生成');
+        regen.type = 'button';
+        regen.disabled = !!f.cardBusy;
+        if (f.cardBusy) {
+          regen.appendChild(el('span', 'np-spinner'));
+        }
+        regen.addEventListener('click', generateFeynCard);
+        foot.appendChild(regen);
+      }
+      csec.appendChild(foot);
+      if (!canCard) {
+        csec.appendChild(el('div', 'feyn-sub', '最近一轮讲解还没有通过；卡片保留上一次通过的版本，补全后再重新生成。'));
+      }
+    } else if (canCard) {
+      csec.appendChild(el('div', 'feyn-sub',
+        '把刚才讲对的理解压缩成一张卡片：一句话本质、大白话解释、生活类比、适用边界和易错点。'));
+      var gen = el('button', 'np-btn np-btn-main');
+      gen.type = 'button';
+      gen.disabled = !!f.cardBusy;
+      if (f.cardBusy) {
+        gen.appendChild(el('span', 'np-spinner'));
+        gen.appendChild(document.createTextNode('正在生成费曼卡片…'));
+      } else {
+        gen.textContent = '生成费曼卡片';
+      }
+      gen.addEventListener('click', generateFeynCard);
+      csec.appendChild(gen);
+    } else {
+      csec.appendChild(el('div', 'feyn-sub', '先通过一轮讲述，AI 会帮你把理解沉淀成一张费曼卡片。'));
+    }
+    if (f.errorCard) { csec.appendChild(el('div', 'np-err', f.errorCard)); }
+
+    if (f.card || canCard) {
+      var mrow = el('div', 'feyn-mastery-row');
+      mrow.appendChild(el('div', 'feyn-mastery-label', '掌握了？顺手标记这个节点的掌握度（不会自动修改）：'));
+      var cur = masteryOf(f.nodeId);
+      MASTERY_ORDER.forEach(function (level) {
+        var mb = el('button',
+          'np-mbtn feyn-mbtn ' + level + (cur === level ? ' on' : ''), MASTERY_LABEL[level]);
+        mb.type = 'button';
+        mb.setAttribute('data-level', level);
+        mb.setAttribute('aria-pressed', cur === level ? 'true' : 'false');
+        mb.addEventListener('click', function () {
+          if (!S.feyn || S.feyn.nodeId !== f.nodeId) { return; }
+          setMastery(f.nodeId, level);
+        });
+        mrow.appendChild(mb);
+      });
+      csec.appendChild(mrow);
+    }
+    body.appendChild(csec);
+  }
+
+  function renderFeynHistory(body, f) {
+    if (!f.rounds.length) { return; }
+    var hist = document.createElement('details');
+    hist.className = 'feyn-history';
+    if (f.showHistory) { hist.open = true; }
+    hist.addEventListener('toggle', function () {
+      if (S.feyn && S.feyn.open && S.feyn.nodeId === f.nodeId && S.feyn.docId === f.docId) {
+        S.feyn.showHistory = hist.open;
+      }
+    });
+    hist.appendChild(el('summary', '', '历史记录（' + f.rounds.length + ' 轮）'));
+    var list = el('div', 'feyn-hlist');
+    f.rounds.forEach(function (round) {
+      var item = el('div', 'feyn-hitem' + (round.id === f.activeRoundId ? ' on' : ''));
+      var row = el('div', 'feyn-hrow');
+      row.appendChild(el('span', 'feyn-htitle',
+        '第 ' + (round.version || '?') + ' 轮' + (round.createdAt ? ' · ' + fmtTime(round.createdAt) : '')));
+      row.appendChild(badge(round.passed ? '通过' : '未通过', round.passed ? 'ok' : 'warn'));
+      item.appendChild(row);
+      var verdict = round.feedback && round.feedback.verdict;
+      if (verdict) { item.appendChild(el('div', 'feyn-hverdict', verdict)); }
+      var acts = el('div', 'feyn-hacts');
+      if (round.id !== f.activeRoundId) {
+        var viewBtn = el('button', 'np-btn', '看反馈');
+        viewBtn.type = 'button';
+        viewBtn.addEventListener('click', function () {
+          if (!S.feyn || S.feyn.seq !== f.seq) { return; }
+          S.feyn.activeRoundId = round.id;
+          S.feyn.feedback = round.feedback || null;
+          S.feyn.showHistory = true;
+          renderFeynman();
+        });
+        acts.appendChild(viewBtn);
+      }
+      var loadBtn = el('button', 'np-btn', '载入再改');
+      loadBtn.type = 'button';
+      loadBtn.addEventListener('click', function () {
+        if (!S.feyn || S.feyn.seq !== f.seq) { return; }
+        loadFeynRoundForEdit(round);
+      });
+      acts.appendChild(loadBtn);
+      item.appendChild(acts);
+      list.appendChild(item);
+    });
+    hist.appendChild(list);
+    body.appendChild(hist);
+  }
+
+  function renderFeynman() {
+    var mask = $('kbFeynMask');
+    var body = $('kbFeynBody');
+    var f = S.feyn;
+    if (!mask || !body) { return; }
+    if (!f || !f.open) {
+      mask.classList.add('hide');
+      document.body.classList.remove('kb-feyn-open');
+      return;
+    }
+    mask.classList.remove('hide');
+    document.body.classList.add('kb-feyn-open');
+    var mic = $('kbFeynMicBtn');
+    if (mic) { mic.disabled = !!(f.loading || f.error || f.submitting); }
+    var prevScroll = body.scrollTop;
+    var title = $('kbFeynTitle');
+    var pathEl = $('kbFeynPath');
+    if (title) { title.textContent = f.nodeText || '（未命名节点）'; }
+    if (pathEl) {
+      var pathArr = Array.isArray(f.path) ? f.path : [];
+      pathEl.textContent = pathArr.length ? pathArr.join(' › ') : '根节点';
+      pathEl.title = pathArr.concat([f.nodeText || '']).join(' › ');
+    }
+    var bestRound = f.rounds.length ? f.rounds[0] : null;
+    var hasFeedback = !!(f.feedback || f.rounds.length);
+    var hasPassed = !!(bestRound && bestRound.passed);
+    var hasCard = !!f.card;
+    setFeynStep($('kbFeynStep1'), !hasFeedback && !hasCard, hasFeedback || hasCard);
+    setFeynStep($('kbFeynStep2'),
+      hasFeedback && !hasCard && !hasPassed, hasCard || hasPassed);
+    setFeynStep($('kbFeynStep3'), hasPassed && !hasCard, hasCard);
+
+    body.textContent = '';
+    if (f.loading) {
+      var loading = el('div', 'feyn-loading');
+      loading.appendChild(el('span', 'np-spinner'));
+      loading.appendChild(document.createTextNode('正在读取这个节点的费曼学习记录…'));
+      body.appendChild(loading);
+      body.scrollTop = 0;
+      return;
+    }
+    if (f.error) {
+      var errSec = el('div', 'feyn-sec');
+      errSec.appendChild(el('div', 'np-err', '加载费曼记录失败：' + f.error));
+      var retry = el('button', 'np-btn np-btn-main', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', retryFeynmanLoad);
+      errSec.appendChild(retry);
+      body.appendChild(errSec);
+      body.scrollTop = prevScroll;
+      return;
+    }
+
+    /* 原文与分支大纲（先折叠，鼓励先自己讲） */
+    var hint = document.createElement('details');
+    hint.className = 'feyn-hint';
+    hint.appendChild(el('summary', '', '查看原文与分支大纲（先自己讲完再看，效果更好）'));
+    if (f.outline) { hint.appendChild(el('pre', 'feyn-outline', f.outline)); }
+    if (f.sources && f.sources.length) {
+      var srcs = el('div', 'feyn-srcs');
+      f.sources.forEach(function (item) {
+        var box = el('div', 'feyn-src');
+        box.appendChild(el('div', 'feyn-src-head',
+          '[' + item.n + '] 第 ' + ((Number(item.seq) || 0) + 1) + ' 段' +
+          (item.heading ? ' · ' + item.heading : '')));
+        box.appendChild(el('div', 'feyn-src-body', item.text || ''));
+        srcs.appendChild(box);
+      });
+      hint.appendChild(srcs);
+    } else {
+      hint.appendChild(el('div', 'feyn-src-body',
+        '没有找到明显对应的原文段落，可以按导图分支大纲来讲解，或对照整份文档。'));
+    }
+    body.appendChild(hint);
+
+    /* 第 1 步：用户讲解 */
+    var sec = el('section', 'feyn-sec');
+    var nextVersion = maxFeynVersion(f.rounds) + 1;
+    var titleRow = el('div', 'feyn-sec-title-row');
+    titleRow.appendChild(el('div', 'feyn-sec-title', '第 ' + nextVersion + ' 轮：用自己的话讲一遍'));
+    titleRow.appendChild(el('div', 'feyn-sub', '不要先看原文，讲给完全不懂的人听'));
+    sec.appendChild(titleRow);
+    sec.appendChild(el('p', 'feyn-sub',
+      '讲清楚它是什么、为什么重要、怎么用或有什么例子。讲不下去的地方，就是 AI 会追问你的地方。'));
+
+    var ta = document.createElement('textarea');
+    ta.id = 'kbFeynInput';
+    ta.className = 'feyn-textarea';
+    ta.maxLength = FEYNMAN_MAX;
+    ta.rows = 7;
+    ta.placeholder = '例如：这个节点其实是在说……';
+    ta.value = f.explanation || '';
+    ta.disabled = !!f.submitting;
+    ta.setAttribute('aria-label', '你的讲解');
+    ta.addEventListener('input', function () {
+      if (!S.feyn) { return; }
+      S.feyn.explanation = ta.value;
+      S.feyn.dirty = true;
+      saveFeynDraft();
+      updateFeynSubmitUI();
+    });
+    sec.appendChild(ta);
+
+    var aud = el('div', 'feyn-aud');
+    var audLabel = el('label', '', '讲给谁听（可选）');
+    audLabel.setAttribute('for', 'kbFeynAudience');
+    aud.appendChild(audLabel);
+    var audInput = document.createElement('input');
+    audInput.id = 'kbFeynAudience';
+    audInput.type = 'text';
+    audInput.maxLength = FEYNMAN_AUD_MAX;
+    audInput.value = f.audience || '';
+    audInput.placeholder = '例如：10 岁孩子 / 非技术同事 / 面试官';
+    audInput.disabled = !!f.submitting;
+    audInput.addEventListener('input', function () {
+      if (!S.feyn) { return; }
+      S.feyn.audience = audInput.value;
+      saveFeynDraft();
+    });
+    aud.appendChild(audInput);
+    sec.appendChild(aud);
+
+    var acts = el('div', 'feyn-acts');
+    var count = el('span', 'feyn-count', '');
+    count.id = 'kbFeynCount';
+    acts.appendChild(count);
+    var actsRight = el('div', 'feyn-acts-right');
+    var submitBtn = el('button', 'np-btn np-btn-main');
+    submitBtn.id = 'kbFeynSubmit';
+    submitBtn.type = 'button';
+    submitBtn.addEventListener('click', submitFeynman);
+    actsRight.appendChild(submitBtn);
+    acts.appendChild(actsRight);
+    sec.appendChild(acts);
+    if (f.errorSubmit) { sec.appendChild(el('div', 'np-err', f.errorSubmit)); }
+    body.appendChild(sec);
+
+    /* 第 2 步：AI 反馈 / 追问 */
+    if (f.submitting) {
+      var fbLoad = el('div', 'feyn-loading feyn-fb-loading');
+      fbLoad.appendChild(el('span', 'np-spinner'));
+      fbLoad.appendChild(document.createTextNode('AI 正在对照原文检查你的讲解，可能会追问一两个问题…'));
+      body.appendChild(fbLoad);
+    } else if (f.feedback) {
+      renderFeynmanFeedback(body, f);
+    }
+
+    /* 第 3 步：费曼卡片 + 掌握度建议 */
+    renderFeynCard(body, f);
+
+    /* 历史记录 */
+    renderFeynHistory(body, f);
+
+    if (document.activeElement !== ta && document.activeElement !== audInput) {
+      body.scrollTop = prevScroll;
+    }
+    updateFeynSubmitUI();
+    if (!f.rounds.length && !f.submitting) {
+      try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+    }
   }
 
   /* ---------------- ECharts 只读导图 ----------------
@@ -1370,6 +2223,7 @@
     if (!S.chart) {
       S.chart = window.echarts.init(el, null, { renderer: 'canvas' });
       S.chart.on('click', function (p) {
+        closeNodeMenu();
         if (!p || !p.data || !p.data.rawId) { return; }
         var id = String(p.data.rawId);
         if (isNodeMasked(id)) {
@@ -1380,6 +2234,7 @@
         setFocus(id);
       });
       S.chart.on('dblclick', function (p) {
+        closeNodeMenu();
         if (!p || !p.data || !p.data.rawId || !S.tree) { return; }
         var id = String(p.data.rawId);
         var node = S.tree.byId[id];
@@ -1391,6 +2246,26 @@
         }
         if (node.children.length) { node.collapsed = !node.collapsed; }
         setFocus(id, { force: true });
+      });
+      S.chart.on('contextmenu', function (p) {
+        var ev = p && p.event;
+        var nativeEv = ev && ev.event ? ev.event : ev;
+        try {
+          if (nativeEv && nativeEv.preventDefault) { nativeEv.preventDefault(); }
+          if (ev && ev.preventDefault) { ev.preventDefault(); }
+        } catch (e) { /* 忽略 */ }
+        if (!p || !p.data || !p.data.rawId || !S.tree) {
+          closeNodeMenu();
+          return;
+        }
+        var id = String(p.data.rawId);
+        if (!S.tree.byId[id]) { return; }
+        if (isNodeMasked(id)) {
+          closeNodeMenu();
+          return;
+        }
+        var pt = menuPointFromEvent(p);
+        showNodeMenu(id, pt.x, pt.y);
       });
     }
     if (!box || !box.clientWidth) { return false; }
@@ -1489,7 +2364,7 @@
        连线弹簧 / 向心重力迭代，标签只给重要度前 10 的枢纽节点显示，避免拥挤。
      - 默认「核心视图」最多 24 实体 / 36 关系，可一键切到全部（最多 80 / 200）。 */
   var GRAPH_HINT = '单击实体查看详情并高亮一跳关系；双击实体只看它的一跳关系；悬停连线显示关系，点击连线看原文依据；拖动平移，滚轮缩放';
-  var MAP_HINT = '单击节点选中为提问上下文，再点一次取消；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
+  var MAP_HINT = '单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
   var GRAPH_CATS = [
     { name: '概念', color: '#6d7cff' },
     { name: '人物', color: '#f59e0b' },
@@ -1922,6 +2797,7 @@
     };
     updateFocusUI();
     if (window.matchMedia && window.matchMedia('(max-width:1024px)').matches) {
+      setRightMode('chat');
       switchView('chat');
     }
     var input = $('kbAskInput');
@@ -2708,6 +3584,7 @@
     } else if (S.focus) {
       renderNodePanel();
     }
+    if (panel === 'graph') { closeNodeMenu(); }
     var segMap = $('kbSegMap');
     var segGraph = $('kbSegGraph');
     if (segMap) {
@@ -3235,6 +4112,9 @@
     renderMessages();
     updateFocusUI();
     setAskBusy(S.asking);
+    if (S.rightMode === 'source' && (!S.source || S.source.docId !== S.doc.id)) {
+      refreshSourcePane();
+    }
   }
 
   function clearDocView() {
@@ -3245,6 +4125,8 @@
     S.messages = [];
     S.focus = null;
     S.tree = null;
+    resetSourceState();
+    setRightMode('chat');
     resetLearningState(null);
     disposeChart();
     resetGraphState(null);
@@ -3296,7 +4178,10 @@
     var token = S.loadToken;
     stopVoice();
     stopPoll();
+    resetSourceState();
     resetGraphState(null);
+    if (S.feyn && S.feyn.open) { closeFeynman({ force: true }); }
+    closeNodeMenu();
     S.focus = null;
     closeNodePanel();
     updateFocusUI();
@@ -3634,6 +4519,163 @@
     return document.body.classList.contains('kb-full');
   }
 
+  function fullChatOff() {
+    return document.body.classList.contains('kb-full-chat-off');
+  }
+
+  function resetSourceState() {
+    S.source = null;
+    S.sourceSeq += 1;
+  }
+
+  function ensureSourceLoaded(force) {
+    var d = S.doc;
+    if (!d) { return; }
+    if (!force && S.source && S.source.docId === d.id) {
+      if (S.source.loading || S.source.data || S.source.error) { return; }
+    }
+    S.sourceSeq += 1;
+    var seq = S.sourceSeq;
+    var docId = d.id;
+    S.source = { docId: docId, loading: true, error: '', data: null };
+    if (S.rightMode === 'source') { renderSourcePane(); }
+    api('/kb/api/docs/' + encodeURIComponent(docId) + '/source').then(function (data) {
+      if (seq !== S.sourceSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      if (!S.source || S.source.docId !== docId) { return; }
+      S.source.loading = false;
+      S.source.error = '';
+      S.source.data = (data && data.source) || null;
+      if (S.rightMode === 'source') { renderSourcePane(); }
+    }).catch(function (err) {
+      if (seq !== S.sourceSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      if (!S.source || S.source.docId !== docId) { return; }
+      S.source.loading = false;
+      S.source.error = errMsg(err);
+      if (S.rightMode === 'source') { renderSourcePane(); }
+    });
+  }
+
+  function refreshSourcePane() {
+    if (S.rightMode !== 'source') { return; }
+    if (!S.doc) { renderSourcePane(); return; }
+    var src = S.source;
+    if (!src || src.docId !== S.doc.id) {
+      ensureSourceLoaded();
+      return;
+    }
+    renderSourcePane();
+  }
+
+  function renderSourcePane() {
+    var meta = $('kbSourceMeta');
+    var body = $('kbSourceBody');
+    if (!meta || !body) { return; }
+    meta.textContent = '';
+    body.textContent = '';
+    if (!S.doc) {
+      meta.textContent = '还没有选中文档';
+      body.appendChild(el('div', 'source-state', '先在左侧选择或上传一份文档。'));
+      return;
+    }
+    var src = S.source && S.source.docId === S.doc.id ? S.source : null;
+    var data = src && src.data;
+    var title = (data && data.title) || S.doc.title || '未命名文档';
+    var filename = (data && data.filename) || S.doc.filename || '';
+    var chars = data ? (Number(data.charCount) || 0) : (Number(S.doc.charCount) || 0);
+    var truncated = data ? !!data.truncated : !!S.doc.truncated;
+    meta.appendChild(document.createTextNode(title));
+    if (filename && filename !== title) {
+      meta.appendChild(document.createTextNode(' · ' + filename));
+    }
+    meta.appendChild(document.createTextNode(' · ' + chars + ' 字'));
+    if (truncated) {
+      meta.appendChild(el('span', 'source-trunc',
+        ' · 原文档较长，仅保留前 ' + chars + ' 字'));
+    }
+    if (!src || src.loading) {
+      var loading = el('div', 'source-state');
+      loading.appendChild(el('span', 'np-spinner'));
+      loading.appendChild(document.createTextNode('正在读取原文…'));
+      body.appendChild(loading);
+      return;
+    }
+    if (src.error) {
+      var errBox = el('div', 'source-state source-error');
+      errBox.appendChild(document.createTextNode('读取原文失败：' + src.error));
+      var retry = el('button', 'np-btn', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { ensureSourceLoaded(true); });
+      errBox.appendChild(retry);
+      body.appendChild(errBox);
+      return;
+    }
+    var text = data && typeof data.text === 'string' ? data.text : '';
+    if (!text.trim()) {
+      body.appendChild(el('div', 'source-state', '（文档原文为空）'));
+      return;
+    }
+    body.appendChild(el('div', 'source-text', text));
+    body.scrollTop = 0;
+  }
+
+  function setRightMode(mode) {
+    var m = mode === 'source' ? 'source' : 'chat';
+    S.rightMode = m;
+    var chat = $('kbChat');
+    if (chat) { chat.classList.toggle('source-mode', m === 'source'); }
+    var pane = $('kbSourcePane');
+    if (pane) { pane.classList.toggle('hide', m !== 'source'); }
+    var btn = $('kbSourceBtn');
+    if (btn) {
+      btn.classList.toggle('on', m === 'source');
+      btn.setAttribute('aria-pressed', m === 'source' ? 'true' : 'false');
+      btn.title = m === 'source' ? '收起原文预览，回到 AI 提问' : '在右侧预览文档原文';
+    }
+    syncFullChatBtn();
+    if (m === 'source') {
+      if (S.doc) { ensureSourceLoaded(); }
+      renderSourcePane();
+    }
+  }
+
+  function openSourcePreview() {
+    if (isFull() && fullChatOff()) { setFullChat(false); }
+    if (window.TBASR && window.TBASR.recording && window.TBASR.recording()) {
+      try { window.TBASR.cancel(); } catch (e) { /* 忽略 */ }
+    }
+    setRightMode('source');
+    if (!isFull() && window.matchMedia &&
+        window.matchMedia('(max-width:1024px)').matches) {
+      if (S.view !== 'chat') { switchView('chat'); }
+    }
+  }
+
+  function syncFullChatBtn() {
+    var off = fullChatOff();
+    var isSource = S.rightMode === 'source';
+    var what = isSource ? '原文' : '对话';
+    var fullWhat = isSource ? '原文预览' : 'AI 对话';
+    var btn = $('kbFullChatBtn');
+    if (btn) {
+      btn.textContent = off ? ('显示' + what) : ('隐藏' + what);
+      btn.title = off ? ('展开右侧' + fullWhat) : ('折叠右侧' + fullWhat);
+      btn.setAttribute('aria-expanded', off ? 'false' : 'true');
+      btn.classList.toggle('on', !off);
+    }
+    var closeBtn = $('kbFullChatCloseBtn');
+    if (closeBtn) { closeBtn.title = '折叠右侧' + fullWhat; }
+    var srcCloseBtn = $('kbFullSourceCloseBtn');
+    if (srcCloseBtn) { srcCloseBtn.title = '折叠右侧' + fullWhat; }
+  }
+
+  function setFullChat(off) {
+    document.body.classList.toggle('kb-full-chat-off', !!off);
+    syncFullChatBtn();
+    resizeChartSoon();
+  }
+
   function setFull(on) {
     document.body.classList.toggle('kb-full', !!on);
     var btn = $('kbMapFullBtn');
@@ -3641,6 +4683,7 @@
       btn.textContent = on ? '退出全屏' : '全屏';
       btn.classList.toggle('on', !!on);
     }
+    syncFullChatBtn();
     if (on && window.scrollTo) {
       try { window.scrollTo(0, 0); } catch (e) { /* 忽略 */ }
     }
@@ -3664,6 +4707,53 @@
       input: input,
       onError: function (msg) { toast(msg, true); }
     });
+  }
+
+  function cancelFeynVoice() {
+    if (!window.TBASR || !window.TBASR.recording) { return; }
+    if (!S.feyn || S.feynVoiceSeq !== S.feyn.seq) { return; }
+    if (window.TBASR.recording()) {
+      try { window.TBASR.cancel(); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  function appendFeynVoiceText(text) {
+    var f = S.feyn;
+    if (!f || !f.open || f.submitting || f.seq !== S.feynVoiceSeq) { return; }
+    var ta = $('kbFeynInput');
+    if (!ta || ta.disabled) { return; }
+    var cur = ta.value || '';
+    var sep = '';
+    if (cur && !/[\s，。！？、,.!?；;：:]$/.test(cur)) { sep = '，'; }
+    ta.value = cur + sep + text;
+    try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* 忽略 */ }
+    try { ta.focus(); } catch (e) { /* 忽略 */ }
+    try { ta.selectionStart = ta.selectionEnd = ta.value.length; } catch (e) { /* 忽略 */ }
+  }
+
+  function bindFeynMic() {
+    var btn = $('kbFeynMicBtn');
+    var row = $('kbFeynVoiceRow');
+    if (!btn) { return; }
+    if (!window.TBASR) {
+      if (row) { row.classList.add('hide'); }
+      return;
+    }
+    window.TBASR.bind(btn, {
+      onText: function (text) {
+        appendFeynVoiceText(text);
+      },
+      onError: function (msg) {
+        if (S.feyn && S.feyn.open) { toast(msg, true); }
+      }
+    });
+    var orig = btn.onclick;
+    btn.onclick = function (ev) {
+      if (btn.disabled) { return; }
+      if (window.TBASR.busy && window.TBASR.busy()) { return; }
+      S.feynVoiceSeq = (S.feyn && S.feyn.open) ? S.feyn.seq : null;
+      if (orig) { orig.call(btn, ev); }
+    };
   }
 
   function bindEvents() {
@@ -3735,6 +4825,64 @@
     $('kbFocusClear').addEventListener('click', function () {
       clearFocusState();
       if (S.view !== 'graph') { drawChart(); }
+    });
+    var focusMenuBtn = $('kbFocusMenuBtn');
+    if (focusMenuBtn) {
+      focusMenuBtn.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) { e.stopPropagation(); }
+        if (!S.focus || !S.tree || !S.tree.byId[S.focus.id]) { return; }
+        var rect = focusMenuBtn.getBoundingClientRect();
+        showNodeMenu(S.focus.id, rect.left, rect.bottom + 6);
+      });
+    }
+    var menuFeynman = $('kbMenuFeynman');
+    if (menuFeynman) {
+      menuFeynman.addEventListener('click', function () {
+        var id = S.nodeMenu && S.nodeMenu.nodeId;
+        closeNodeMenu();
+        if (id) { openFeynman(id); }
+      });
+    }
+    var menuStudy = $('kbMenuStudy');
+    if (menuStudy) {
+      menuStudy.addEventListener('click', function () {
+        var id = S.nodeMenu && S.nodeMenu.nodeId;
+        closeNodeMenu();
+        if (id) { openNodePanel(id); }
+      });
+    }
+    var menuBranch = $('kbMenuBranch');
+    if (menuBranch) {
+      menuBranch.addEventListener('click', function () {
+        var id = S.nodeMenu && S.nodeMenu.nodeId;
+        closeNodeMenu();
+        if (!id || !S.tree || !S.tree.byId[id]) { return; }
+        if (!S.focus || S.focus.id !== id) {
+          setFocus(id, { force: true });
+        }
+        if (!S.focus || S.focus.id !== id) { return; }
+        var node = S.tree.byId[id];
+        if (!node || !node.children || !node.children.length) { return; }
+        node.collapsed = !node.collapsed;
+        updateFocusUI();
+        drawChart();
+      });
+    }
+    var feynClose = $('kbFeynClose');
+    if (feynClose) {
+      feynClose.addEventListener('click', function () { closeFeynman(); });
+    }
+    var feynMask = $('kbFeynMask');
+    if (feynMask) {
+      feynMask.addEventListener('click', function (e) {
+        if (e.target === feynMask) { closeFeynman(); }
+      });
+    }
+    document.addEventListener('pointerdown', function (e) {
+      if (!S.nodeMenu || !S.nodeMenu.open) { return; }
+      var menu = $('kbNodeMenu');
+      if (menu && e.target && menu.contains(e.target)) { return; }
+      closeNodeMenu();
     });
     $('kbToggleBranchBtn').addEventListener('click', toggleBranch);
     var onlyWeakBtn = $('kbOnlyWeakBtn');
@@ -3808,9 +4956,39 @@
     $('kbMapExpandBtn').addEventListener('click', expandAllBranches);
     $('kbMapCollapseBtn').addEventListener('click', collapseBranches);
     $('kbMapFullBtn').addEventListener('click', function () { setFull(!isFull()); });
+    var fullChatBtn = $('kbFullChatBtn');
+    if (fullChatBtn) {
+      fullChatBtn.addEventListener('click', function () { setFullChat(!fullChatOff()); });
+    }
+    var fullChatCloseBtn = $('kbFullChatCloseBtn');
+    if (fullChatCloseBtn) {
+      fullChatCloseBtn.addEventListener('click', function () { setFullChat(true); });
+    }
+    var sourceBtn = $('kbSourceBtn');
+    if (sourceBtn) {
+      sourceBtn.addEventListener('click', function () {
+        if (isFull() && fullChatOff()) { openSourcePreview(); return; }
+        if (S.rightMode === 'source') {
+          var mobileMap = !isFull() && window.matchMedia &&
+            window.matchMedia('(max-width:1024px)').matches && S.view !== 'chat';
+          if (mobileMap) { openSourcePreview(); return; }
+          setRightMode('chat');
+        } else {
+          openSourcePreview();
+        }
+      });
+    }
+    var sourceBackBtn = $('kbSourceBackBtn');
+    if (sourceBackBtn) {
+      sourceBackBtn.addEventListener('click', function () { setRightMode('chat'); });
+    }
+    var fullSourceCloseBtn = $('kbFullSourceCloseBtn');
+    if (fullSourceCloseBtn) {
+      fullSourceCloseBtn.addEventListener('click', function () { setFullChat(true); });
+    }
     $('kbTabMap').addEventListener('click', function () { switchView('map'); });
     $('kbTabGraph').addEventListener('click', function () { switchView('graph'); });
-    $('kbTabChat').addEventListener('click', function () { switchView('chat'); });
+    $('kbTabChat').addEventListener('click', function () { setRightMode('chat'); switchView('chat'); });
     $('kbSegMap').addEventListener('click', function () {
       if (S.view === 'graph') { switchView('map'); }
     });
@@ -3849,7 +5027,18 @@
     var entityClose = $('kbEntityClose');
     if (entityClose) { entityClose.addEventListener('click', clearGraphSelection); }
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && isFull()) { setFull(false); }
+      if (e.key !== 'Escape') { return; }
+      if (S.feyn && S.feyn.open) {
+        e.preventDefault();
+        closeFeynman();
+        return;
+      }
+      if (S.nodeMenu && S.nodeMenu.open) {
+        e.preventDefault();
+        closeNodeMenu();
+        return;
+      }
+      if (isFull()) { setFull(false); }
     });
 
     var input = $('kbAskInput');
@@ -3863,6 +5052,7 @@
       });
     }
     bindMic();
+    bindFeynMic();
 
     window.addEventListener('tbthemechange', function () {
       if (S.view === 'graph') {
@@ -3871,10 +5061,19 @@
         drawChart();
       }
     });
-    window.addEventListener('resize', resizeChartSoon);
+    window.addEventListener('resize', function () {
+      if (S.nodeMenu && S.nodeMenu.open) { closeNodeMenu(); }
+      resizeChartSoon();
+    });
     var mapEl = $('kbMap');
     if (mapEl) {
       mapEl.addEventListener('wheel', onChartWheel, { passive: false, capture: true });
+      mapEl.addEventListener('wheel', function () {
+        if (S.nodeMenu && S.nodeMenu.open) { closeNodeMenu(); }
+      }, { passive: true });
+      mapEl.addEventListener('contextmenu', function (e) {
+        if (e && e.preventDefault) { e.preventDefault(); }
+      });
     }
     if (window.ResizeObserver) {
       try {

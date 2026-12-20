@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=12">
+<link rel="stylesheet" href="/static/kb.css?v=15">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=2" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -64,7 +64,7 @@
       <section class="card empty" id="kbEmpty">
         <div class="empty-ico">📚</div>
         <h2>上传一份文档，或导入一个网页，开始提问</h2>
-        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）文件，也可以粘贴网页链接直接导入正文。导入后自动生成思维导图；单击导图节点可以聚焦到该分支提问，回答带原文引用，可点开对照原段落。</p>
+        <p>支持 txt / md / markdown / html / pdf / docx / excel（xlsx）文件，也可以粘贴网页链接直接导入正文。导入后自动生成思维导图；单击导图节点可以聚焦到该分支提问，右键节点可使用费曼学习法、标记掌握度、查看原文依据和分支出题，回答带原文引用，可点开对照原段落。</p>
       </section>
 
       <div id="kbDocView" class="hide doc-view mob-map">
@@ -101,10 +101,12 @@
                   <button type="button" class="seg-btn on" id="kbSegMap" role="tab" aria-selected="true">导图</button>
                   <button type="button" class="seg-btn" id="kbSegGraph" role="tab" aria-selected="false">图谱</button>
                 </div>
+                <button type="button" class="tool-btn source-toggle" id="kbSourceBtn" title="在右侧预览文档原文" aria-controls="kbSourcePane" aria-pressed="false">原文预览</button>
                 <button type="button" id="kbSaveMapBtn" class="btn btn-main btn-sm map-only">存到我的导图</button>
                 <a id="kbSavedLink" class="saved-link hide map-only" href="/study-assistant?tab=maps" target="_blank" rel="noopener">已存到我的导图，去查看 ↗</a>
                 <span class="focus-chip hide" id="kbFocusChip">
                   <span class="focus-text" id="kbFocusText"></span>
+                  <button type="button" id="kbFocusMenuBtn" class="chip-btn" title="节点操作：费曼学习法 / 掌握度 / 原文 / 出题" aria-label="节点操作">节点操作</button>
                   <button type="button" id="kbToggleBranchBtn" class="chip-btn hide">收起分支</button>
                   <button type="button" id="kbFocusClear" class="chip-btn" aria-label="取消聚焦">×</button>
                 </span>
@@ -123,6 +125,7 @@
                 <button type="button" class="tool-btn" id="kbMapFitBtn" title="缩放回完整视图">适应窗口</button>
                 <button type="button" class="tool-btn map-only" id="kbMapExpandBtn" title="展开所有分支">展开全部</button>
                 <button type="button" class="tool-btn map-only" id="kbMapCollapseBtn" title="只保留一级分支">收起分支</button>
+                <button type="button" class="tool-btn full-chat-btn" id="kbFullChatBtn" title="折叠右侧 AI 对话" aria-controls="kbChat" aria-expanded="true">隐藏对话</button>
                 <button type="button" class="tool-btn" id="kbMapFullBtn" title="全屏查看导图">全屏</button>
               </div>
             </div>
@@ -154,13 +157,16 @@
                 <button type="button" id="kbMapRetryBtn" class="btn btn-main hide">重试生成</button>
               </div>
             </div>
-            <div class="map-hint" id="kbMapHint">单击节点：查看原文依据、标记掌握度、分支出题，并作为提问聚焦；再点一次取消；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
+            <div class="map-hint" id="kbMapHint">单击节点：聚焦提问，再点一次取消；右键节点（手机点聚焦条「节点操作」）：费曼学习法 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
           </section>
 
           <section class="card chat-card" id="kbChat">
             <div class="chat-head">
               <h3>基于导图提问</h3>
-              <button type="button" id="kbClearChatBtn" class="link-btn">清空对话</button>
+              <div class="chat-head-acts">
+                <button type="button" id="kbFullChatCloseBtn" class="link-btn full-chat-close" title="折叠右侧 AI 对话">收起对话</button>
+                <button type="button" id="kbClearChatBtn" class="link-btn">清空对话</button>
+              </div>
             </div>
             <div class="msgs" id="kbMsgs"></div>
             <div class="composer">
@@ -176,17 +182,72 @@
                 </div>
               </div>
             </div>
+            <div class="source-pane hide" id="kbSourcePane" aria-label="文档原文预览">
+              <div class="chat-head">
+                <h3>原文预览</h3>
+                <div class="chat-head-acts">
+                  <button type="button" class="link-btn" id="kbSourceBackBtn" title="回到 AI 提问">回到提问</button>
+                  <button type="button" class="link-btn full-chat-close" id="kbFullSourceCloseBtn" title="折叠右侧原文预览">收起</button>
+                </div>
+              </div>
+              <div class="source-meta" id="kbSourceMeta"></div>
+              <div class="source-body" id="kbSourceBody" tabindex="0"></div>
+            </div>
           </section>
         </div>
       </div>
     </main>
   </div>
 </div>
+<div class="node-menu hide" id="kbNodeMenu" role="menu" aria-label="节点操作">
+  <div class="nm-head">
+    <div class="nm-title" id="kbNodeMenuTitle"></div>
+    <div class="nm-path" id="kbNodeMenuPath"></div>
+  </div>
+  <button type="button" class="nm-item" id="kbMenuFeynman" role="menuitem">
+    <span class="nm-ico">💡</span>
+    <span class="nm-txt"><strong>费曼学习法</strong><small>先讲一遍，让 AI 找漏洞并追问</small></span>
+  </button>
+  <button type="button" class="nm-item" id="kbMenuStudy" role="menuitem">
+    <span class="nm-ico">🎯</span>
+    <span class="nm-txt"><strong>掌握度 / 原文依据 / 出题</strong><small>标记会 · 模糊 · 不会，看原文，分支出题</small></span>
+  </button>
+  <button type="button" class="nm-item" id="kbMenuBranch" role="menuitem">
+    <span class="nm-ico">🗂</span>
+    <span class="nm-txt"><strong>展开 / 收起分支</strong><small>切换这个节点的子节点</small></span>
+  </button>
+</div>
+
+<div class="feyn-mask hide" id="kbFeynMask" role="dialog" aria-modal="true" aria-labelledby="kbFeynTitle">
+  <div class="feyn-modal">
+    <button type="button" class="entity-close" id="kbFeynClose" aria-label="关闭费曼学习法" title="关闭">×</button>
+    <div class="feyn-head">
+      <div class="feyn-kicker">费曼学习法</div>
+      <h3 id="kbFeynTitle"></h3>
+      <div class="feyn-path" id="kbFeynPath"></div>
+      <div class="feyn-voice" id="kbFeynVoiceRow">
+        <button type="button" id="kbFeynMicBtn" class="mic feyn-mic" aria-label="语音输入讲解" title="语音输入（点一下开始，再点一下结束）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>
+        </button>
+        <span class="feyn-voice-hint">语音输入：点一下开始讲，再点一下结束，文字会填进下面的讲解输入框</span>
+      </div>
+      <div class="feyn-steps" aria-hidden="true">
+        <span class="feyn-step" id="kbFeynStep1">1 先讲</span>
+        <span class="feyn-step-arrow">→</span>
+        <span class="feyn-step" id="kbFeynStep2">2 AI 反馈与追问</span>
+        <span class="feyn-step-arrow">→</span>
+        <span class="feyn-step" id="kbFeynStep3">3 费曼卡片</span>
+      </div>
+    </div>
+    <div class="feyn-body" id="kbFeynBody"></div>
+  </div>
+</div>
+
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
-<script src="/static/kb.js?v=10" defer></script>
+<script src="/static/kb.js?v=13" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

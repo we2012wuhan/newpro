@@ -746,6 +746,38 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_mastery_user ON kb_mastery(user, doc_id)",
+    # 知识库费曼学习法：每轮讲解 + AI 反馈；费曼卡片每节点最多一张
+    """
+    CREATE TABLE IF NOT EXISTS kb_feynman_rounds(
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        doc_id        TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user          TEXT NOT NULL,
+        node_id       TEXT NOT NULL,
+        node_text     TEXT NOT NULL DEFAULT '',
+        version       INTEGER NOT NULL DEFAULT 1,
+        explanation   TEXT NOT NULL,
+        feedback_json TEXT NOT NULL DEFAULT '{}',
+        passed        INTEGER NOT NULL DEFAULT 0,
+        audience      TEXT NOT NULL DEFAULT '',
+        created_at    TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_feynman_rounds_node "
+    "ON kb_feynman_rounds(doc_id, user, node_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS kb_feynman_cards(
+        doc_id     TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user       TEXT NOT NULL,
+        node_id    TEXT NOT NULL,
+        node_text  TEXT NOT NULL DEFAULT '',
+        card_json  TEXT NOT NULL DEFAULT '{}',
+        audience   TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (doc_id, user, node_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_feynman_cards_doc "
+    "ON kb_feynman_cards(doc_id, user)",
 )
 
 

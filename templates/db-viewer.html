@@ -113,6 +113,24 @@ table.grid td.i{color:var(--muted)}
 .msg.ok{background:var(--ok-l);border:1px solid var(--ok-line);color:var(--ok)}
 .msg.err{background:var(--err-l);border:1px solid var(--err-line);color:var(--err)}
 #chart{width:100%;height:340px;margin-top:10px}
+.vec-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;margin:10px 0}
+.vstat{border:1px solid var(--line);border-radius:10px;background:var(--field);padding:9px 12px;min-width:0}
+.vstat .n{font-size:19px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.25;word-break:break-word}
+.vstat .l{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.5}
+.vec-info{margin:8px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.vec-prev{color:var(--muted);font-size:11.5px}
+.vec-open{min-height:28px;padding:0 10px;font-size:12px;border-radius:8px}
+.vec-detail{margin-top:12px;border:1px solid var(--acc-line);border-radius:12px;background:var(--field);padding:13px}
+.vec-detail .card-h{margin-bottom:6px}
+.vec-detail .card-h .btn{margin-left:auto;min-height:28px;padding:0 10px;font-size:12px;border-radius:8px}
+.vec-kv{font-size:12.5px;color:var(--muted);line-height:1.8;word-break:break-word}
+.vec-kv b{color:var(--ink);font-weight:600}
+.vec-text{margin:8px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);
+  font-family:inherit;font-size:13px;line-height:1.75;white-space:pre-wrap;word-break:break-word;
+  max-height:220px;overflow:auto}
+.vec-values{margin:8px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);
+  font-family:var(--mono);font-size:11.5px;line-height:1.75;white-space:pre-wrap;word-break:break-all;
+  max-height:280px;overflow:auto;color:var(--text)}
 details.ddl{margin-top:10px;font-size:12.5px}
 details.ddl summary{cursor:pointer;color:var(--muted)}
 details.ddl pre{margin:8px 0 0;padding:12px;border-radius:10px;background:var(--field);
@@ -162,6 +180,7 @@ details.ddl pre{margin:8px 0 0;padding:12px;border-radius:10px;background:var(--
   <section class="main">
     <div class="tabs">
       <button class="tab on" type="button" data-tab="data">表数据</button>
+      <button class="tab" type="button" data-tab="vectors">向量库</button>
       <button class="tab" type="button" data-tab="sql">SQL 查询</button>
     </div>
 
@@ -191,6 +210,33 @@ details.ddl pre{margin:8px 0 0;padding:12px;border-radius:10px;background:var(--
         <summary>表结构 / 索引</summary>
         <pre id="ddlPre"></pre>
       </details>
+    </div>
+
+    <div class="card" id="paneVectors" hidden>
+      <div class="card-h">向量库 <span class="pill" id="vecHeadPill">—</span></div>
+      <div class="muted">知识库的向量存在 SQLite <code>kb_chunks.embedding</code>（float32 BLOB），这是事实源；Milvus Lite 只是可重建的索引。这里可以看每条向量对应的文档段落和数值。</div>
+      <div class="vec-stats" id="vecStats"></div>
+      <div class="vec-info kv" id="vecInfo"></div>
+      <div class="bar">
+        <select id="vecDoc" style="width:auto;min-width:210px;max-width:100%" aria-label="按文档筛选"></select>
+        <div class="grow"><input type="search" id="vecQ" placeholder="搜文本 / 标题 / 文档名 / 模型"></div>
+        <button class="btn" type="button" id="btnVecSearch">搜索</button>
+        <button class="btn" type="button" id="btnVecReset">重置</button>
+        <button class="btn" type="button" id="btnVecRefresh">刷新</button>
+      </div>
+      <div class="grid-wrap" id="vecGrid"></div>
+      <div class="pager">
+        <span class="muted" id="vecMeta"></span>
+        <button class="btn" type="button" id="btnVecPrev">上一页</button>
+        <button class="btn" type="button" id="btnVecNext">下一页</button>
+        <select id="vecPageSize" style="width:auto">
+          <option value="25">25 条</option>
+          <option value="50" selected>50 条</option>
+          <option value="100">100 条</option>
+          <option value="200">200 条</option>
+        </select>
+      </div>
+      <div class="vec-detail" id="vecDetail" hidden></div>
     </div>
 
     <div class="card" id="paneSql" hidden>
@@ -238,7 +284,9 @@ details.ddl pre{margin:8px 0 0;padding:12px;border-radius:10px;background:var(--
 
 var $ = function(id){ return document.getElementById(id); };
 var S = { tables:[], table:'', page:0, limit:50, q:'', order:'', dir:'desc',
-          data:null, sql:null, chart:null, view:'grid' };
+          data:null, sql:null, chart:null, view:'grid',
+          vectors:null, vecLoaded:false, vecDocs:[], vecDoc:'', vecQ:'',
+          vecPage:0, vecLimit:50, vecOrder:'id', vecDir:'asc', vecDetailSeq:0 };
 
 function esc(v){
   return String(v === null || v === undefined ? '' : v)
@@ -375,6 +423,224 @@ function openTable(name, keepPage){
       (d.indexes && d.indexes.length ? '\n\n索引：' + d.indexes.join('、') : '');
   }).catch(function(e){
     $('dataGrid').innerHTML = '<div class="empty">请求失败：' + esc(e) + '</div>';
+  });
+}
+
+/* ============ 向量库（知识库 kb_chunks.embedding） ============ */
+function vecStatCard(n, label){
+  return '<div class="vstat"><div class="n">' + esc(n) + '</div><div class="l">' + esc(label) + '</div></div>';
+}
+
+function fmtVecPreview(arr){
+  if(!arr || !arr.length){ return ''; }
+  return '[' + arr.map(function(v){ return Number(v).toFixed(5); }).join(', ') + ']';
+}
+
+function fmtVecValues(vals){
+  var lines = [];
+  for(var i = 0; i < vals.length; i += 8){
+    lines.push(vals.slice(i, i + 8).map(function(v){
+      var s = Number(v).toFixed(6);
+      return (v >= 0 ? ' ' : '') + s;
+    }).join('  '));
+  }
+  return lines.join('\n');
+}
+
+function renderVecStats(d){
+  var st = d.stats || {};
+  var store = st.store || {};
+  var cur = store.current || {};
+  var groups = st.groups || [];
+  $('vecHeadPill').textContent = (st.vectors || 0) + ' 条向量';
+  $('vecStats').innerHTML = [
+    vecStatCard(st.vectors || 0, '向量条数'),
+    vecStatCard(st.chunks || 0, '文本块总数'),
+    vecStatCard(st.missing || 0, '未向量化文本块'),
+    vecStatCard((st.docsWithVectors || 0) + ' / ' + (st.docs || 0), '文档（有向量 / 总数）'),
+    vecStatCard(bytes(st.storageBytes || 0), '向量 BLOB 占用')
+  ].join('');
+  var lines = [];
+  if(groups.length){
+    lines.push('<b>已存模型 / 维度</b> ' + groups.map(function(g){
+      return esc(g.model || '未知模型') + ' / ' + esc(g.dim) + ' 维 · ' + esc(g.count) + ' 条';
+    }).join('；'));
+  } else {
+    lines.push('<b>已存模型 / 维度</b> 暂无向量');
+  }
+  lines.push('<b>当前 embed 配置</b> ' + esc(cur.embedModel || '未配置') + ' / ' +
+    esc(cur.embedDim || 0) + ' 维' +
+    (cur.embedReady ? ' · 已就绪' : ' · <span class="pill bad">未就绪</span> ' +
+      esc(cur.embedMissingHint || '')));
+  lines.push('<b>检索后端</b> KB_VECTOR_BACKEND=' + esc(store.requested || 'auto') +
+    ' · SQLite 为事实源');
+  lines.push('<b>Milvus Lite</b> ' + (store.pymilvusInstalled ? '已安装' : '未安装') + ' · ' +
+    (store.milvusExists
+      ? '索引文件 ' + esc(store.milvusPath) + '（' + esc(bytes(store.milvusBytes || 0)) +
+        (store.milvusModified ? '，' + esc(store.milvusModified) : '') + '）'
+      : '尚无索引文件（检索或重建时才会生成）'));
+  $('vecInfo').innerHTML = lines.join('<br>');
+}
+
+function renderVecDocs(docs){
+  var sel = $('vecDoc');
+  S.vecDocs = docs || [];
+  var cur = S.vecDoc;
+  var html = '<option value="">全部文档（' + S.vecDocs.length + '）</option>';
+  var found = false;
+  S.vecDocs.forEach(function(d){
+    if(d.id === cur){ found = true; }
+    var label = (d.title || d.filename || d.id) + ' · ' + d.vectors + '/' + d.chunks + ' 条向量';
+    if(label.length > 72){ label = label.slice(0, 72) + '…'; }
+    html += '<option value="' + esc(d.id) + '">' + esc(label) + '</option>';
+  });
+  sel.innerHTML = html;
+  if(found){ sel.value = cur; } else { sel.value = ''; S.vecDoc = ''; }
+}
+
+function vecGridHtml(d){
+  var rows = d.rows || [];
+  function th(label, key){
+    if(!key){ return '<th>' + esc(label) + '</th>'; }
+    var arrow = d.order === key ? (d.dir === 'asc' ? ' ▲' : ' ▼') : '';
+    return '<th class="sortable" data-vsort="' + esc(key) + '">' + esc(label) + arrow + '</th>';
+  }
+  var head = '<tr>' + th('ID', 'id') + th('文档', 'doc') + th('段落', 'seq') + th('标题', '') +
+    th('模型', 'model') + th('维度', 'dim') + th('文本长度', 'chars') +
+    '<th>文本片段</th><th>向量预览（前 8 维）</th>' + th('字节', 'bytes') +
+    '<th>操作</th></tr>';
+  if(!rows.length){
+    return '<table class="grid"><thead>' + head + '</thead></table>' +
+      '<div class="empty">没有符合条件的向量记录。先在知识库上传文档并完成向量化，这里就会出现内容。</div>';
+  }
+  var body = rows.map(function(r){
+    var full = String(r.text || '').replace(/\s+/g, ' ').trim();
+    var shortText = full.length > 70 ? full.slice(0, 70) + '…' : full;
+    var prev = '—（未向量化）';
+    if(r.hasVector){
+      prev = fmtVecPreview(r.preview);
+      if(!prev){ prev = '[…]'; }
+      else if(r.vectorLen > (r.preview || []).length){
+        prev = prev.slice(0, -1) + ', …]';
+      }
+    }
+    var docTitle = r.docTitle || r.docId;
+    return '<tr>' +
+      '<td class="n">' + esc(r.id) + '</td>' +
+      '<td title="' + esc(docTitle + (r.docFilename ? ' · ' + r.docFilename : '')) + '">' + esc(docTitle) + '</td>' +
+      '<td class="n">' + esc((Number(r.seq) || 0) + 1) + '</td>' +
+      '<td title="' + esc(r.heading || '') + '">' + esc(r.heading || '—') + '</td>' +
+      '<td>' + esc(r.model || '—') + '</td>' +
+      '<td class="n">' + esc(r.dim) + '</td>' +
+      '<td class="n">' + esc(r.charLen) + '</td>' +
+      '<td title="' + esc(full) + '">' + esc(shortText) + '</td>' +
+      '<td class="vec-prev" title="' + esc(prev) + '">' + esc(prev) + '</td>' +
+      '<td class="n">' + esc(r.vectorBytes) + '</td>' +
+      '<td><button class="btn vec-open" type="button" data-id="' + esc(r.id) + '">查看</button></td>' +
+      '</tr>';
+  }).join('');
+  return '<table class="grid"><thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+}
+
+function closeVecDetail(){
+  var box = $('vecDetail');
+  if(!box){ return; }
+  box.hidden = true;
+  box.innerHTML = '';
+  S.vecDetailSeq += 1;
+}
+
+function renderVecDetail(d){
+  var box = $('vecDetail');
+  var c = d.chunk || {};
+  var v = d.vector;
+  var meta = [];
+  meta.push('<b>文档</b> ' + esc(c.docTitle || '—') +
+    (c.docFilename ? '（' + esc(c.docFilename) + '）' : '') +
+    '　<b>文档 ID</b> ' + esc(c.docId || '—'));
+  meta.push('<b>段落</b> 第 ' + ((Number(c.seq) || 0) + 1) + ' 段　<b>标题</b> ' +
+    esc(c.heading || '正文') + '　<b>用户</b> ' + esc(c.user || '—'));
+  meta.push('<b>模型 / 维度</b> ' + esc(c.model || '—') + ' / ' + esc(c.dim) + ' 维' +
+    '（实际 ' + esc(c.vectorLen || 0) + ' 个浮点数，' + esc(bytes(c.vectorBytes || 0)) + '）');
+  if(v && v.stats){
+    var st = v.stats;
+    meta.push('<b>向量统计</b> L2 范数 ' + esc(st.norm) + ' · 最小 ' + esc(st.min) +
+      ' · 最大 ' + esc(st.max) + ' · 均值 ' + esc(st.mean) + ' · ' +
+      (st.normalized ? '<span class="pill ok">已归一化</span>'
+                     : '<span class="pill bad">未归一化</span>'));
+  }
+  var html = '<div class="card-h">向量 #' + esc(c.id) + ' 详情' +
+    '<button class="btn" type="button" id="btnVecDetailClose">关闭</button></div>' +
+    '<div class="vec-kv">' + meta.join('<br>') + '</div>' +
+    '<pre class="vec-text">' + esc(c.text || '') + '</pre>';
+  if(v && v.values && v.values.length){
+    html += '<div class="muted" style="margin-top:8px">向量数值（全部 ' + esc(v.values.length) +
+      ' 维，每行 8 个）</div><pre class="vec-values">' + esc(fmtVecValues(v.values)) + '</pre>';
+  } else {
+    html += '<div class="muted" style="margin-top:8px">这条文本块没有向量（embedding 为空）。</div>';
+  }
+  box.innerHTML = html;
+  $('btnVecDetailClose').onclick = closeVecDetail;
+}
+
+function openVecDetail(id){
+  var box = $('vecDetail');
+  S.vecDetailSeq += 1;
+  var seq = S.vecDetailSeq;
+  box.hidden = false;
+  box.innerHTML = '<div class="muted">读取向量 #' + esc(id) + '…</div>';
+  if(box.scrollIntoView){ try{ box.scrollIntoView({ block:'nearest' }); }catch(e){} }
+  api('/db/api/vector?chunk_id=' + encodeURIComponent(id)).then(function(d){
+    if(seq !== S.vecDetailSeq){ return; }
+    if(!d.ok){
+      box.innerHTML = '<div class="msg err show">' + esc(d.error || '读取失败') + '</div>';
+      return;
+    }
+    renderVecDetail(d);
+  }).catch(function(e){
+    if(seq !== S.vecDetailSeq){ return; }
+    box.innerHTML = '<div class="msg err show">请求失败：' + esc(e) + '</div>';
+  });
+}
+
+function loadVectors(){
+  var url = '/db/api/vectors?limit=' + S.vecLimit +
+    '&offset=' + (S.vecPage * S.vecLimit) +
+    '&order=' + encodeURIComponent(S.vecOrder) +
+    '&dir=' + encodeURIComponent(S.vecDir) +
+    '&q=' + encodeURIComponent(S.vecQ) +
+    '&doc_id=' + encodeURIComponent(S.vecDoc);
+  if(!S.vectors){ $('vecGrid').innerHTML = '<div class="empty">读取中…</div>'; }
+  return api(url).then(function(d){
+    if(!d.ok){
+      $('vecGrid').innerHTML = '<div class="empty">' + esc(d.error || '读取失败') + '</div>';
+      return;
+    }
+    S.vecLoaded = true;
+    S.vectors = d;
+    renderVecStats(d);
+    renderVecDocs(d.documents || []);
+    $('vecGrid').innerHTML = vecGridHtml(d);
+    Array.prototype.forEach.call($('vecGrid').querySelectorAll('th.sortable'), function(th){
+      th.onclick = function(){
+        var c = th.getAttribute('data-vsort');
+        if(S.vecOrder === c){ S.vecDir = (S.vecDir === 'asc' ? 'desc' : 'asc'); }
+        else { S.vecOrder = c; S.vecDir = 'asc'; }
+        S.vecPage = 0;
+        loadVectors();
+      };
+    });
+    Array.prototype.forEach.call($('vecGrid').querySelectorAll('.vec-open'), function(b){
+      b.onclick = function(){ openVecDetail(b.getAttribute('data-id')); };
+    });
+    var from = d.total ? (d.offset + 1) : 0;
+    var to = Math.min(d.offset + d.rows.length, d.total);
+    $('vecMeta').textContent = '第 ' + from + '–' + to + ' 条 / 共 ' + d.total + ' 条 · ' +
+      d.ms + ' ms' + (d.search ? ' · 搜索「' + d.search + '」' : '');
+    $('btnVecPrev').disabled = d.offset <= 0;
+    $('btnVecNext').disabled = (d.offset + d.limit) >= d.total;
+  }).catch(function(e){
+    $('vecGrid').innerHTML = '<div class="empty">请求失败：' + esc(e) + '</div>';
   });
 }
 
@@ -540,7 +806,9 @@ function bind(){
         x.classList.toggle('on', x === t);
       });
       $('paneData').hidden = (name !== 'data');
+      $('paneVectors').hidden = (name !== 'vectors');
       $('paneSql').hidden = (name !== 'sql');
+      if(name === 'vectors' && !S.vecLoaded){ loadVectors(); }
       setTimeout(function(){ if(S.chart){ S.chart.resize(); } }, 0);
     };
   });
@@ -573,6 +841,42 @@ function bind(){
     if(!S.data){ toast('还没有数据'); return; }
     exportCsv(S.data.columns.map(function(c){ return c.name; }), S.data.rows,
               S.data.table + '-' + stamp() + '.csv');
+  };
+
+  $('btnVecSearch').onclick = function(){
+    S.vecQ = $('vecQ').value.trim();
+    S.vecPage = 0;
+    closeVecDetail();
+    loadVectors();
+  };
+  $('vecQ').onkeydown = function(e){
+    if(e.key === 'Enter'){ $('btnVecSearch').onclick(); }
+  };
+  $('btnVecReset').onclick = function(){
+    S.vecDoc = ''; S.vecQ = ''; S.vecOrder = 'id'; S.vecDir = 'asc'; S.vecPage = 0;
+    $('vecQ').value = '';
+    $('vecDoc').value = '';
+    closeVecDetail();
+    loadVectors();
+  };
+  $('btnVecRefresh').onclick = function(){ loadVectors(); };
+  $('btnVecPrev').onclick = function(){
+    if(S.vecPage > 0){ S.vecPage--; closeVecDetail(); loadVectors(); }
+  };
+  $('btnVecNext').onclick = function(){
+    S.vecPage++; closeVecDetail(); loadVectors();
+  };
+  $('vecPageSize').onchange = function(){
+    S.vecLimit = parseInt($('vecPageSize').value, 10) || 50;
+    S.vecPage = 0;
+    closeVecDetail();
+    loadVectors();
+  };
+  $('vecDoc').onchange = function(){
+    S.vecDoc = $('vecDoc').value;
+    S.vecPage = 0;
+    closeVecDetail();
+    loadVectors();
   };
 
   $('btnRun').onclick = runQuery;
