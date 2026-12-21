@@ -799,6 +799,39 @@ SCHEMA = (
     "ON kb_node_notes(doc_id, user, node_id)",
     "CREATE INDEX IF NOT EXISTS idx_kb_node_notes_user "
     "ON kb_node_notes(user, updated_at DESC)",
+    # 知识库提问助手：每份文档一份速览包 + 一组问题（AI 生成题与用户自加题共用 items）。
+    # 重新生成只替换 AI 题（origin='ai'），用户自己添加的题和回答保留。
+    """
+    CREATE TABLE IF NOT EXISTS kb_ask_packs(
+        doc_id       TEXT PRIMARY KEY REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user         TEXT NOT NULL,
+        summary_json TEXT NOT NULL DEFAULT '{}',
+        model        TEXT NOT NULL DEFAULT '',
+        generated_at TEXT NOT NULL DEFAULT '',
+        updated_at   TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS kb_ask_items(
+        id              TEXT PRIMARY KEY,
+        doc_id          TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user            TEXT NOT NULL,
+        seq             INTEGER NOT NULL DEFAULT 0,
+        origin          TEXT NOT NULL DEFAULT 'ai',
+        category        TEXT NOT NULL DEFAULT 'core',
+        question        TEXT NOT NULL,
+        why             TEXT NOT NULL DEFAULT '',
+        hint            TEXT NOT NULL DEFAULT '',
+        ref_points_json TEXT NOT NULL DEFAULT '[]',
+        sources_json    TEXT NOT NULL DEFAULT '[]',
+        user_answer     TEXT NOT NULL DEFAULT '',
+        status          TEXT NOT NULL DEFAULT 'new',
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_ask_items_doc "
+    "ON kb_ask_items(doc_id, user, seq)",
 )
 
 

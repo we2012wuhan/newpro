@@ -278,20 +278,23 @@
   /* ---------------- 错题交接 ---------------- */
 
   var QUIZ_HANDOFF_KEY = 'tb_quiz_animation_brief';
+  var KB_HANDOFF_KEY = 'tb_kb_animation_brief';
 
   function readQuizHandoff() {
     var params = new URLSearchParams(window.location.search);
     var fromQuiz = params.get('from') === 'quiz';
+    var fromKb = params.get('from') === 'kb';
     var auto = params.get('auto') === '1';
     var brief = null;
-    if (fromQuiz) {
+    if (fromQuiz || fromKb) {
+      var handoffKey = fromKb ? KB_HANDOFF_KEY : QUIZ_HANDOFF_KEY;
       try {
-        var raw = sessionStorage.getItem(QUIZ_HANDOFF_KEY);
+        var raw = sessionStorage.getItem(handoffKey);
         if (raw) brief = JSON.parse(raw);
       } catch (e) {
         brief = null;
       }
-      try { sessionStorage.removeItem(QUIZ_HANDOFF_KEY); } catch (e) { /* 忽略 */ }
+      try { sessionStorage.removeItem(handoffKey); } catch (e) { /* 忽略 */ }
       // 交接只用一次，去掉参数，刷新时不会重复自动生成。
       if (window.history && history.replaceState) {
         var url = new URL(window.location.href);
@@ -322,12 +325,21 @@
     state.syncing = false;
 
     if (el.quizHint) {
-      el.quizHint.textContent = '已从「' + (brief.title || '错题') + '」第 ' +
-        (brief.number || 1) + ' 题带入讲解稿，默认白板讲解 · 1 分钟。' +
-        '可以直接生成，也可以改完再生成。';
+      if (brief.source === 'kb') {
+        var docTitle = brief.docTitle || '';
+        var nodeTitle = brief.nodeTitle || brief.title || '节点';
+        el.quizHint.textContent = '已从知识库' +
+          (docTitle ? '「' + docTitle + '」' : '') + '节点「' + nodeTitle +
+          '」带入讲解稿，默认白板讲解 · 1 分钟。' +
+          '可以直接生成，也可以改完再生成。';
+      } else {
+        el.quizHint.textContent = '已从「' + (brief.title || '错题') + '」第 ' +
+          (brief.number || 1) + ' 题带入讲解稿，默认白板讲解 · 1 分钟。' +
+          '可以直接生成，也可以改完再生成。';
+      }
       el.quizHint.hidden = false;
     }
-    setStatus('已带入错题讲解稿，正在自动生成分镜…');
+    setStatus('已带入讲解稿，正在自动生成分镜…');
     return true;
   }
 
