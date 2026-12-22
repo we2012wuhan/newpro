@@ -5,7 +5,8 @@
  * 它和 AI 助手入口并排停靠，AI 面板打开时自动让位。
  * 可以按住拖到任意位置，位置记在 localStorage；双击回到 AI 入口旁边。
  *
- * 隐藏：window.TB_NO_FISH = true 或 <body data-fish-mascot="off">
+ * 隐藏：右键大肥鱼选「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；
+ *       window.TB_NO_FISH = true 或 <body data-fish-mascot="off">
  * 手动喊话：window.TBFishMascot.say('今天也慢慢来～')
  * 做动作：window.TBFishMascot.play('bubbles')
  * 开关动作面板：window.TBFishMascot.menu()
@@ -51,6 +52,14 @@
     return '<div class="actions" id="tb-fish-actions" role="menu" aria-label="大肥鱼动作" hidden>' +
       '<div class="actions-head">想看我做什么？</div>' +
       '<div class="actions-row">' + buttons + '</div></div>';
+  }
+
+  function ctxMarkup() {
+    return '<div class="ctx" id="tb-fish-ctx" role="menu" aria-label="大肥鱼右键菜单" hidden>' +
+      '<div class="ctx-head">大肥鱼</div>' +
+      '<button class="ctx-item" type="button" role="menuitem" data-ctx-action="hide">' +
+      '<span class="ctx-ico" aria-hidden="true">🙈</span><span>隐藏大肥鱼</span></button>' +
+      '<div class="ctx-tip">刷新页面后会重新出现</div></div>';
   }
 
   var CSS = [
@@ -162,6 +171,21 @@
     '66%{transform:rotate(285deg) scale(1.04)}100%{transform:rotate(360deg) scale(1)}}',
     '@keyframes fmSleepy{0%,100%{transform:scale(1)}24%,74%{transform:scaleY(.93) translateY(3px)}}',
     '@keyframes fmMenuIn{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:none}}',
+    '.ctx{position:absolute;right:0;bottom:calc(100% + 12px);z-index:7;width:172px;padding:7px;',
+    'border-radius:14px;background:var(--tb-menu-bg,#ffffff);color:var(--tb-text,#42506a);',
+    'border:1px solid var(--tb-line,#e4e9f1);box-shadow:0 16px 34px -18px rgba(16,24,40,.5);',
+    'pointer-events:auto;transform-origin:bottom right;animation:fmMenuIn .18s ease-out;text-align:left}',
+    '.ctx[hidden]{display:none!important}',
+    '.ctx.left{left:0;right:auto;transform-origin:bottom left}',
+    '.ctx.below{top:calc(100% + 12px);bottom:auto;transform-origin:top right}',
+    '.ctx.below.left{transform-origin:top left}',
+    '.ctx-head{font-size:11px;color:var(--tb-muted,#7e8ca3);letter-spacing:.3px;margin:2px 6px 5px}',
+    '.ctx-item{appearance:none;border:0;background:transparent;width:100%;display:flex;align-items:center;gap:7px;',
+    'padding:8px 9px;border-radius:10px;color:var(--tb-ink,#152033);font:inherit;font-size:12.5px;line-height:1.2;',
+    'cursor:pointer;text-align:left;transition:background .15s ease}',
+    '.ctx-item:hover,.ctx-item:focus-visible{background:var(--tb-hover,rgba(21,32,51,.06));outline:none}',
+    '.ctx-ico{font-size:14px;line-height:1}',
+    '.ctx-tip{font-size:10.5px;line-height:1.4;color:var(--tb-muted,#7e8ca3);margin:5px 6px 1px}',
     '@media(max-width:700px){:host{width:82px;height:110px}.bubble{max-width:158px;font-size:11px;padding:7px 9px}',
     '.actions{width:222px;padding:8px 8px 7px}.actions-row{gap:5px}.act{font-size:11px;padding:7px 8px}}',
     '@media(prefers-reduced-motion:reduce){.pet{animation:none!important}.fx{display:none!important}',
@@ -172,10 +196,11 @@
   var POS_KEY = 'tb_fish_pos_v1';
   var IDLE_TURN_MS = 90000;
   var host = null, root = null, fish = null, bubble = null;
-  var actionsEl = null, fxLayer = null;
+  var actionsEl = null, ctxEl = null, fxLayer = null;
   var noteTimer = 0, pokeTimer = 0, idleTimer = 0, fxClassTimer = 0;
   var view = 'front';
   var actionOpen = false;
+  var ctxOpen = false;
   var petImage = null;
   var reduced = false;
   var lastPoint = 0;
@@ -192,12 +217,13 @@
     root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<style>' + CSS + '</style>' +
       '<button class="fish" type="button" draggable="false" aria-haspopup="menu" aria-expanded="false" ' +
-      'aria-label="点我选个小动作；拖动可以换位置，双击回到 AI 助手旁边">' +
-      '<span class="bubble"></span>' + PET_HTML + '</button>' + actionsMarkup();
+      'aria-label="点我选个小动作；拖动可以换位置，双击回到 AI 助手旁边；右键可以隐藏">' +
+      '<span class="bubble"></span>' + PET_HTML + '</button>' + actionsMarkup() + ctxMarkup();
     fish = root.querySelector('.fish');
     bubble = root.querySelector('.bubble');
     petImage = root.querySelector('.pet-img');
     actionsEl = root.querySelector('.actions');
+    ctxEl = root.querySelector('.ctx');
     fxLayer = root.querySelector('.fx-layer');
     return true;
   }
@@ -404,15 +430,59 @@
     actionsEl.classList.toggle('left', spaceLeft < aw && spaceRight > spaceLeft);
   }
 
+  function syncMenuState() {
+    if (fish) {
+      fish.setAttribute('aria-expanded', (actionOpen || ctxOpen) ? 'true' : 'false');
+    }
+  }
+
+  function placeCtx() {
+    if (!ctxEl || !host || !ctxOpen) { return; }
+    var r = host.getBoundingClientRect();
+    var vh = W.innerHeight || document.documentElement.clientHeight;
+    var vw = W.innerWidth || document.documentElement.clientWidth;
+    var cw = ctxEl.offsetWidth || 172;
+    var ch = ctxEl.offsetHeight || 92;
+    var spaceAbove = r.top - 8;
+    var spaceBelow = vh - r.bottom - 8;
+    var useBelow = spaceAbove < ch && spaceBelow > spaceAbove;
+    ctxEl.classList.toggle('below', useBelow);
+    var spaceLeft = r.right - 6;
+    var spaceRight = vw - r.left - 6;
+    ctxEl.classList.toggle('left', spaceLeft < cw && spaceRight > spaceLeft);
+  }
+
+  function openCtx() {
+    if (!ctxEl) { return; }
+    wake();
+    setView('front');
+    clearTimeout(clickTimer);
+    clearTimeout(noteTimer);
+    closeActions();
+    if (bubble) { bubble.classList.remove('show'); }
+    ctxOpen = true;
+    ctxEl.hidden = false;
+    syncMenuState();
+    placeCtx();
+  }
+
+  function closeCtx() {
+    if (!ctxEl || !ctxOpen) { return; }
+    ctxOpen = false;
+    ctxEl.hidden = true;
+    syncMenuState();
+  }
+
   function openActions() {
     if (!actionsEl) { return; }
     wake();
     setView('front');
     clearTimeout(noteTimer);
+    closeCtx();
     if (bubble) { bubble.classList.remove('show'); }
     actionOpen = true;
     actionsEl.hidden = false;
-    fish.setAttribute('aria-expanded', 'true');
+    syncMenuState();
     placeActions();
     bounce();
   }
@@ -421,11 +491,24 @@
     if (!actionsEl || !actionOpen) { return; }
     actionOpen = false;
     actionsEl.hidden = true;
-    fish.setAttribute('aria-expanded', 'false');
+    syncMenuState();
   }
 
   function toggleActions() {
     if (actionOpen) { closeActions(); } else { openActions(); }
+  }
+
+  function hideFish() {
+    closeCtx();
+    closeActions();
+    clearTimeout(clickTimer);
+    clearTimeout(noteTimer);
+    if (bubble) { bubble.classList.remove('show'); }
+    if (host) { host.style.display = 'none'; }
+  }
+
+  function showFish() {
+    if (host) { host.style.display = 'block'; layout(); }
   }
 
   function runAction(key) {
@@ -513,6 +596,7 @@
   function resetPos(silent, text) {
     clearTimeout(clickTimer);
     closeActions();
+    closeCtx();
     customPos = null;
     try { W.localStorage.removeItem(POS_KEY); } catch (e) { /* 忽略 */ }
     if (host) {
@@ -544,6 +628,7 @@
     clearTimeout(clickTimer);
     clearTimeout(suppressTimer);
     suppressClick = false;
+    closeCtx();
     if (bubble) { bubble.classList.remove('show'); }
     try { fish.setPointerCapture(e.pointerId); } catch (err) { /* 老浏览器 */ }
   }
@@ -633,10 +718,11 @@
     }
     host.setAttribute('data-ready', '');
     if (actionOpen) { placeActions(); }
+    if (ctxOpen) { placeCtx(); }
   }
 
   function cover(open) {
-    if (open) { closeActions(); }
+    if (open) { closeActions(); closeCtx(); }
     if (host) { host.classList.toggle('is-covered', !!open); }
   }
 
@@ -677,17 +763,35 @@
       if (fish) { fish.focus(); }
     });
 
+    fish.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      openCtx();
+    });
+    ctxEl.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-ctx-action]') : null;
+      if (!btn) { return; }
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.getAttribute('data-ctx-action') === 'hide') { hideFish(); }
+    });
+    ctxEl.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' && e.key !== 'Esc') { return; }
+      closeCtx();
+      if (fish) { fish.focus(); }
+    });
+
     // 点面板外面或按 Esc 收起；事件从 shadow DOM 里冒出来时用 composedPath 判断。
     document.addEventListener('pointerdown', function (e) {
-      if (!actionOpen) { return; }
+      if (!actionOpen && !ctxOpen) { return; }
       var path = e.composedPath ? e.composedPath() : [];
       var inside = path.length ? path.indexOf(host) !== -1 : e.target === host;
-      if (!inside) { closeActions(); }
+      if (!inside) { closeActions(); closeCtx(); }
     }, true);
     document.addEventListener('keydown', function (e) {
-      if (!actionOpen) { return; }
+      if (!actionOpen && !ctxOpen) { return; }
       if (e.key !== 'Escape' && e.key !== 'Esc') { return; }
       closeActions();
+      closeCtx();
       if (fish) { fish.focus(); }
     });
 
@@ -746,7 +850,7 @@
     window.addEventListener('orientationchange', layout);
     document.addEventListener('visibilitychange', function () {
       if (host) { host.classList.toggle('sleeping', document.hidden); }
-      if (document.hidden) { closeActions(); }
+      if (document.hidden) { closeActions(); closeCtx(); }
     });
 
     // AI 入口会延迟两次重新定位，鱼跟着对齐
@@ -770,8 +874,8 @@
       play: runAction,
       menu: toggleActions,
       reset: function () { resetPos(false); },
-      hide: function () { closeActions(); if (host) { host.style.display = 'none'; } },
-      show: function () { if (host) { host.style.display = 'block'; layout(); } }
+      hide: hideFish,
+      show: showFish
     };
   }
 

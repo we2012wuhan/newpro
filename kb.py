@@ -10,6 +10,7 @@
 #   POST   /kb/api/docs                       上传文档（multipart file）
 #   POST   /kb/api/docs/from-url              抓取网页 URL 导入文档（JSON url）
 #   GET    /kb/api/docs/{id}                  文档详情（含导图）
+#   PATCH  /kb/api/docs/{id}                  重命名文档（JSON title，最多 120 字）
 #   GET    /kb/api/docs/{id}/source           读取文档原文（右侧原文预览）
 #   DELETE /kb/api/docs/{id}                  删除文档
 #   POST   /kb/api/docs/{id}/map              生成 / 重新生成导图
@@ -4112,6 +4113,32 @@ def kb_doc_get(doc_id: str, request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse({'ok': True, 'doc': _doc_detail(row)})
+
+
+@router.patch('/kb/api/docs/{doc_id}')
+async def kb_doc_rename(doc_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    raw = payload.get('title')
+    if not isinstance(raw, str):
+        return _error('文件名格式不正确。')
+    title = ' '.join(raw.split())
+    if not title:
+        return _error('文件名不能为空。')
+    if len(title) > TITLE_MAX:
+        return _error('文件名最多 %d 个字符。' % TITLE_MAX)
+    try:
+        row = _doc_get(user, doc_id)
+        if not row:
+            return _error('找不到这份文档。', 404)
+        _doc_update(user, doc_id, {'title': title})
+        row = _doc_get(user, doc_id)
+        if not row:
+            return _error('找不到这份文档。', 404)
+        doc = _doc_detail(row)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'doc': doc})
 
 
 @router.delete('/kb/api/docs/{doc_id}')
