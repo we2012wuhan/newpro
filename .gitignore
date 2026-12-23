@@ -46,6 +46,13 @@ _v_*.jpg
 _*.log
 .~*
 
+# ---- 本地缓存 / 导出 / 构建产物（体积大或含隐私/Key，勿上传） ----
+.cache/
+downloads/
+.ipynb_checkpoints/
+docs/_build/
+graphify-out/cache/
+
 # ---- 操作系统文件 ----
 .DS_Store
 Thumbs.db

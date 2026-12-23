@@ -1,0 +1,5 @@
+interface:
+  display_name: "工具箱小工具开发"
+  short_description: "新增或改造「我的工具箱」小工具的固定流程、数据库与编码硬约束"
+  brand_color: "#4B5FCC"
+  default_prompt: "Use $toolbox-tool-dev to 给工具箱新增一个小工具，并按仓库约定写入数据库、补首页卡片和 README。"

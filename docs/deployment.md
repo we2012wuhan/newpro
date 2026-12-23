@@ -1,0 +1,129 @@
+# 部署与运维
+
+## 1. 本地运行
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
+```
+
+默认访问：
+
+```text
+http://127.0.0.1:8000/
+```
+
+## 2. Docker 部署
+
+生产服务器：
+
+```text
+root@123.57.222.118
+```
+
+主要容器：
+
+| 容器 | 说明 |
+| --- | --- |
+| `toolbox` | 本仓库应用，容器端口 8000 |
+| `romantic_easley` | DeepTutor 当前版本 |
+| `romantic_easley_old` | 旧回滚点，保留 |
+
+工具箱 compose 位于：
+
+```text
+/opt/toolbox/docker-compose.yml
+```
+
+持久化数据位于：
+
+```text
+/opt/toolbox/data
+```
+
+## 3. 反向代理
+
+公网域名通过 Caddy 进入，工具箱只从 Caddy 接收请求。应用容器端口不应直接暴露为新的公网入口。
+
+`/video-tools` 的单文件上传上限由应用侧 `VIDEO_MAX_MB`（默认 300 MB）控制，Caddy 默认不限制请求体。如果将来换成 nginx，需要额外配置 `client_max_body_size` 才能传大视频——那属于服务器变更，先说明再动。
+
+## 4. 环境变量
+
+敏感配置只放 `.env` 或服务器环境变量，不进入源码和前端：
+
+- DeepSeek Key、Base URL、模型名；
+- OCR.space Key；
+- GitHub Token；
+- 火山 TTS/ASR/实时语音凭据；
+- 登录账号和签名相关配置。
+
+视频小工具不需要新增 Key：它复用 `imageio-ffmpeg` 自带的 ffmpeg（镜像里已有），只有 `VIDEO_MAX_MB` / `VIDEO_DAILY_JOBS` / `VIDEO_TTL_DAYS` / `VIDEO_MAX_ACTIVE` / `VIDEO_MAX_UPLOADS` / `VIDEO_WAVE_MAX_SECONDS` / `VIDEO_DIR` / `VIDEO_FFMPEG` 这些可选限额和路径变量。音频配图的 AI 背景图复用现有 `/image-gen` 配置和额度，不额外加 Key。
+
+每日笔记不需要新增 Key：图片相关只有 `NOTES_IMAGE_MB`（单张图片上限，默认 10 MB）、`NOTES_TOTAL_MB`（每账号图片总量，默认 2048 MB）和 `NOTES_DIR`（默认 `data/notes/`）三个可选变量；笔记 AI 分析复用已有的文本模型 Key，另有 `NOTES_ANALYSIS_DAILY`（每账号每天生成次数，默认 30）。图片走同一个表单上传接口，Caddy 默认不限制请求体；若换 nginx，同样需要 `client_max_body_size`。
+
+内容实验室需要新增 `REDFOX_API_KEY`（RedFox 控制台按次计费，覆盖小红书 / 抖音 / 快手 / 视频号 / B站 / 公众号 / 今日头条 / 微博 / 知乎 / 百家号 / TikTok / YouTube / Instagram / X 共 14 个平台的搜索，单次约 ¥0.04–0.06；按链接拆解支持其中 10 个平台，单次约 ¥0.04–0.06），并可选配置 `REDFOX_BASE_URL`、`CONTENT_LAB_DAILY_BUDGET`（默认 3 元）、`CONTENT_LAB_CACHE_HOURS`（默认 6 小时）和 `CONTENT_LAB_DOWNLOAD_MAX_MB`（视频下载单文件上限，默认 2048 MB）。Key 只在服务端环境变量里，不进入页面、日志和构建产物；没有 Key 时页面提示未配置，选题库仍可用。预算和缓存只减少重复调用，实际账单以 RedFox 控制台为准。
+
+知识库 `/kb` 复用全站文本模型 Key 生成导图与回答，向量走 OpenAI 兼容 `/embeddings`：需要 `EMBED_API_KEY`（以及可选的 `EMBED_BASE_URL`、`EMBED_MODEL` 默认 SiliconFlow `BAAI/bge-m3`、`EMBED_DIM` 默认 1024）。可选变量：`KB_DIR`（默认 `data/kb/`）、`KB_UPLOAD_MB`（默认 30）、`KB_TEXT_MAX`（默认 200000）、`KB_EMBED_BATCH`（默认 16）、`KB_MAP_INPUT_CHARS`（默认 12000）、`KB_VECTOR_BACKEND`（`auto` / `milvus` / `sqlite`，默认 `auto`）。Linux 服务器上由 `pymilvus` 提供 Milvus Lite 索引，落在 `data/kb/kb_milvus.db`，它只是从 SQLite 回填的可重建索引，删掉后下次检索会自动重建；Windows 或无 `pymilvus` 时自动回退 SQLite 暴力检索，不影响功能。没有 `EMBED_API_KEY` 时退化为纯关键词检索。
+
+具体变量名以 `.env.example` 为准。本文档不记录任何真实 Key。
+
+## 5. 发布流程
+
+本地发布入口：
+
+```powershell
+.\deploy\deploy.ps1
+```
+
+发布链路：
+
+```text
+本地打包
+  -> 上传服务器
+  -> Docker Compose 重建/启动
+  -> 健康检查
+```
+
+发布前必须确认：
+
+- 本地测试通过；
+- 没有把 `.env`、`data`、下载文件打进源码包；
+- 需要数据库变更时已有备份；
+- 用户已明确同意服务器变更；
+- 已说明回滚方式。
+
+## 6. 服务器安全规则
+
+可直接执行的只读操作：
+
+- `docker ps/inspect/logs/images/port`；
+- `df`、`du`、`ls`、`cat`；
+- `systemctl status`；
+- 只读 SQLite 查询；
+- GET/HEAD 探活。
+
+必须先征得同意：
+
+- 容器启动、停止、重启、删除和重命名；
+- 镜像拉取、打标签和删除；
+- 数据卷创建、修改和删除；
+- 上传或覆盖脚本、配置和 `.env`；
+- Compose 重建；
+- 防火墙、安全组、系统服务和 crontab 变更。
+
+## 7. 备份
+
+需要备份：
+
+```text
+/opt/toolbox/data
+/opt/toolbox/.env
+```
+
+DeepTutor 备份位于 `/root/dt-backup/`，不能清理。
+
+## 8. 回滚
+
+- 应用代码回滚不自动删除业务数据。
+- 镜像或容器回滚前保留旧镜像与 Compose 配置。
+- 数据库结构变更前创建备份。
+- 第三方服务变更保留旧 Key 的过渡期，确认新 Key 可用后再禁用旧 Key。

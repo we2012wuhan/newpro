@@ -1,0 +1,315 @@
+# 接口设计
+
+## 1. 接口约定
+
+- 同源请求，不开放跨域访问。
+- 普通 JSON 结果统一包含 `ok`。
+- 失败时返回可读的 `message`、`msg` 或 `detail`。
+- 页面请求未登录时重定向到 `/login`。
+- API 请求未登录时返回 `401 JSON`。
+- 长耗时模型调用使用线程池、SSE 或后台处理，不能阻塞事件循环。
+
+普通成功示例：
+
+```json
+{
+  "ok": true,
+  "result": {}
+}
+```
+
+普通失败示例：
+
+```json
+{
+  "ok": false,
+  "message": "服务端没有配置模型 Key"
+}
+```
+
+## 2. 认证接口
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/login` | 登录页 |
+| GET | `/api/auth/status` | 是否已创建账号 |
+| GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/auth/setup` | 首次创建账号 |
+| POST | `/api/auth/login` | 登录 |
+| POST | `/api/auth/logout` | 退出 |
+| POST | `/api/auth/password` | 修改密码 |
+
+## 3. 工具页面接口
+
+> `/design-assistant?tab=design` 的拖拽画布是纯前端能力，不新增后端接口；草稿保存在浏览器 `localStorage`（`tb_da_canvas_v1`），导入 / 导出都是本机 JSON 文件。
+>
+> `/design-assistant?tab=sense` 的「懂点设计」页签复用既有 `POST /design-sense/api/generate`（SSE），不新增接口。
+
+每个工具通常提供一个页面 GET：
+
+```text
+/ai-chart
+/bill-analysis
+/buy-helper
+/design-assistant
+/video-download
+/goal-split
+/focus
+/reading-practice
+/translator
+/voice-chat
+/image-studio
+/image-gen
+/video-gen
+/article
+/article?tab=ideas
+/video-tools
+/content-lab
+/quiz
+/kanban
+/notes
+/writing-ideas      # 302 -> /article?tab=ideas
+```
+
+以及一个或多个同名前缀 API：
+
+```text
+/<tool>/api/status
+/<tool>/api/<action>
+/<tool>/api/<resource>
+/<tool>/api/<resource>/{id}
+```
+
+例如：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| POST | `/translator/api/translate` | 中英双向翻译 |
+| POST | `/buy-helper/api/analyze` | 比价分析 |
+| GET | `/design-assistant/api/status` | 读取应用状态和当前文本模型 |
+| POST | `/design-assistant/api/generate` | 流式生成拖拽式设计工具架构方案（SSE） |
+| POST | `/design-sense/api/generate` | 流式生成设计学习诊断 |
+| GET | `/3d-lab/api/designs` | 读取参数化 3D 方案 |
+| POST | `/3d-lab/api/designs` | 保存参数化 3D 方案 |
+| DELETE | `/3d-lab/api/designs/{id}` | 删除参数化 3D 方案 |
+| GET | `/sleep/api/presets` | 读取睡前声音预设 |
+| POST | `/sleep/api/presets` | 保存睡前声音预设 |
+| DELETE | `/sleep/api/presets/{id}` | 删除睡前声音预设 |
+| GET | `/sleep/api/audio` | 读取永久音频列表 |
+| POST | `/sleep/api/audio` | 上传永久音频 |
+| GET | `/sleep/api/audio/{id}` | 流式播放永久音频 |
+| DELETE | `/sleep/api/audio/{id}` | 删除未被预设引用的永久音频 |
+| GET | `/image-studio/api/presets` | 读取图片处理方案（只含参数） |
+| GET | `/image-studio/api/presets/{id}` | 读取单条图片处理方案，供 `?r=<id>` 深链 |
+| POST | `/image-studio/api/presets` | 保存图片处理方案 |
+| DELETE | `/image-studio/api/presets/{id}` | 删除图片处理方案 |
+| GET | `/image-gen/api/status` | 文生图是否就绪、可选模型清单、今日额度、风格 / 比例 / 清晰度 |
+| GET | `/image-gen/api/jobs` | 最近 20 个生成任务 |
+| POST | `/image-gen/api/jobs` | 创建异步生成任务，返回 `202`；缺 Key 为 `503`，额度不足为 `429` |
+| GET | `/image-gen/api/jobs/{id}` | 查询任务进度（`queued` / `running` / `succeeded` / `failed`） |
+| DELETE | `/image-gen/api/jobs/{id}` | 删除已结束任务和图片；生成中的任务返回 `409` |
+| GET | `/image-gen/api/jobs/{id}/files/{n}` | 登录后读取第 n 张生成图 |
+| GET | `/video-gen/api/status` | 文生视频是否就绪、可选模型、比例 / 分辨率 / 时长选项、默认值、每日秒数 / 今日已用 / 剩余、活动任务上限、保留天数、参考价格；不返回 Key 和远端任务 ID |
+| GET | `/video-gen/api/jobs` | 最近 20 个文生视频任务（不含 `remote_task_id`） |
+| POST | `/video-gen/api/jobs` | `{prompt, ratio, resolution, duration, generateAudio, watermark, seed, model}` 创建异步任务，返回 `202`；参数非法 `400`，缺 Key `503`，活动任务已满 `409`，今日额度不足 `429` |
+| GET | `/video-gen/api/jobs/{id}` | 查询任务进度（`queued` / `running` / `succeeded` / `failed` / `cancelled` / `expired`）、阶段、错误和成品信息；跨账号 `404` |
+| DELETE | `/video-gen/api/jobs/{id}` | 删除已结束任务和视频文件；排队 / 生成中返回 `409`；不退还已占用的每日秒数 |
+| GET | `/video-gen/api/jobs/{id}/file` | 登录后读取自己的成品 MP4，`inline` 播放，附 UTF-8 文件名；跨账号或文件不存在 `404` |
+| GET | `/article/api/status` | 文章写作就绪状态、可选模型 / 类型 / 语气 / 配图风格（含 Notion、漫画信息图）、今日额度和保留天数 |
+| POST | `/article/api/outline` | 只生成结构化大纲，不落库、不出图；每用户每分钟最多 6 次 |
+| GET | `/article/api/jobs` | 最近 20 个文章任务（不含完整正文） |
+| POST | `/article/api/jobs` | 用确认过的大纲创建异步任务，返回 `202`；可选 `sourceIdea` 记录选题来源；缺模型为 `503`，额度不足为 `429` |
+| GET | `/article/api/jobs/{id}` | 查询任务，含大纲、逐节正文、图片 URL 和导出地址 |
+| POST | `/article/api/jobs/{id}/refine` | 对正文里选中的文字做 `polish` / `expand`，返回预览结果但不落库；每用户每分钟最多 12 次 |
+| POST | `/article/api/jobs/{id}/paragraph` | 保存编辑后的整段正文，重算字数并同步历史摘要；生成中的任务返回 `409` |
+| DELETE | `/article/api/jobs/{id}` | 删除已结束任务、正文和配图；生成中的任务返回 `409` |
+| GET | `/article/api/jobs/{id}/images/{n}` | 登录后读取第 n 张配图 |
+| GET | `/article/api/jobs/{id}/export/html` | 网页版 HTML，`images=url\|relative\|placeholder` |
+| GET | `/article/api/jobs/{id}/export/wechat` | 公众号内联样式 HTML；`fragment=1` 返回可复制片段 |
+| GET | `/article/api/jobs/{id}/export/md` | Markdown 附件 |
+| GET | `/article/api/jobs/{id}/export/zip` | 网页版、公众号版、Markdown、图片和 README 的 ZIP |
+| GET | `/article/api/docs` | 当前账号的智能写作文档摘要（`id / title / rev / chars / created_at / updated_at`），按最近更新倒序；返回 `count`、`limit`，以及图片上限 `imageMaxBytes`（默认 10 MB）和 `imageLimit`（每篇 100 张） |
+| POST | `/article/api/docs` | `{title?, content?}` 新建文档；标题空为「未命名文档」，正文上限 20 万字；超过每账号 100 篇 `409` |
+| GET | `/article/api/docs/{doc_id}` | 读取完整文档（含 `content`）；不存在 / 非法 id / 跨账号 `404` |
+| PATCH | `/article/api/docs/{doc_id}` | `{title?, content?, rev}` 保存标题或正文；缺 `rev` 或没有可改字段 `400`；`rev` 过期 `409` 且带 `conflict:true` 和当前 `item` |
+| DELETE | `/article/api/docs/{doc_id}` | 删除文档及其图片目录；不存在 / 跨账号 `404` |
+| POST | `/article/api/docs/{doc_id}/images` | multipart `file` 上传图片并返回 `item.url / item.markdown / mime / bytes`；只接受按文件头识别为 JPEG / PNG / GIF / WebP 的图片，单张 ≤10 MB、每篇最多 100 张、每篇合计 ≤200 MB；非图片或内容不符 `400`，超大小 `413`，超数量 / 总量 `409`，文档不存在或跨账号 `404` |
+| GET | `/article/api/docs/{doc_id}/images/{name}` | 登录后读取本文档自己的图片，`private` 缓存 + `nosniff`；文件名只接受 32 位十六进制 + 图片后缀，跨账号或非法名 `404` |
+| POST | `/article/api/docs/{doc_id}/refine` | `{action: polish\|rewrite\|expand\|shorten\|custom, text, instruction?, before?, after?}` 对选中文字做 AI 改写，返回建议文本但不落库；`text` 上限 1600 字，`custom` 必须带 200 字以内的 `instruction`，前后文各最多 400 字；缺模型 `503`，模型失败 `502`，每用户每分钟最多 12 次 `429`；返回 `actionLabel / selection / text / truncated / limit` |
+| GET | `/video-tools/api/status` | 视频工具就绪状态（ffmpeg / 编码器）、上传上限、今日额度、保留天数、可用操作；另含音频配图上限 `waveMaxSeconds` 和画幅 / 渐变预设 |
+| POST | `/video-tools/api/uploads` | multipart 流式保存并探测视频或音频，成功后 `201`；格式不对 `400`，超过上限 `413`，素材数已满 `409` |
+| GET | `/video-tools/api/uploads` | 当前账号最近的素材（含 `media` 类型、时长、分辨率、编码、是否有音轨） |
+| POST | `/video-tools/api/backgrounds` | multipart 保存音频配图的背景图（JPG / PNG / WebP，≤12 MB），返回随机文件名；格式或内容不对 `400`，超过上限 `413` |
+| DELETE | `/video-tools/api/uploads/{id}` | 删除素材及其任务行和文件；还有排队 / 运行中任务时 `409` |
+| POST | `/video-tools/api/jobs` | `{uploadId, kind, params}` 创建任务，返回 `202`；`kind` 为 `clip / gif / audio / frames / contact / compress / wave`；参数越界或音频 / 视频类型不匹配 `400`，背景图不存在 `400`，缺 ffmpeg 或存储不可用 `503`，活动任务满 `409`，额度用完 `429` |
+| GET | `/video-tools/api/jobs` | 最近 20 个任务；`?kind=wave` 只回音频配图任务（先取更多再筛，最多 20 条） |
+| GET | `/video-tools/api/jobs/{id}` | 查询任务进度、说明和产物列表 |
+| DELETE | `/video-tools/api/jobs/{id}` | 删除已结束任务和产物；运行中 `409`，跨账号 `404` |
+| GET | `/video-tools/api/jobs/{id}/files/{index}` | 按产物白名单下载；只认已登录账号自己的任务 |
+| GET | `/content-lab/api/status` | 内容实验室状态：RedFox 是否配置、文本模型是否可用、今日预算 / 已花 / 调用次数、缓存时长、选题库计数、内容罗盘、14 个平台的 `id / label / breakdown / dateFiltered / 搜索价 / 详情价`、视频下载平台 / 单次费用 / 大小上限和各接口估算费用；只返回布尔值，不暴露 Key |
+| POST | `/content-lab/api/radar` | `{keyword, platform, days, limit}`；`platform` 为 14 个平台之一（`xiaohongshu / douyin / kuaishou / shipinhao / bilibili / gongzhonghao / jinritoutiao / weibo / zhihu / baijiahao / tiktok / youtube / instagram / x`），`days` 1–30（仅部分平台生效，响应带 `dateFiltered`），`limit` 5–50。返回归一化作品、机会分（含 `reasons`）、热话题、平台提示、缓存 / 费用和预算状态；小红书只取 `articles` 里的关键词命中结果，平台附带的 `latestHotArticles` 热门兜底不会混入列表，只在 `tips` 里说明；参数非法 `400`，额度不足 `429`，RedFox Key 缺失 `503`，上游失败 `502` |
+| GET | `/content-lab/api/history?limit=100` | 机会雷达搜索历史（默认 100，最大 500），按时间倒序；每条含 `platform / platformLabel / keyword / days / limit / resultCount / cached / cost / createdAt`，返回 `history` 和 `total`；缓存命中也会记录 |
+| DELETE | `/content-lab/api/history/{id}` | 删除一条搜索历史；跨账号或不存在 `404` |
+| DELETE | `/content-lab/api/history` | 清空当前账号的全部搜索历史，返回删除条数 |
+| POST | `/content-lab/api/breakdown` | `{url, force}` 拆解作品：`url` 可以是作品链接，也可以是带文字和口号的整段分享文案，服务端自动取其中第一个链接。先按作品 ID 查库，已有拆解且 `force=false` 直接返回（`reused=true`、费用 0）；否则拉 RedFox 详情、调用文本模型并自动入库。支持小红书 / 抖音 / 快手 / 视频号 / B站 / 今日头条 / TikTok / YouTube / Instagram / X；公众号 / 微博 / 知乎 / 百家号只支持雷达搜索和收藏。返回 `item / analysis / llmUsed / llmError / saved / cached / cost`；链接不属于支持平台 `400`，取不到详情 `404`，Key / 模型 / 上游问题分别按状态码返回 |
+| POST | `/content-lab/api/watch-review` | 观众视角观看判断：`{url?, title?, content, comments?, firstTake?, userVerdict, confidence, watched}`。`url` 可以是作品链接或整段分享文案，服务端自动提取第一个链接；`content` 是视频转述 / 字幕 / 摘要，必填 20–6000 字；`userVerdict` 为 `worth / skim / skip`（可空，但前端要求先选），`confidence` 0–100，`watched` 为 `not-yet / partial / done`。有链接时先拉 RedFox 详情（约 ¥0.04–0.06，缓存命中不计费），再调用文本模型按信息增量 / 证据与来源 / 逻辑严谨 / 行动价值四项打分并给优缺点、说服手法、带走结论和该核实的事；服务端会确定性计算「你与 AI」的一致度，并写入 `history`（`tool='watch-judge'`）。返回 `item / review / recordId / saved / cached / cost`；材料太短或链接栏找不到链接 `400`，模型未配置 `503`（不会先扣 RedFox），模型输出无法解析 `502` |
+| GET | `/content-lab/api/watch-reviews?limit=20` | 当前账号的观看判断记录（默认 20，最大 100），按时间倒序；返回 `items` 摘要（标题 / 平台 / 双方结论 / 一致度 / 摘要 / 时间）和 `total` |
+| GET | `/content-lab/api/watch-reviews/{id}` | 读取一条完整观看判断（含四维评分、优缺点、手法、依据和注意）；跨账号、非本工具或不存在 `404` |
+| POST | `/content-lab/api/download` | `{url}` 或 `{text}`（可粘贴整段分享文案）：自动提取第一个链接并识别平台。抖音 / B站 / 小红书 / 快手 / 视频号走 RedFox 专用下载解析接口，微博走实时作品详情取 `videoUrl`；今日头条无下载接口、海外平台需代理，均返回 `400` 并说明原因。返回标题 / 作者 / 时长 / 封面 / 来源链接、短期 `token`、`downloadUrl`、`expiresIn`（2 小时）和本次费用（0.06）。解析结果不写 6 小时缓存，避免签名直链过期；同一账号同时只允许一条解析（`429`），额度不足 `429`，Key 缺失 `503` |
+| GET | `/content-lab/api/download/{token}/file` | 按 token 代理转发视频并作为附件下载；只允许 token 归属账号访问，支持 `Range`，校验上游地址必须是公网 http(s)，默认上限 2048 MB（`CONTENT_LAB_DOWNLOAD_MAX_MB`）；token 过期或跨账号 `404`，上游错误 `502`，超过上限 `413` |
+| GET | `/video-download/api/status` | 独立视频下载工具的状态：RedFox 是否可用、今日预算、下载单价、支持的平台和单条大小上限 |
+| POST | `/video-download/api/parse` | `{url}` 或 `{text}`，参数和错误码与 `/content-lab/api/download` 一致；复用同一套解析核心，返回的 `downloadUrl` 指向 `/video-download/api/file/{token}` |
+| GET | `/video-download/api/file/{token}` | 独立工具的附件转发入口；鉴权、归属校验、`Range` 和大小上限与 `/content-lab/api/download/{token}/file` 完全相同 |
+| GET | `/content-lab/api/items?status=&limit=` | 当前账号选题库（默认最多 100，最大 300），带各状态计数；未知状态 `400` |
+| POST | `/content-lab/api/items` | 手动把雷达候选存入选题库；按 `(platform, itemId)` 去重，已有选题的状态 / 标签 / 备注不会被覆盖；成功 `201` |
+| GET / PATCH / DELETE | `/content-lab/api/items/{id}` | 读取、更新或删除选题；PATCH 只接受 `title / status / tags / note`，`status` 限五种状态，`tags` 必须是数组；跨账号 `404` |
+| GET / PUT | `/content-lab/api/profile` | 读取或保存内容罗盘（`niche / audience / platforms / style / taboo / goal`），只在拆解时作为提示参考 |
+| GET | `/quiz/api/status` | 出题就绪状态、可用题型 / 题量 / 难度和字数上限；只返回布尔值，不暴露 Key |
+| POST | `/quiz/api/generate` | `{topic, material, types, count, level}` 出题；成功返回不含答案的 `quiz`；参数不合法 `400`，缺模型 Key `503`，4 秒内重复请求 `429`，模型返回不可用题目 `502` |
+| GET | `/quiz/api/quizzes?page=1&pageSize=10` | 分页返回当前账号的出题记录摘要（题量、题型、作答次数和最近分数）；`pageSize` 取值 1–50，响应带 `page / pageSize / pages / total / hasPrev / hasNext`，越界页码夹回有效范围 |
+| GET | `/quiz/api/quizzes/{id}` | 一套题的题干和选项、已收藏的题目下标、作答次数；已有作答时附带最后一次判分结果；跨账号 `404` |
+| POST | `/quiz/api/quizzes/{id}/submit` | `{answers:{题目下标: 选项字母或填空文字}}`，服务端本地判分，返回总分、逐题对错、正确答案、解析、错项原因和考点；答错且作答过的题自动进错题库，答对自动移出；不存在的题 `404` |
+| DELETE | `/quiz/api/quizzes/{id}` | 删除当前账号的一套题；错题和收藏的快照保留；跨账号 `404` |
+| GET | `/quiz/api/wrong` | 当前账号的错题库，按最近更新排序；含题干、选项、你的答案、正确答案、解析、是否已收藏，以及来源试卷标题和题号 |
+| DELETE | `/quiz/api/wrong/{id}` | 从错题库移除一条；跨账号 `404` |
+| GET | `/quiz/api/fav` | 当前账号的收藏，按最近收藏排序 |
+| POST | `/quiz/api/fav/toggle` | `{quizId, index}` 切换收藏状态，返回 `{fav:true\|false}`；原题删除后可从错题快照继续切换；找不到题 `404` |
+| DELETE | `/quiz/api/fav/{id}` | 取消一条收藏；跨账号 `404` |
+| POST | `/quiz/api/analysis-brief` | `{sources: both\|wrong\|fav, days: 0\|30\|90, keyword?, purpose: review\|knowledge\|plan}`，合并当前账号的错题和收藏并按 `(quizId, index)` 去重，做时间 / 关键词筛选后返回确定性统计（来源数、重叠数、题型、考点、试卷分布、时间跨度）、代表题目和不超过 6000 字的 `digest`；`digest` 明确标注「当前遗留错题不是历史错误率」，可直接作为 `/article` 的参考资料；参数范围不合法 `400`，存储不可用 `503` |
+| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名、标题 / 备注长度上限和 500 条上限；页面按 `day` 过滤成当天看板 |
+| POST | `/kanban/api/tasks` | `{title, note, status, priority, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 日期不合法 `400`，任务已满 `409` |
+| PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；跨账号 `404` |
+| DELETE | `/kanban/api/tasks/{id}` | 删除一条任务；跨账号 `404` |
+| POST | `/kanban/api/tasks/{id}/start` | 专注台开始计时时调用：待办 → 进行中；已是进行中返回 `changed:false`；已完成返回 `ok:false` 且状态不变；跨账号 `404` |
+| GET | `/study-assistant/api/maps` | 当前账号的导图摘要列表（`id / title / nodeCount / updatedAt / createdAt`），按最近修改倒序，最多 100 张；存储不可用 `503` |
+| POST | `/study-assistant/api/maps` | `{title?, nodes?}` 新建；标题缺省「未命名导图」，`nodes` 缺省一个空节点；标题超过 80 字或结构超限 `400`，满 100 张 `409` |
+| POST | `/study-assistant/api/maps/ai-generate` | `{topic, purpose?, depth?, breadth?}`，让大模型按主题生成一棵导图；`purpose` 取 `learning / project / writing / general`，`depth` 取 `brief / standard / deep`，`breadth` 取 3~6，非法值回落到默认；返回 `{ok, title, nodes, nodeCount, model, elapsed}`，**不落库**；空主题 / 超长主题 `400`，模型未配置 Key、超时、解析失败返回 `{ok:false, message}` |
+| GET | `/study-assistant/api/maps/{id}` | 单张完整导图（含嵌套 `nodes` 与 `rev`）；不存在 / 跨账号 / 非 `study-map` 记录一律 `404` |
+| PATCH | `/study-assistant/api/maps/{id}` | `{patch:{title?, nodes?, rev?}}`，`nodes` 为整棵森林替换；`rev` 过期 `409` 且带 `conflict:true` 与最新 `item`；成功保存 `rev+1`；空 patch / 非法结构 / 空标题 `400` |
+| DELETE | `/study-assistant/api/maps/{id}` | 删除一张导图；不存在 / 跨账号 / 非本工具 `404` |
+| GET | `/notes/api/status` | 笔记上限、日期列表、标签、总条数、图片已用空间和连续记录天数；可选 `today=YYYY-MM-DD` 指定浏览器本地日期，返回 `streak.current` / `longest` / `last` |
+| GET | `/notes/api/month` | 某个月每天的记录条数，给左侧月历热力图用：`month=YYYY-MM`，不传默认本月；格式不对或年份超出 1970–2100 `400` |
+| GET | `/notes/api/notes` | 按 `day` 取当天条目；`q` 搜文字 / 标签、`tag` 精确筛标签、`level` 按重要程度筛选（0 普通 / 1 重要 / 2 关键，可与搜索叠加）；结果按天和时间倒序，最多 300 条 |
+| GET | `/notes/api/notes/{id}` | 单条笔记和图片列表；跨账号 `404` |
+| POST | `/notes/api/notes` | multipart：`content`、`day`、`tags`（JSON 数组或空格分隔）、`importance`（0 普通 / 1 重要 / 2 关键，默认 0）、`images`（最多 9 张）；文字和图片至少有一个；重要程度不合法 `400`；图片类型、单张大小、账号总量超限分别 `400` / `413`；`content` 原样保存，可含 `**加粗**`、`==高亮==`、`==red\|彩色==` 标记，AI 分析和字数统计会先去掉标记 |
+| PUT | `/notes/api/notes/{id}` | multipart：`content`、`day`、`tags`、`importance`（不传保持原值）、`removeImages`（要删的图片 ID JSON 数组）、`images`（新图）；只更新当前账号自己的笔记；`content` 的标记规则同上 |
+| DELETE | `/notes/api/notes/{id}` | 删除笔记、图片元数据和图片文件；跨账号 `404` |
+| GET | `/notes/api/images/{image_id}` | 登录后读取自己笔记的图片；`private` 缓存 + `nosniff`，不返回其他账号的文件 |
+| GET | `/notes/api/analysis` | 日 / 周 / 月分析视图：`period=day\|week\|month`、`date=YYYY-MM-DD`；返回服务端统计、覆盖情况（含历史候选数量）、已有的分析缓存和当日剩余次数，不调用模型；当天未结束时 `meta.partial=true` 并带 `meta.asOf` |
+| POST | `/notes/api/analysis` | `{period, date, force}` 生成分析；返回 strengths / gaps / improvements / nextPlan / connections 等字段；同一周期（含历史候选）没变时直接读缓存，`force=true` 强制重算；没有文字记录 `400`、模型未配置 `503`、当天次数用完 `429` |
+| DELETE | `/notes/api/analysis` | 删除某个周期的分析缓存；笔记本身不动 |
+| GET | `/media/api/status` | 影音库是否已配置 OpenList、根目录、最近播放 / 收藏；只返回状态，不返回云盘凭据 |
+| GET | `/media/api/list?path=` | 列出 OpenList 目录；路径越界 `400`，未配置或连不上 OpenList `503`，单个目录最多 500 项 |
+| GET | `/media/stream?path=` | 经服务端代理媒体流并转发浏览器 `Range`；文件不落本地盘，仅支持 `ALIST_ROOT` 之内的路径 |
+| GET | `/media/api/favorites` / `/media/api/recent` | 当前账号的收藏和最近播放 |
+| POST | `/media/api/favorite` / `/media/api/progress` | 切换收藏、保存播放位置；按登录账号隔离 |
+| GET | `/media/api/resources` | 资源搜索页状态：内置 / 自定义站点、转存是否就绪、令牌来源、默认保存目录、可写挂载、最近转存记录和活动任务数 |
+| GET | `/media/api/resources/saves` | 当前账号最近 20 条转存记录和活动任务数 |
+| GET | `/media/api/resources/save/{id}` | 单条转存记录；跨账号 `404` |
+| POST | `/media/api/resources/save` | `{share_url, share_pwd?, dest?, title?}` 提交转存，返回 `202`；同一分享 + 目标已有活动任务时直接返回已有记录（`200`，`existing=true`）；链接无效 / 目录越界 / 目标为只读 / 缺转存令牌 `400`，活动任务满 2 个 `429`，存储不可用 `503`。任务由后台 worker 依次创建临时分享挂载、复制到目标目录、轮询 OpenList 任务并清理挂载 |
+| DELETE | `/media/api/resources/save/{id}` | 活动任务改为取消并返回 `202`；已结束的记录直接删除；跨账号 `404` |
+| POST | `/writing-ideas/api/ideas` | 生成一批选题；成功后自动写一条 `history`（`tool='writing-ideas'`），返回 `historyId`；输入草稿和手动收藏仍存浏览器 |
+| POST | `/writing-ideas/api/develop` | 把一条选题深挖成写作启动包（标题 / 结构 / 证据 / 反驳） |
+| GET | `/writing-ideas/api/history` | 当前账号最近 30 批选题摘要（不含完整选题） |
+| GET | `/writing-ideas/api/history/{id}` | 某一批的完整内容，用于恢复到页面；跨账号和跨工具一律 `404` |
+| DELETE | `/writing-ideas/api/history/{id}` | 删除当前账号的某一批选题；不存在的记录返回 `404` |
+| GET | `/beat-em-up` | 夜巷清场游戏页面 |
+| POST | `/goal-split/api/goals` | 保存目标 |
+| GET | `/focus/api/status` | 今日 / 近七天 / 连续天数统计与最近专注 |
+| GET | `/focus/api/sources` | 今天能开始的来源：目标拆解器今天到期、未完成的动作 + 看板里未完成且不是未来日期的任务；每条带 `tool`（`goal-split` / `kanban`） |
+| GET | `/focus/api/sessions` | 最近 60 条专注记录 |
+| POST | `/focus/api/sessions` | 保存一段专注；同一 `client_id` 去重；`source_tool=goal-split` 回写动作实际分钟，`source_tool=kanban` 累计任务专注分钟并可按 `mark_done` 标完成 |
+| POST | `/reading-practice/api/analyze` | 生成读书行动卡 |
+| GET | `/animation/api/status` | 动画制作就绪状态：文本模型 / 火山 TTS / ffmpeg 是否可用、四种画风、两种画幅、目标时长选项（`30 / 60 / 90 / 120` 秒）、可用音色（含 key 为空的「无配音」）和文本 / 分镜 / 场景字段上限；只返回布尔值和提示，不暴露 Key 或落盘路径 |
+| POST | `/animation/api/storyboard` | `{text, style, aspect, duration}`：10–3000 字，`style` 为 `kinetic / whiteboard / icon / story`，`aspect` 为 `16:9 / 9:16`，`duration` 默认 30、限定 15–180 秒。大模型按目标时长调整旁白总字数与镜头数后拆镜，服务端白名单清洗，最多 30 镜（60 秒最多 17 镜、120 秒最多 30 镜）；模型不可用或返回坏 JSON 时返回 `fallback=true` 与规则分镜，响应含 `durationTarget`，不阻断后续合成 |
+| POST | `/animation/api/projects` | `{text, style, aspect, duration, voice, storyboard}`：逐镜调用火山 TTS、按真实语音时长生成 `start / speechEnd / end`，镜间 0.35 秒，合成 `audio.mp3` 并写一条 `history`（`tool='animation'`）。`voice=''` 表示主动静音；静音模式按目标时长铺满时间轴；TTS 整体失败时自动降级为静音 + 估算时长，返回 `silent=true` 和 `warning`，仍可预览 / 导出；实际时长与目标差异过大时追加提示。文本过短 / 过长 `400`，存储不可用 `503` |
+| GET | `/animation/api/projects` | 当前账号的动画项目摘要：标题、风格、画幅、实际时长、目标时长 `durationTarget`、是否静音、是否有成片、`videoUrl`、创建时间；创建或列表时顺带清理过期 / 超量项目 |
+| GET | `/animation/api/projects/{id}` | 单个完整项目：`storyboard`、逐镜时间轴、`audioUrl`、`videoUrl`、`warning`；跨账号、非本工具或不存在 `404` |
+| DELETE | `/animation/api/projects/{id}` | 删除记录并递归删除该项目的音频 / 成片目录；跨账号 `404` |
+| GET | `/animation/api/projects/{id}/audio` | 返回本人项目的 `audio.mp3`；没有配音或文件已清理 `404` |
+| GET | `/animation/api/projects/{id}/video` | 返回本人项目的 MP4，默认 inline；`?download=1` 作为附件下载；没有成片 `404` |
+| POST | `/animation/api/projects/{id}/export` | multipart 上传浏览器录制的 WebM / MP4（`file`），校验 WebM 魔数 `1A 45 DF A3` 或 MP4 `ftyp`，大小上限 `ANIMATION_MAX_MB`（默认 300 MB），调用 ffmpeg 转成 H.264/AAC MP4 并更新记录。坏文件 `400`、超限 `413`、缺 ffmpeg / 编码器 `503`、转码失败 `502` |
+
+## 4. 历史记录接口
+
+大多数工具有一组类似接口：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/api/<tool>/records` | 列表、搜索和分页 |
+| POST | `/api/<tool>/records` | 新增 |
+| GET | `/api/<tool>/records/{id}` | 打开 |
+| PATCH | `/api/<tool>/records/{id}` | 更新 |
+| DELETE | `/api/<tool>/records/{id}` | 删除 |
+
+会话型工具可能使用 `sessions` 命名，但行为一致。
+
+## 5. SSE 流式接口
+
+流式回复使用：
+
+```text
+Content-Type: text/event-stream; charset=utf-8
+Cache-Control: no-cache
+X-Accel-Buffering: no
+```
+
+每个事件是一个 JSON 行：
+
+```text
+data: {"t":"增量文字"}
+
+data: {"done":1}
+
+data: {"err":"可读错误"}
+```
+
+前端不能假设一次网络响应包含完整答案，必须累积文本并在结束时重新读取权威会话状态。
+
+## 6. WebSocket
+
+实时语音接口：
+
+```text
+GET /ws/voice
+```
+
+WebSocket 不经过 HTTP 登录中间件，因此服务端单独验证 Cookie。
+
+浏览器上行：
+
+- PCM16 音频二进制；
+- `start` 场景和音色参数；
+- `commit` 提交音频；
+- `interrupt` 打断；
+- `hangup` 结束会话。
+
+服务端下行：
+
+- PCM 音频二进制；
+- ASR 文字事件；
+- AI 回复文字事件；
+- 状态和错误事件。
+
+## 7. 公共接口
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| POST | `/api/quick-ask` | 划词问 AI |
+| POST | `/api/voice-nav` | 语音导航 |
+| POST | `/api/usage/hit` | 使用足迹 |
+| GET | `/api/awareness` | 通知与觉察 |
+| POST | `/api/awareness/seen` | 标记觉察已读 |
+| POST | `/api/awareness/mute` | 本周免打扰 |
+| POST | `/api/tts` | 文本转语音 |
+| POST | `/api/asr` | 语音转文字 |
+| GET | `/overview` | 跨工具历史总览 |
+| GET | `/db` | SQLite 只读浏览 |
+| GET | `/db/api/vectors` | 知识库向量库概览与向量块列表（筛选 / 排序 / 分页） |
+| GET | `/db/api/vector?chunk_id=` | 单条向量完整数值与统计 |
+## 8. 兼容性
+
+- 旧页面 URL 不应因新工具合并而失效。
+- `/ask-hub` 中的独立工具仍保留原入口。
+- 新增可选参数时，不带参数的旧调用必须保持原行为。
+- 兼容旧 payload 时在读取入口做归一化，不能要求用户手动迁移历史。
