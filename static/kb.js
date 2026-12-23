@@ -68,7 +68,7 @@
     sourceCache: {},        // nodeId -> {nodeId, loading, error, items}
     nodeSource: null,
     nodePanelNodeId: null,
-    nodePanelAnchor: null,   // { docId, nodeId, y }：右键节点时的视口纵坐标兜底
+    nodeFont: 'normal',      // 节点学习面板字号：normal | large | xlarge
     quiz: null,             // {nodeId, loading, error, questions, index, selected, checked, correct, done}
     quizSeq: 0,
     /* 右键节点菜单 / 费曼学习法弹窗 */
@@ -629,66 +629,35 @@
     S.nodePanelNodeId = null;
   }
 
-  function isNarrowLayout() {
-    return !!(window.matchMedia && window.matchMedia('(max-width:1024px)').matches);
-  }
+  var NODE_FONT_KEY = 'tb_kb_node_font';
+  var NODE_FONT_OPTIONS = ['normal', 'large', 'xlarge'];
 
-  /* 当前节点在导图视口中的纵坐标（相对 #kbMapBox 顶部）。 */
-  function chartNodeScreenY(id) {
-    var chart = S.chart;
-    var mapEl = $('kbMap');
-    var box = $('kbMapBox');
-    if (!chart || !mapEl || !box || !id) { return null; }
-    var idx = chartDataIndex(id);
-    if (idx < 0) { return null; }
-    var y = null;
+  function readNodeFont() {
     try {
-      var data = chart.getModel().getSeriesByIndex(0).getData();
-      var g = data && data.getItemGraphicEl(idx);
-      if (g && g.getComputedTransform) {
-        g.getComputedTransform();
-        var pt = g.transformCoordToGlobal ? g.transformCoordToGlobal(0, 0) : null;
-        if (pt && isFinite(pt[1])) { y = Number(pt[1]); }
-      }
-      if (y == null && data && data.getItemLayout) {
-        var layout = data.getItemLayout(idx);
-        if (layout && isFinite(layout.y)) { y = Number(layout.y); }
-      }
-    } catch (e) { y = null; }
-    if (y == null || !isFinite(y)) { return null; }
-    var mapRect = mapEl.getBoundingClientRect();
-    var boxRect = box.getBoundingClientRect();
-    return y + (mapRect.top - boxRect.top);
+      var value = window.localStorage.getItem(NODE_FONT_KEY);
+      if (NODE_FONT_OPTIONS.indexOf(value) >= 0) { return value; }
+    } catch (e) { /* 忽略 */ }
+    return 'normal';
   }
 
-  /* 节点学习面板竖向跟随被点击的节点；窄屏仍保持底部抽屉。 */
-  function positionNodePanel() {
+  function syncNodeFontUI() {
     var panel = $('kbNodePanel');
-    var box = $('kbMapBox');
-    if (!panel || !box || panel.classList.contains('hide')) { return; }
-    if (!S.doc || !S.focus) { return; }
-    if (isNarrowLayout()) {
-      panel.style.top = '';
-      panel.style.bottom = '';
-      panel.style.maxHeight = '';
-      return;
+    if (!panel) { return; }
+    var cur = NODE_FONT_OPTIONS.indexOf(S.nodeFont) >= 0 ? S.nodeFont : 'normal';
+    panel.setAttribute('data-font', cur);
+    var btns = panel.querySelectorAll('[data-node-font]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-node-font') === cur;
+      btns[i].classList.toggle('on', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    var id = S.focus.id;
-    var y = chartNodeScreenY(id);
-    if (y == null && S.nodePanelAnchor &&
-        S.nodePanelAnchor.docId === S.doc.id &&
-        S.nodePanelAnchor.nodeId === id) {
-      y = S.nodePanelAnchor.y;
-    }
-    var boxH = box.clientHeight || 0;
-    if (y == null || !isFinite(y) || !boxH) { return; }
-    var pad = 10;
-    var minH = Math.min(240, Math.max(140, boxH - pad * 2));
-    var maxTop = Math.max(pad, boxH - minH - pad);
-    var top = Math.round(Math.max(pad, Math.min(y - 18, maxTop)));
-    panel.style.top = top + 'px';
-    panel.style.bottom = pad + 'px';
-    panel.style.maxHeight = '';
+  }
+
+  function setNodeFont(name) {
+    if (NODE_FONT_OPTIONS.indexOf(name) < 0) { return; }
+    S.nodeFont = name;
+    try { window.localStorage.setItem(NODE_FONT_KEY, name); } catch (e) { /* 忽略 */ }
+    syncNodeFontUI();
   }
 
   function clearFocusState() {
@@ -718,7 +687,6 @@
     S.sourceFocus = null;
     S.nodeSource = null;
     S.nodePanelNodeId = null;
-    S.nodePanelAnchor = null;
     S.quiz = null;
     S.quizSeq += 1;
     closeNodePanel();
@@ -777,17 +745,14 @@
     if (!S.focus || S.focus.id !== id) { return; }
     var panel = $('kbNodePanel');
     if (panel) { panel.classList.remove('hide'); }
-    positionNodePanel();
     var cached = S.sourceCache[id];
     if (cached) {
       S.nodeSource = cached;
       renderNodePanel();
-      positionNodePanel();
       return;
     }
     S.nodeSource = null;
     renderNodePanel();
-    positionNodePanel();
     fetchNodeSource(id);
   }
 
@@ -2767,26 +2732,7 @@
           return;
         }
         var pt = menuPointFromEvent(p);
-        var anchorKey = 'kbMapBox';
-        var anchorBox = $(anchorKey);
-        var anchorY = chartNodeScreenY(id);
-        if (anchorY == null && anchorBox) {
-          anchorY = pt.y - anchorBox.getBoundingClientRect().top;
-        }
-        S.nodePanelAnchor = {
-          docId: S.doc ? S.doc.id : '',
-          nodeId: id,
-          y: anchorY
-        };
         showNodeMenu(id, pt.x, pt.y);
-      });
-      S.chart.on('treeRoam', function () {
-        if (S.nodePanelNodeId) {
-          setTimeout(positionNodePanel, 0);
-        }
-      });
-      S.chart.on('finished', function () {
-        if (S.nodePanelNodeId) { positionNodePanel(); }
       });
     }
     if (!box || !box.clientWidth) { return false; }
@@ -2800,7 +2746,6 @@
     widenChartRoam(S.chart);
     S.chart.resize();
     widenChartRoam(S.chart);
-    if (S.nodePanelNodeId) { positionNodePanel(); }
     var focusVisible = S.focus && S.tree.byId[S.focus.id] &&
       (!S.onlyWeak || (S.filterTree && S.filterTree.byId[S.focus.id]));
     if (focusVisible) {
@@ -8345,6 +8290,14 @@
         refreshMapView();
       });
     }
+    var nodeFontBtns = document.querySelectorAll('#kbNodePanel [data-node-font]');
+    for (var fi = 0; fi < nodeFontBtns.length; fi++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          setNodeFont(btn.getAttribute('data-node-font'));
+        });
+      })(nodeFontBtns[fi]);
+    }
     $('kbSideToggle').setAttribute('aria-expanded', 'true');
     $('kbSideToggle').addEventListener('click', function () { setSideOff(true); });
     $('kbSideShow').addEventListener('click', function () { setSideOff(false); });
@@ -8531,12 +8484,6 @@
       resizeChartSoon();
     });
     var mapEl = $('kbMap');
-    var mapScroll = $('kbMapScroll');
-    if (mapScroll) {
-      mapScroll.addEventListener('scroll', function () {
-        if (S.nodePanelNodeId) { positionNodePanel(); }
-      }, { passive: true });
-    }
     if (mapEl) {
       mapEl.addEventListener('wheel', onChartWheel, { passive: false, capture: true });
       mapEl.addEventListener('wheel', function () {
@@ -8558,7 +8505,9 @@
     initVoice();
     S.askMode = readAskMode();
     syncAskModeUI();
+    S.nodeFont = readNodeFont();
     bindEvents();
+    syncNodeFontUI();
     S.style = readMapStyle();
     syncStyleUI();
     S.view = 'map';

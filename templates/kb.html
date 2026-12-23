@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=31">
+<link rel="stylesheet" href="/static/kb.css?v=33">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=3" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -154,6 +154,12 @@
               </aside>
               <aside class="node-panel hide" id="kbNodePanel" aria-label="节点学习面板">
                 <button type="button" class="entity-close" id="kbNodeClose" aria-label="关闭节点学习面板" title="关闭">×</button>
+                <div class="np-fontbar" id="kbNodeFontBar" role="group" aria-label="节点面板字体大小">
+                  <span class="np-font-label">字号</span>
+                  <button type="button" class="np-font-btn" data-node-font="normal" aria-pressed="true" title="标准字体">标准</button>
+                  <button type="button" class="np-font-btn" data-node-font="large" aria-pressed="false" title="较大字体">大</button>
+                  <button type="button" class="np-font-btn" data-node-font="xlarge" aria-pressed="false" title="特大字体">特大</button>
+                </div>
                 <div class="node-panel-body" id="kbNodeBody"></div>
               </aside>
               <div class="map-mask hide" id="kbMapMask">
@@ -380,7 +386,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=30" defer></script>
+<script src="/static/kb.js?v=32" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>
