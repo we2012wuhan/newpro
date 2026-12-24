@@ -216,8 +216,9 @@ def _ai_node(raw, depth: int, budget: list):
     return {'text': text, 'collapsed': False, 'children': children}
 
 
-def _ai_forest(data: dict, topic: str) -> list:
+def _ai_forest(data: dict, topic: str, max_nodes: int = None) -> list:
     """宽容读取模型给的树，再用导图白名单清洗一遍并补节点 id。"""
+    limit = AI_MAX_NODES if max_nodes is None else max(1, int(max_nodes))
     raw_nodes = data.get('nodes')
     if not isinstance(raw_nodes, list):
         root = data.get('root')
@@ -236,19 +237,21 @@ def _ai_forest(data: dict, topic: str) -> list:
     total = _count_nodes({'nodes': nodes})
     if total < 3:
         raise ValueError('生成的内容太少，请换个说法重试')
-    if total > AI_MAX_NODES:
+    if total > limit:
         raise ValueError('生成的内容太多，请减少分支数后重试')
     return nodes
 
 
-def parse_ai_map(raw_text: str, fallback_title: str = '') -> dict:
+def parse_ai_map(raw_text: str, fallback_title: str = '',
+                 max_nodes: int = None) -> dict:
     """把模型的文本回复解析成导图 {title, nodes, nodeCount}。
 
-    知识库（kb.py）也用同一个入口生成文档导图。
+    知识库（kb.py）也用同一个入口生成文档导图；max_nodes 不传时沿用
+    AI_MAX_NODES，知识库传入自己的上限以容纳按内容自然展开的多层导图。
     解析失败抛 ValueError（消息可直接给用户看）。
     """
     data = _extract_ai_json(raw_text)
-    nodes = _ai_forest(data, fallback_title)
+    nodes = _ai_forest(data, fallback_title, max_nodes)
     title = _SPACE_RE.sub(' ', str(data.get('title') or '')).strip()
     title = (title or fallback_title)[:TITLE_MAX]
     return {'title': title, 'nodes': nodes,

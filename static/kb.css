@@ -448,6 +448,28 @@ body.kb-side-off #kbSideShow{display:inline-flex}
   box-shadow:inset 0 -2px 0 rgba(202,138,4,.45);
 }
 [data-theme="dark"] .source-mark{background:rgba(250,204,21,.24);box-shadow:inset 0 -2px 0 rgba(250,204,21,.42)}
+/* 原文 / 节点原文里的用户标记：高亮颜色 + 下划线 */
+.kb-ann{color:inherit;border-radius:3px;padding:1px 0}
+.kb-ann.ann-yellow{background:rgba(250,204,21,.42)}
+.kb-ann.ann-green{background:rgba(34,197,94,.28)}
+.kb-ann.ann-blue{background:rgba(59,130,246,.24)}
+.kb-ann.ann-pink{background:rgba(236,72,153,.24)}
+[data-theme="dark"] .kb-ann.ann-yellow{background:rgba(250,204,21,.25)}
+[data-theme="dark"] .kb-ann.ann-green{background:rgba(34,197,94,.23)}
+[data-theme="dark"] .kb-ann.ann-blue{background:rgba(59,130,246,.28)}
+[data-theme="dark"] .kb-ann.ann-pink{background:rgba(236,72,153,.27)}
+.kb-ann.ann-underline{
+  text-decoration-line:underline;text-decoration-style:solid;text-decoration-thickness:2px;
+  text-underline-offset:2px;text-decoration-color:var(--kb-acc1);
+}
+.kb-ann.ann-yellow.ann-underline{text-decoration-color:#ca8a04}
+.kb-ann.ann-green.ann-underline{text-decoration-color:#16a34a}
+.kb-ann.ann-blue.ann-underline{text-decoration-color:#2563eb}
+.kb-ann.ann-pink.ann-underline{text-decoration-color:#db2777}
+[data-theme="dark"] .kb-ann.ann-yellow.ann-underline{text-decoration-color:#facc15}
+[data-theme="dark"] .kb-ann.ann-green.ann-underline{text-decoration-color:#4ade80}
+[data-theme="dark"] .kb-ann.ann-blue.ann-underline{text-decoration-color:#60a5fa}
+[data-theme="dark"] .kb-ann.ann-pink.ann-underline{text-decoration-color:#f472b6}
 .source-state{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;color:var(--kb-muted);line-height:1.6}
 .source-error{color:var(--kb-err)}
 .composer{border-top:1px solid var(--kb-line);padding-top:9px;display:flex;flex-direction:column;gap:7px;flex:0 0 auto}
@@ -720,6 +742,13 @@ body.kb-full .map-hint{display:none}
 }
 .np-src-head{font-size:calc(11px * var(--np-scale));color:var(--kb-muted);line-height:1.45;word-break:break-word}
 .np-src-body{font-size:calc(12px * var(--np-scale));line-height:1.65;color:var(--kb-text);white-space:pre-wrap;word-break:break-word}
+.np-src-body.source-rendered{white-space:normal}
+.np-src-body.source-rendered .source-heading{
+  margin:6px 0 4px;padding-left:0;border-left:none;border-bottom:none;
+  font-size:calc(12.5px * var(--np-scale));color:var(--kb-ink);
+}
+.np-src-body.source-rendered .source-p{margin:0 0 6px}
+.np-src-body.source-rendered .source-list{margin:3px 0 6px;padding-left:18px}
 .np-btn{
   height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--kb-line-2);background:var(--kb-card);
   color:var(--kb-ink);font-size:calc(12.5px * var(--np-scale));font-family:inherit;cursor:pointer;white-space:nowrap;
@@ -808,6 +837,28 @@ body.kb-full .map-hint{display:none}
   font-weight:600;
 }
 .kb-sel-menu .nm-item{align-items:center}
+.nm-mark{padding:7px 7px 8px;border-bottom:1px solid var(--kb-line);margin-bottom:3px;display:flex;flex-direction:column;gap:6px}
+.nm-mark.hide{display:none!important}
+.nm-mark-head{font-size:11px;font-weight:700;color:var(--kb-muted)}
+.nm-swatches{display:flex;gap:7px}
+.nm-swatch{
+  width:25px;height:25px;border-radius:8px;border:2px solid var(--kb-card);padding:0;
+  cursor:pointer;box-shadow:0 0 0 1px var(--kb-line);transition:transform .12s,box-shadow .12s;
+}
+.nm-swatch:hover{transform:scale(1.08);box-shadow:0 0 0 2px var(--kb-acc1)}
+.nm-swatch.on{box-shadow:0 0 0 2px var(--kb-ink);transform:scale(1.06)}
+.nm-swatch.sw-yellow{background:#facc15}
+.nm-swatch.sw-green{background:#4ade80}
+.nm-swatch.sw-blue{background:#60a5fa}
+.nm-swatch.sw-pink{background:#f472b6}
+.nm-mark-acts{display:flex;gap:6px}
+.nm-mark-btn{
+  flex:1 1 0;height:27px;border-radius:8px;border:1px solid var(--kb-line);
+  background:var(--kb-card-2);color:var(--kb-text);font-size:11.5px;font-family:inherit;
+  cursor:pointer;white-space:nowrap;transition:border-color .15s,background .15s,color .15s;
+}
+.nm-mark-btn:hover{border-color:var(--kb-acc1);background:var(--kb-hover);color:var(--kb-ink)}
+.nm-mark-btn.on{border-color:var(--kb-acc1);background:var(--kb-acc-soft,var(--kb-hover));color:var(--kb-ink);font-weight:700}
 
 /* ---------------- 费曼学习法弹窗 ---------------- */
 body.kb-feyn-open{overflow:hidden}

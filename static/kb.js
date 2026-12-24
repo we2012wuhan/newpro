@@ -27,6 +27,7 @@
     focus: null,          // {id, text, path:[...]}
     chart: null,
     chartTall: false,
+    chartWide: false,
     style: 'candy',
     selHighlight: -1,
     pollTimer: null,
@@ -69,6 +70,13 @@
     nodeSource: null,
     nodePanelNodeId: null,
     nodeFont: 'normal',      // 节点学习面板字号：normal | large | xlarge
+    /* 原文 / 节点原文里的高亮颜色与下划线标记（按文档存储） */
+    annotations: [],          // [{id, docId, quote, prefix, suffix, color, underline, ...}]
+    annotationsDocId: '',
+    annotationsLoading: '',
+    annotationsSeq: 0,
+    annotationBusy: false,
+    selAnchor: null,         // 当前选区可标记时的锚点 {kind, docId, quote, prefix, suffix, markIds}
     quiz: null,             // {nodeId, loading, error, questions, index, selected, checked, correct, done}
     quizSeq: 0,
     /* 右键节点菜单 / 费曼学习法弹窗 */
@@ -739,6 +747,7 @@
   function openNodePanel(id) {
     if (!S.doc || !S.tree || !S.tree.byId[id]) { return; }
     closeNodeMenu();
+    ensureAnnotationsLoaded(false);
     if (!S.focus || S.focus.id !== id) {
       setFocus(id, { force: true, keepPanel: true });
     }
@@ -1014,7 +1023,10 @@
         var heading = item.heading || '正文';
         card.appendChild(el('div', 'np-src-head',
           '第 ' + ((Number(item.seq) || 0) + 1) + ' 段 · ' + heading));
-        card.appendChild(el('div', 'np-src-body', item.text || ''));
+        var srcBody = el('div', 'np-src-body source-rendered');
+        sourceRenderContent(srcBody, item.text || '', null);
+        applyAnnotations(srcBody);
+        card.appendChild(srcBody);
         ssec.appendChild(card);
       });
     }
@@ -2160,6 +2172,7 @@
   var CHART_ROW = 40;
   var CHART_PAD = 60;
   var CHART_MAX = 12000;
+  var CHART_MIN_GAP = 190;   // 深层导图每列至少留出的横向空间，不够时横向滚动
   var STYLE_KEY = 'tb_study_map_style';
   var STYLE_NAMES = ['candy', 'minimal', 'blueprint', 'neon'];
   var BRANCH_HUES = [262, 338, 24, 172, 210, 286, 8, 150];
@@ -2477,6 +2490,20 @@
     return S.chartTall;
   }
 
+  /* 导图层级多时按最小列距撑宽画布；超出容器就靠 #kbMapScroll 横向滚动。 */
+  function applyChartWidth(el, boxWidth, depth) {
+    var base = Math.max(360, boxWidth || 0);
+    var need = depth >= 3 ? Math.ceil(depth * CHART_MIN_GAP / 0.8) : 0;
+    var width = Math.max(base, need);
+    if (width > (boxWidth || 0) + 1) {
+      el.style.width = width + 'px';
+    } else {
+      el.style.width = '';
+    }
+    S.chartWide = (el.clientWidth || width) > (boxWidth || 0) + 1;
+    return Math.max(width, el.clientWidth || 0);
+  }
+
   function chartGeometry(width, depth) {
     var w = Math.max(360, width || 900);
     var left = Math.max(24, Math.round(w * 0.03));
@@ -2621,9 +2648,13 @@
       S.chart = null;
     }
     S.chartTall = false;
+    S.chartWide = false;
     S.selHighlight = -1;
     var el = $('kbMap');
-    if (el) { el.style.height = '100%'; }
+    if (el) {
+      el.style.height = '100%';
+      el.style.width = '';
+    }
   }
 
   function clearChart() {
@@ -2631,9 +2662,13 @@
       try { S.chart.clear(); } catch (e) { /* 忽略 */ }
     }
     S.chartTall = false;
+    S.chartWide = false;
     S.selHighlight = -1;
     var el = $('kbMap');
-    if (el) { el.style.height = '100%'; }
+    if (el) {
+      el.style.height = '100%';
+      el.style.width = '';
+    }
   }
 
   /* ECharts 树默认只允许在树的包围盒内拖拽漫游；画布空白处左键拖不动。
@@ -2650,20 +2685,28 @@
     } catch (e) { /* 忽略 */ }
   }
 
-  /* 画布被自动拉高后滚轮让给容器 / 页面滚动；Ctrl+滚轮仍交给 ECharts 缩放。 */
+  /* 画布被自动拉高或撑宽后滚轮让给容器 / 页面滚动；Ctrl+滚轮仍交给 ECharts 缩放。 */
   function onChartWheel(e) {
-    if (!S.chartTall || e.ctrlKey || e.metaKey) { return; }
+    if (e.ctrlKey || e.metaKey) { return; }
     var el = $('kbMap');
     if (!el) { return; }
+    var wrap = el.parentNode;
+    var dx = e.deltaX || 0;
+    var dy = e.deltaY || 0;
+    var horiz = Math.abs(dx) > Math.abs(dy) || (e.shiftKey && dy);
+    if (horiz && wrap && wrap.scrollWidth > wrap.clientWidth + 2) {
+      e.preventDefault();
+      e.stopPropagation();
+      wrap.scrollLeft += dx || dy;
+      return;
+    }
+    if (!S.chartTall || !dy) { return; }
     e.preventDefault();
     e.stopPropagation();
-    var delta = e.deltaY || 0;
-    if (!delta) { return; }
-    var wrap = el.parentNode;
     if (wrap && wrap.scrollHeight > wrap.clientHeight + 2) {
-      wrap.scrollTop += delta;
+      wrap.scrollTop += dy;
     } else {
-      window.scrollBy(0, delta);
+      window.scrollBy(0, dy);
     }
   }
 
@@ -2739,7 +2782,8 @@
     var cfg = styleConfig();
     var depth = forestChartDepth();
     applyChartHeight(el);
-    var geo = chartGeometry(box.clientWidth, depth);
+    var viewW = applyChartWidth(el, box.clientWidth, depth);
+    var geo = chartGeometry(viewW, depth);
     try { S.chart.clear(); } catch (e) { /* 忽略 */ }
     S.selHighlight = -1;
     S.chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth), cfg, geo), true);
@@ -5427,6 +5471,7 @@
     renderMessages();
     updateFocusUI();
     setAskBusy(S.asking);
+    ensureAnnotationsLoaded(false);
     if (S.rightMode === 'source' && (!S.source || S.source.docId !== S.doc.id)) {
       refreshSourcePane();
     }
@@ -6228,6 +6273,7 @@
     S.sourceSeq += 1;
     S.sourceFocus = null;
     S.sourceRenderedDocId = '';
+    resetAnnotationState();
   }
 
   function ensureSourceLoaded(force) {
@@ -6733,10 +6779,11 @@
     renderSourcePane();
   }
 
-  function renderSourcePane() {
+  function renderSourcePane(opts) {
     var meta = $('kbSourceMeta');
     var body = $('kbSourceBody');
     if (!meta || !body) { return; }
+    var keepScroll = !!(opts && opts.keepScroll);
     var prevTop = body.scrollTop;
     var prevDoc = S.sourceRenderedDocId || '';
     meta.textContent = '';
@@ -6801,8 +6848,9 @@
     }
     var textEl = el('div', 'source-rendered');
     sourceRenderContent(textEl, text, range);
+    applyAnnotations(textEl);
     body.appendChild(textEl);
-    if (range && $('kbSourceHit')) {
+    if (!keepScroll && range && $('kbSourceHit')) {
       scrollSourceHit(body);
     } else if (prevDoc === S.doc.id) {
       body.scrollTop = prevTop;
@@ -7894,6 +7942,477 @@
     };
   }
 
+  /* ---------------- 原文 / 节点原文标记：高亮颜色 + 下划线 ---------------- */
+  var ANN_COLORS = ['yellow', 'green', 'blue', 'pink'];
+  var ANN_CTX_MAX = 80;
+  var ANN_QUOTE_MAX = 2000;
+
+  function annCompact(text) {
+    return String(text || '').replace(/\s+/g, '');
+  }
+
+  function resetAnnotationState() {
+    S.annotations = [];
+    S.annotationsDocId = '';
+    S.annotationsLoading = '';
+    S.annotationsSeq += 1;
+    S.annotationBusy = false;
+    S.selAnchor = null;
+  }
+
+  function renderAnnotatedViews() {
+    if (!S.doc) { return; }
+    if (S.rightMode === 'source' && S.sourceRenderedDocId === S.doc.id) {
+      renderSourcePane({ keepScroll: true });
+    }
+    if (S.focus && S.nodePanelNodeId === S.focus.id) { renderNodePanel(); }
+  }
+
+  function ensureAnnotationsLoaded(force) {
+    if (!S.doc || !S.doc.id) { return; }
+    var docId = S.doc.id;
+    if (!force && (S.annotationsDocId === docId || S.annotationsLoading === docId)) {
+      return;
+    }
+    S.annotationsSeq += 1;
+    var seq = S.annotationsSeq;
+    S.annotations = [];
+    S.annotationsDocId = '';
+    S.annotationsLoading = docId;
+    api('/kb/api/docs/' + encodeURIComponent(docId) + '/annotations').then(function (data) {
+      if (seq !== S.annotationsSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      S.annotations = (data && data.annotations) || [];
+      S.annotationsDocId = docId;
+      S.annotationsLoading = '';
+      renderAnnotatedViews();
+    }).catch(function () {
+      if (seq !== S.annotationsSeq) { return; }
+      if (!S.doc || S.doc.id !== docId) { return; }
+      S.annotationsLoading = '';
+      S.annotationsDocId = docId;
+    });
+  }
+
+  function annFlatten(root) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    var nodes = [];
+    var compact = '';
+    var map = [];
+    var node = walker.nextNode();
+    while (node) {
+      var data = node.nodeValue || '';
+      var idx = nodes.length;
+      var has = false;
+      for (var i = 0; i < data.length; i++) {
+        if (/\s/.test(data.charAt(i))) { continue; }
+        compact += data.charAt(i);
+        map.push({ nodeIndex: idx, offset: i });
+        has = true;
+      }
+      if (has) { nodes.push(node); }
+      node = walker.nextNode();
+    }
+    return { nodes: nodes, compact: compact, map: map };
+  }
+
+  function annFindRange(flat, quote, prefix, suffix) {
+    var q = annCompact(quote);
+    if (!q || !flat.compact) { return null; }
+    var text = flat.compact;
+    var pre = annCompact(prefix);
+    var suf = annCompact(suffix);
+    var best = -1;
+    var bestScore = -1;
+    var pos = text.indexOf(q);
+    while (pos >= 0) {
+      var score = 0;
+      if (pre) {
+        var before = text.slice(0, pos);
+        var m = 0;
+        var maxPre = Math.min(pre.length, before.length);
+        while (m < maxPre &&
+               pre.charAt(pre.length - 1 - m) === before.charAt(before.length - 1 - m)) {
+          m += 1;
+        }
+        score += m;
+      }
+      if (suf) {
+        var after = text.slice(pos + q.length);
+        var n = 0;
+        var maxSuf = Math.min(suf.length, after.length);
+        while (n < maxSuf && suf.charAt(n) === after.charAt(n)) { n += 1; }
+        score += n;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = pos;
+      }
+      pos = text.indexOf(q, pos + 1);
+    }
+    if (best < 0) { return null; }
+    return { start: best, end: best + q.length };
+  }
+
+  function annWrapTextNode(textNode, segs) {
+    var parent = textNode.parentNode;
+    if (!parent) { return; }
+    var data = textNode.nodeValue || '';
+    var marks = [];
+    for (var i = 0; i < segs.length; i++) {
+      var s = Math.max(0, Math.min(data.length, segs[i].s));
+      var e = Math.max(0, Math.min(data.length, segs[i].e));
+      if (e > s) { marks.push({ s: s, e: e, ann: segs[i].ann }); }
+    }
+    if (!marks.length) { return; }
+    var bounds = [0, data.length];
+    for (var b = 0; b < marks.length; b++) {
+      bounds.push(marks[b].s);
+      bounds.push(marks[b].e);
+    }
+    bounds.sort(function (x, y) { return x - y; });
+    var frag = document.createDocumentFragment();
+    var last = 0;
+    for (var j = 0; j < bounds.length; j++) {
+      var pos = bounds[j];
+      if (pos <= last) { continue; }
+      var a = last;
+      var z = pos;
+      last = z;
+      var cover = [];
+      for (var m = 0; m < marks.length; m++) {
+        if (marks[m].s <= a && marks[m].e >= z) { cover.push(marks[m].ann); }
+      }
+      if (!cover.length) {
+        frag.appendChild(document.createTextNode(data.slice(a, z)));
+        continue;
+      }
+      var color = '';
+      var underline = false;
+      var ids = [];
+      for (var c = 0; c < cover.length; c++) {
+        if (cover[c].color) { color = cover[c].color; }
+        if (cover[c].underline) { underline = true; }
+        if (cover[c].id && ids.indexOf(cover[c].id) < 0) { ids.push(cover[c].id); }
+      }
+      var span = document.createElement('span');
+      var cls = 'kb-ann';
+      if (ANN_COLORS.indexOf(color) >= 0) { cls += ' ann-' + color; }
+      if (underline) { cls += ' ann-underline'; }
+      span.className = cls;
+      if (ids.length) { span.setAttribute('data-ann', ids.join(' ')); }
+      span.textContent = data.slice(a, z);
+      frag.appendChild(span);
+    }
+    parent.insertBefore(frag, textNode);
+    parent.removeChild(textNode);
+  }
+
+  function applyAnnotations(root) {
+    if (!root) { return; }
+    var list = (S.annotations || []).filter(function (a) {
+      return a && (a.color || a.underline) && a.quote;
+    });
+    if (!list.length) { return; }
+    var flat = annFlatten(root);
+    if (!flat.compact) { return; }
+    var nodeSegs = [];
+    for (var ni = 0; ni < flat.nodes.length; ni++) { nodeSegs.push([]); }
+    list.forEach(function (ann) {
+      var range = annFindRange(flat, ann.quote, ann.prefix, ann.suffix);
+      if (!range) { return; }
+      var startEntry = flat.map[range.start];
+      var endEntry = flat.map[range.end - 1];
+      if (!startEntry || !endEntry) { return; }
+      for (var k = startEntry.nodeIndex; k <= endEntry.nodeIndex; k++) {
+        var node = flat.nodes[k];
+        if (!node) { continue; }
+        var sOff = (k === startEntry.nodeIndex) ? startEntry.offset : 0;
+        var eOff = (k === endEntry.nodeIndex) ? (endEntry.offset + 1) : node.nodeValue.length;
+        if (eOff > sOff) {
+          nodeSegs[k].push({ s: sOff, e: eOff, ann: ann });
+        }
+      }
+    });
+    for (var n = 0; n < flat.nodes.length; n++) {
+      if (nodeSegs[n].length) { annWrapTextNode(flat.nodes[n], nodeSegs[n]); }
+    }
+  }
+
+  function annElementOf(node) {
+    if (!node) { return null; }
+    return node.nodeType === 1 ? node : (node.parentElement || null);
+  }
+
+  function annRootOfPoint(container, selector) {
+    var box = annElementOf(container);
+    if (!box || !box.closest) { return null; }
+    return box.closest(selector);
+  }
+
+  function annContextForRange(root, range, isPrefix) {
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(root);
+      if (isPrefix) {
+        r.setEnd(range.startContainer, range.startOffset);
+        return annCompact(r.toString()).slice(-ANN_CTX_MAX);
+      }
+      r.setStart(range.endContainer, range.endOffset);
+      return annCompact(r.toString()).slice(0, ANN_CTX_MAX);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function annCollectMarkIds(root, range) {
+    var nodes = root.querySelectorAll('.kb-ann[data-ann]');
+    var ids = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var hit = false;
+      try { hit = range.intersectsNode(nodes[i]); } catch (e) { hit = false; }
+      if (!hit) { continue; }
+      var parts = (nodes[i].getAttribute('data-ann') || '').split(/\s+/);
+      for (var j = 0; j < parts.length; j++) {
+        if (parts[j] && ids.indexOf(parts[j]) < 0) { ids.push(parts[j]); }
+      }
+    }
+    return ids;
+  }
+
+  function annAnchorKey(quote, prefix, suffix) {
+    return annCompact(quote) + '\n' + annCompact(prefix) + '\n' + annCompact(suffix);
+  }
+
+  function buildSelAnchor(range, text, scope) {
+    if (!S.doc || !scope) { return null; }
+    var kind = scope.id === 'kbSourceBody' ? 'source'
+      : (scope.id === 'kbNodeBody' ? 'node' : '');
+    if (!kind) { return null; }
+    var selector = kind === 'source' ? '.source-rendered' : '.np-src-body';
+    var startRoot = annRootOfPoint(range.startContainer, selector);
+    var endRoot = annRootOfPoint(range.endContainer, selector);
+    if (!startRoot || startRoot !== endRoot) { return null; }
+    if (!scope.contains(startRoot)) { return null; }
+    var quote = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!quote) { return null; }
+    return {
+      kind: kind,
+      docId: S.doc.id,
+      quote: quote,
+      prefix: annContextForRange(startRoot, range, true),
+      suffix: annContextForRange(startRoot, range, false),
+      markIds: annCollectMarkIds(startRoot, range)
+    };
+  }
+
+  function findAnchorAnnotation(anchor) {
+    if (!anchor || !S.doc || anchor.docId !== S.doc.id) { return null; }
+    if (S.annotationsDocId !== S.doc.id) { return null; }
+    var key = annAnchorKey(anchor.quote, anchor.prefix, anchor.suffix);
+    var list = S.annotations || [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a) { continue; }
+      if (annAnchorKey(a.quote, a.prefix, a.suffix) === key) { return a; }
+    }
+    return null;
+  }
+
+  function annUpsertLocal(ann) {
+    if (!ann || !ann.id) { return; }
+    var list = S.annotations || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === ann.id) {
+        list[i] = ann;
+        S.annotations = list;
+        return;
+      }
+    }
+    list.push(ann);
+    S.annotations = list;
+  }
+
+  function annDropLocal(id) {
+    if (!id) { return; }
+    S.annotations = (S.annotations || []).filter(function (a) {
+      return a && a.id !== id;
+    });
+  }
+
+  function annDeleteRequest(id) {
+    return api('/kb/api/annotations/' + encodeURIComponent(id), { method: 'DELETE' });
+  }
+
+  function finishAnnotationAction() {
+    S.selAnchor = null;
+    hideSelMenu();
+    try {
+      var sel = window.getSelection ? window.getSelection() : null;
+      if (sel && sel.removeAllRanges) { sel.removeAllRanges(); }
+    } catch (e) { /* 忽略 */ }
+    renderAnnotatedViews();
+  }
+
+  function annSaveStyle(anchor, existing, color, underline) {
+    if (S.annotationBusy) { return; }
+    var docId = anchor.docId;
+    S.annotationBusy = true;
+    var req;
+    if (existing) {
+      req = api('/kb/api/annotations/' + encodeURIComponent(existing.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ color: color, underline: underline })
+      });
+    } else {
+      req = postJson('/kb/api/docs/' + encodeURIComponent(docId) + '/annotations', {
+        quote: anchor.quote,
+        prefix: anchor.prefix,
+        suffix: anchor.suffix,
+        color: color,
+        underline: underline
+      });
+    }
+    req.then(function (data) {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      var ann = data && data.annotation;
+      if (ann) { annUpsertLocal(ann); }
+      finishAnnotationAction();
+    }).catch(function (err) {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      toast('保存标记失败：' + errMsg(err), true);
+    });
+  }
+
+  function removeAnnotationById(id, okMsg) {
+    if (!id || S.annotationBusy) { return; }
+    var docId = S.doc && S.doc.id;
+    S.annotationBusy = true;
+    annDeleteRequest(id).then(function () {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      annDropLocal(id);
+      finishAnnotationAction();
+      if (okMsg) { toast(okMsg); }
+    }).catch(function (err) {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      if (err && err.status === 404) {
+        annDropLocal(id);
+        finishAnnotationAction();
+        return;
+      }
+      toast('清除标记失败：' + errMsg(err), true);
+    });
+  }
+
+  function applyAnnotationColor(color) {
+    if (ANN_COLORS.indexOf(color) < 0) { return; }
+    var anchor = S.selAnchor;
+    if (!anchor || !S.doc || anchor.docId !== S.doc.id) { return; }
+    if (S.annotationsDocId !== S.doc.id) {
+      toast('标记还在读取中，请稍等一下');
+      return;
+    }
+    if (anchor.quote.length > ANN_QUOTE_MAX) {
+      toast('选中的文字太长，最多标记 ' + ANN_QUOTE_MAX + ' 字', true);
+      return;
+    }
+    if (S.annotationBusy) { return; }
+    var existing = findAnchorAnnotation(anchor);
+    var nextColor = (existing && existing.color === color) ? '' : color;
+    var nextUnderline = !!(existing && existing.underline);
+    if (!nextColor && !nextUnderline) {
+      if (existing) { removeAnnotationById(existing.id, '已取消标记'); }
+      return;
+    }
+    annSaveStyle(anchor, existing, nextColor, nextUnderline);
+  }
+
+  function applyAnnotationUnderline() {
+    var anchor = S.selAnchor;
+    if (!anchor || !S.doc || anchor.docId !== S.doc.id) { return; }
+    if (S.annotationsDocId !== S.doc.id) {
+      toast('标记还在读取中，请稍等一下');
+      return;
+    }
+    if (anchor.quote.length > ANN_QUOTE_MAX) {
+      toast('选中的文字太长，最多标记 ' + ANN_QUOTE_MAX + ' 字', true);
+      return;
+    }
+    if (S.annotationBusy) { return; }
+    var existing = findAnchorAnnotation(anchor);
+    var nextUnderline = !(existing && existing.underline);
+    var nextColor = existing ? existing.color : '';
+    if (!nextColor && !nextUnderline) {
+      if (existing) { removeAnnotationById(existing.id, '已取消标记'); }
+      return;
+    }
+    annSaveStyle(anchor, existing, nextColor, nextUnderline);
+  }
+
+  function clearSelectionMarks() {
+    var anchor = S.selAnchor;
+    if (!anchor || !S.doc || anchor.docId !== S.doc.id) { return; }
+    if (S.annotationBusy) { return; }
+    var ids = (anchor.markIds || []).slice();
+    var existing = findAnchorAnnotation(anchor);
+    if (existing && ids.indexOf(existing.id) < 0) { ids.push(existing.id); }
+    if (!ids.length) {
+      toast('选中的文字上没有标记');
+      hideSelMenu();
+      return;
+    }
+    var docId = S.doc.id;
+    S.annotationBusy = true;
+    var chain = Promise.resolve();
+    var removed = 0;
+    ids.forEach(function (id) {
+      chain = chain.then(function () {
+        return annDeleteRequest(id).then(function () {
+          removed += 1;
+        }, function (err) {
+          if (err && err.status === 404) { removed += 1; return; }
+          throw err;
+        }).then(function () {
+          annDropLocal(id);
+        });
+      });
+    });
+    chain.then(function () {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      finishAnnotationAction();
+      if (removed) { toast('已清除 ' + removed + ' 处标记'); }
+    }).catch(function (err) {
+      S.annotationBusy = false;
+      if (!S.doc || S.doc.id !== docId) { return; }
+      renderAnnotatedViews();
+      toast('清除标记失败：' + errMsg(err), true);
+    });
+  }
+
+  function syncSelMarkUI(anchor, existing) {
+    var menu = $('kbSelMenu');
+    if (!menu) { return; }
+    var color = existing ? existing.color : '';
+    var underline = !!(existing && existing.underline);
+    var btns = menu.querySelectorAll('[data-ann-color]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-ann-color') === color;
+      btns[i].classList.toggle('on', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var ub = $('kbSelUnderline');
+    if (ub) {
+      ub.classList.toggle('on', underline);
+      ub.setAttribute('aria-pressed', underline ? 'true' : 'false');
+    }
+  }
+
   /* ---------------- 选中文字右键：加到每日笔记 ---------------- */
   var SEL_SCOPE_SEL = '#kbMsgs, #kbSourceBody, #kbNodeBody';
   var DAILY_CONTENT_MAX = 10000;
@@ -7909,12 +8428,19 @@
     var menu = $('kbSelMenu');
     if (menu) { menu.classList.add('hide'); }
     S.selText = '';
+    S.selAnchor = null;
   }
 
-  function showSelMenu(text, x, y) {
+  function showSelMenu(text, x, y, anchor) {
     var menu = $('kbSelMenu');
     if (!menu) { return; }
     S.selText = text;
+    S.selAnchor = anchor || null;
+    var canMark = !!(anchor && S.doc && anchor.docId === S.doc.id &&
+      S.annotationsDocId === S.doc.id);
+    var markRow = $('kbSelMarkRow');
+    if (markRow) { markRow.classList.toggle('hide', !canMark); }
+    syncSelMarkUI(anchor, canMark ? findAnchorAnnotation(anchor) : null);
     var preview = $('kbSelMenuText');
     if (preview) {
       var flat = text.replace(/\s+/g, ' ').trim();
@@ -7938,12 +8464,15 @@
     if (!sel || !sel.rangeCount) { return; }
     var text = String(sel.toString() || '').replace(/\r\n/g, '\n').trim();
     if (!text) { return; }
-    var node = sel.getRangeAt(0).commonAncestorContainer;
+    var range = sel.getRangeAt(0);
+    var node = range.commonAncestorContainer;
     var elNode = node && node.nodeType === 1 ? node : (node && node.parentElement);
     if (!elNode || !elNode.closest || !elNode.closest(SEL_SCOPE_SEL)) { return; }
+    var scope = elNode.closest(SEL_SCOPE_SEL);
     if (e.preventDefault) { e.preventDefault(); }
     closeNodeMenu();
-    showSelMenu(text, e.clientX, e.clientY);
+    var anchor = buildSelAnchor(range, text, scope);
+    showSelMenu(text, e.clientX, e.clientY, anchor);
   }
 
   function fallbackCopy(text) {
@@ -8237,6 +8766,21 @@
       if (selAddDaily) { selAddDaily.addEventListener('click', addSelectionToDaily); }
       var selCopy = $('kbSelCopy');
       if (selCopy) { selCopy.addEventListener('click', copySelectedText); }
+      var markRow = $('kbSelMarkRow');
+      if (markRow) {
+        var colorBtns = markRow.querySelectorAll('[data-ann-color]');
+        for (var ci = 0; ci < colorBtns.length; ci++) {
+          (function (btn) {
+            btn.addEventListener('click', function () {
+              applyAnnotationColor(btn.getAttribute('data-ann-color'));
+            });
+          })(colorBtns[ci]);
+        }
+        var ubBtn = $('kbSelUnderline');
+        if (ubBtn) { ubBtn.addEventListener('click', applyAnnotationUnderline); }
+        var clrBtn = $('kbSelClearMark');
+        if (clrBtn) { clrBtn.addEventListener('click', clearSelectionMarks); }
+      }
     }
     document.addEventListener('pointerdown', function (e) {
       var menuEl = $('kbSelMenu');

@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=33">
+<link rel="stylesheet" href="/static/kb.css?v=34">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=3" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -272,6 +272,19 @@
     <div class="nm-title" id="kbSelMenuText"></div>
     <div class="nm-path" id="kbSelMenuSub"></div>
   </div>
+  <div class="nm-mark hide" id="kbSelMarkRow">
+    <div class="nm-mark-head">标记选中文字</div>
+    <div class="nm-swatches" role="group" aria-label="高亮颜色">
+      <button type="button" class="nm-swatch sw-yellow" data-ann-color="yellow" title="黄色高亮" aria-label="黄色高亮"></button>
+      <button type="button" class="nm-swatch sw-green" data-ann-color="green" title="绿色高亮" aria-label="绿色高亮"></button>
+      <button type="button" class="nm-swatch sw-blue" data-ann-color="blue" title="蓝色高亮" aria-label="蓝色高亮"></button>
+      <button type="button" class="nm-swatch sw-pink" data-ann-color="pink" title="粉色高亮" aria-label="粉色高亮"></button>
+    </div>
+    <div class="nm-mark-acts">
+      <button type="button" class="nm-mark-btn" id="kbSelUnderline" title="给选中文字加下划线">U 下划线</button>
+      <button type="button" class="nm-mark-btn" id="kbSelClearMark" title="清除选中文字上的标记">清除标记</button>
+    </div>
+  </div>
   <button type="button" class="nm-item nm-fein" id="kbSelAddDaily" role="menuitem">
     <span class="nm-ico">📅</span>
     <span class="nm-txt"><strong>加到每日笔记</strong><small>按当前时间记进今天的每日记录</small></span>
@@ -386,7 +399,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=32" defer></script>
+<script src="/static/kb.js?v=34" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

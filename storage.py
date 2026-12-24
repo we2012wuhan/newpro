@@ -832,6 +832,23 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_ask_items_doc "
     "ON kb_ask_items(doc_id, user, seq)",
+    # 知识库原文标记：高亮颜色 / 下划线，按文档保存，节点原文与全文预览共用。
+    """
+    CREATE TABLE IF NOT EXISTS kb_annotations(
+        id         TEXT PRIMARY KEY,
+        doc_id     TEXT NOT NULL REFERENCES kb_docs(id) ON DELETE CASCADE,
+        user       TEXT NOT NULL,
+        quote      TEXT NOT NULL,
+        prefix     TEXT NOT NULL DEFAULT '',
+        suffix     TEXT NOT NULL DEFAULT '',
+        color      TEXT NOT NULL DEFAULT '',
+        underline  INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_annotations_doc "
+    "ON kb_annotations(doc_id, user, created_at)",
 )
 
 

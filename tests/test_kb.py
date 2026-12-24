@@ -30,6 +30,13 @@ _MAP_JSON = ('```json\n'
              '{"text":"分支一","children":[{"text":"细节点","children":[]}]},'
              '{"text":"分支二","children":[]}]}]}\n```')
 
+_DEEP_MAP_JSON = ('{"title":"六层导图","nodes":[{"text":"根主题","children":['
+                  '{"text":"第一层","children":['
+                  '{"text":"第二层","children":['
+                  '{"text":"第三层","children":['
+                  '{"text":"第四层","children":['
+                  '{"text":"第五层","children":[]}]}]}]}]}]}]}')
+
 _ENV_KEYS = ('TB_DB_PATH', 'KB_DIR', 'KB_VECTOR_BACKEND', 'KB_EMBED_BATCH',
              'KB_UPLOAD_MB', 'KB_TEXT_MAX', 'KB_MAP_INPUT_CHARS',
              'EMBED_API_KEY', 'EMBED_BASE_URL', 'EMBED_MODEL', 'EMBED_DIM',
@@ -981,7 +988,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=33', 'kb.js?v=32', 'voice.js?v=2',
+                       'kb.css?v=34', 'kb.js?v=34', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbDoubaoBtn"', 'id="kbDoubaoFullBtn"',
                        'id="kbDoubaoMask"', 'id="kbDoubaoCard"', 'id="kbDoubaoClose"',
@@ -1002,6 +1009,10 @@ class DocsApiTest(_ApiCase):
                        'id="kbFocusMenuBtn"', 'id="kbNodeMenu"', 'id="kbNodeMenuTitle"',
                        'id="kbSelMenu"', 'id="kbSelMenuText"', 'id="kbSelMenuSub"',
                        'id="kbSelAddDaily"', 'id="kbSelCopy"',
+                       'id="kbSelMarkRow"', 'data-ann-color="yellow"',
+                       'data-ann-color="green"', 'data-ann-color="blue"',
+                       'data-ann-color="pink"',
+                       'id="kbSelUnderline"', 'id="kbSelClearMark"',
                        'id="kbNodeMenuPath"', 'id="kbMenuFeynman"', 'id="kbMenuAnim"',
                        'id="kbAnimMask"', 'id="kbAnimClose"', 'id="kbAnimTitle"',
                        'id="kbAnimPath"', 'id="kbAnimBody"', 'id="kbMenuNote"',
@@ -1079,6 +1090,16 @@ class DocsApiTest(_ApiCase):
         self.assertIn('FormData', js)
         self.assertIn('kbSelAddDaily', js)
         self.assertIn('SEL_SCOPE_SEL', js)
+        self.assertIn('function ensureAnnotationsLoaded', js)
+        self.assertIn('function applyAnnotations', js)
+        self.assertIn('function buildSelAnchor', js)
+        self.assertIn('function applyAnnotationColor', js)
+        self.assertIn('function applyAnnotationUnderline', js)
+        self.assertIn('function clearSelectionMarks', js)
+        self.assertIn('kb-ann', js)
+        self.assertIn('data-ann', js)
+        self.assertIn('/annotations', js)
+        self.assertIn('np-src-body source-rendered', js)
         self.assertIn('function syncAskModeUI', js)
         self.assertIn('function setAskMode', js)
         self.assertIn('ASK_MODE_KEY', js)
@@ -1091,6 +1112,9 @@ class DocsApiTest(_ApiCase):
         self.assertNotIn('positionNodePanel', js)
         self.assertNotIn('nodePanelAnchor', js)
         self.assertNotIn('chartNodeScreenY', js)
+        self.assertIn('function applyChartWidth', js)
+        self.assertIn('CHART_MIN_GAP', js)
+        self.assertIn('chartWide', js)
         self.assertIn('function readNodeFont', js)
         self.assertIn('function syncNodeFontUI', js)
         self.assertIn('function setNodeFont', js)
@@ -1173,6 +1197,13 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.source-rendered h1{', css)
         self.assertIn('.source-rendered .source-table{', css)
         self.assertIn('.source-mark{', css)
+        self.assertIn('.kb-ann{', css)
+        self.assertIn('.kb-ann.ann-yellow{', css)
+        self.assertIn('.kb-ann.ann-underline{', css)
+        self.assertIn('.nm-mark{', css)
+        self.assertIn('.nm-swatch{', css)
+        self.assertIn('.nm-mark-btn{', css)
+        self.assertIn('.np-src-body.source-rendered{', css)
         self.assertIn('.chat-card.source-mode > .chat-head', css)
         self.assertIn('.note-pane{', css)
         self.assertIn('.note-card{', css)
@@ -1207,6 +1238,118 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(self.client.delete('/kb/api/docs/%s/messages' % doc_id).status_code, 200)
 
 
+class AnnotationsApiTest(_ApiCase):
+    SAMPLE = ('# 文档\n\n## 甲\n关于甲的内容。\n\n## 乙\n关于乙的内容。\n').encode('utf-8')
+
+    def _add(self, doc_id, **payload):
+        body = {'quote': '关于甲的内容', 'prefix': '前文', 'suffix': '后文',
+                'color': 'yellow', 'underline': False}
+        body.update(payload)
+        return self.client.post('/kb/api/docs/%s/annotations' % doc_id, json=body)
+
+    def _list(self, doc_id):
+        resp = self.client.get('/kb/api/docs/%s/annotations' % doc_id)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()['annotations']
+
+    def test_create_list_patch_delete(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        resp = self._add(doc_id)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        ann = resp.json()['annotation']
+        self.assertEqual(ann['docId'], doc_id)
+        self.assertEqual(ann['quote'], '关于甲的内容')
+        self.assertEqual(ann['prefix'], '前文')
+        self.assertEqual(ann['suffix'], '后文')
+        self.assertEqual(ann['color'], 'yellow')
+        self.assertFalse(ann['underline'])
+        self.assertTrue(ann['id'])
+        listed = self._list(doc_id)
+        self.assertEqual([a['id'] for a in listed], [ann['id']])
+
+        # 同一位置再次提交：复用并更新样式，不新增记录
+        resp = self._add(doc_id, color='green', underline=True)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        again = resp.json()['annotation']
+        self.assertEqual(again['id'], ann['id'])
+        self.assertEqual(again['color'], 'green')
+        self.assertTrue(again['underline'])
+        self.assertEqual(len(self._list(doc_id)), 1)
+
+        # PATCH：只改下划线时保留颜色；颜色可为空只留下划线
+        resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
+                                 json={'underline': False})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        patched = resp.json()['annotation']
+        self.assertEqual(patched['color'], 'green')
+        self.assertFalse(patched['underline'])
+        resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
+                                 json={'color': '', 'underline': True})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        patched = resp.json()['annotation']
+        self.assertEqual(patched['color'], '')
+        self.assertTrue(patched['underline'])
+        # 既没有颜色也没有下划线 -> 400
+        resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
+                                 json={'color': '', 'underline': False})
+        self.assertEqual(resp.status_code, 400, resp.text)
+
+        resp = self.client.delete('/kb/api/annotations/%s' % ann['id'])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(self._list(doc_id), [])
+        self.assertEqual(self.client.delete('/kb/api/annotations/%s' % ann['id']).status_code, 404)
+        self.assertEqual(self.client.patch('/kb/api/annotations/%s' % ann['id'],
+                                           json={'color': 'blue'}).status_code, 404)
+
+    def test_underline_only_and_context_truncate(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        long_ctx = '甲' * 120
+        resp = self._add(doc_id, quote='关于甲的内容', prefix=long_ctx,
+                         suffix=long_ctx, color='', underline=True)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        ann = resp.json()['annotation']
+        self.assertEqual(ann['color'], '')
+        self.assertTrue(ann['underline'])
+        self.assertEqual(len(ann['prefix']), kb.ANNOTATION_CONTEXT_MAX)
+        self.assertEqual(len(ann['suffix']), kb.ANNOTATION_CONTEXT_MAX)
+
+    def test_validation(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        self.assertEqual(self._add(doc_id, quote='   ').status_code, 400)
+        self.assertEqual(self._add(doc_id, quote='甲' * (kb.ANNOTATION_QUOTE_MAX + 1)).status_code, 400)
+        self.assertEqual(self._add(doc_id, color='red').status_code, 400)
+        self.assertEqual(self._add(doc_id, color='', underline=False).status_code, 400)
+        # 同一段文字、不同上下文视作不同位置的标记
+        a = self._add(doc_id, prefix='A', suffix='B').json()['annotation']
+        b = self._add(doc_id, prefix='C', suffix='D').json()['annotation']
+        self.assertNotEqual(a['id'], b['id'])
+        self.assertEqual(len(self._list(doc_id)), 2)
+
+    def test_ownership_and_cascade(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        ann_id = self._add(doc_id).json()['annotation']['id']
+        self.user['name'] = 'u2'
+        try:
+            self.assertEqual(self.client.get('/kb/api/docs/%s/annotations' % doc_id).status_code, 404)
+            self.assertEqual(self._add(doc_id).status_code, 404)
+            self.assertEqual(self.client.patch('/kb/api/annotations/%s' % ann_id,
+                                               json={'color': 'blue'}).status_code, 404)
+            self.assertEqual(self.client.delete('/kb/api/annotations/%s' % ann_id).status_code, 404)
+        finally:
+            self.user['name'] = 'u1'
+        self.assertEqual(len(self._list(doc_id)), 1)
+        self.assertEqual(self.client.delete('/kb/api/docs/%s' % doc_id).status_code, 200)
+        self.assertEqual(self._count('kb_annotations', doc_id), 0)
+
+    def test_per_doc_limit(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        with mock.patch.object(kb, 'ANNOTATION_MAX_PER_DOC', 1):
+            self.assertEqual(self._add(doc_id, quote='第一处').status_code, 200)
+            resp = self._add(doc_id, quote='第二处')
+            self.assertEqual(resp.status_code, 400, resp.text)
+            self.assertIn('最多保留', resp.json()['message'])
+
+
 class MapApiTest(_ApiCase):
     SAMPLE = ('# 文档\n\n## 甲\n关于甲的内容。\n\n## 乙\n关于乙的内容。\n').encode('utf-8')
 
@@ -1227,6 +1370,37 @@ class MapApiTest(_ApiCase):
         self.assertEqual(doc['mapError'], '')
         self.assertEqual(len(doc['nodes']), 1)
         self.assertEqual(doc['nodes'][0]['text'], '根节点')
+
+    def test_map_prompt_and_six_levels_preserved(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        with mock.patch.object(kb, '_chat', return_value=_DEEP_MAP_JSON) as chat:
+            resp = self.client.post('/kb/api/docs/%s/map' % doc_id)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        prompt = chat.call_args[0][0][0]['content']
+        self.assertIn('层级完全由文档实际内容决定', prompt)
+        self.assertIn('不要固定压成三层', prompt)
+        self.assertIn('尽量不超过 6 层', prompt)
+        self.assertNotIn('每个一级分支可再展开 2~5 个子节点', prompt)
+        data = resp.json()
+        self.assertEqual(data['nodeCount'], 6)
+        node = data['nodes'][0]
+        levels = [node['text']]
+        while node.get('children'):
+            node = node['children'][0]
+            levels.append(node['text'])
+        self.assertEqual(levels, ['根主题', '第一层', '第二层', '第三层', '第四层', '第五层'])
+        doc = self._doc(doc_id)
+        self.assertEqual(doc['mapNodes'], 6)
+
+    def test_map_kb_node_limit_has_headroom(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        nodes = [{'text': '根主题', 'children': [
+            {'text': '分支%03d' % i, 'children': []} for i in range(124)]}]
+        reply = json.dumps({'title': '大图', 'nodes': nodes}, ensure_ascii=False)
+        with mock.patch.object(kb, '_chat', return_value=reply):
+            resp = self.client.post('/kb/api/docs/%s/map' % doc_id)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['nodeCount'], 125)
 
     def test_bad_reply_marks_failed_and_keeps_old_map(self):
         doc_id = self._upload(self.SAMPLE)['doc']['id']
@@ -2890,6 +3064,23 @@ class StudyMapHelperTest(_EnvCase):
         self.assertGreaterEqual(parsed['nodeCount'], 4)
         with self.assertRaises(ValueError):
             study_map.parse_ai_map('not json at all', 'x')
+
+    def test_parse_ai_map_keeps_deep_levels_and_accepts_max_nodes(self):
+        parsed = study_map.parse_ai_map(_DEEP_MAP_JSON, '兜底')
+        self.assertEqual(parsed['nodeCount'], 6)
+        node = parsed['nodes'][0]
+        depth = 1
+        while node.get('children'):
+            node = node['children'][0]
+            depth += 1
+        self.assertEqual(depth, 6)
+        big = {'title': '大图', 'nodes': [{'text': '根主题', 'children': [
+            {'text': '分支%03d' % i, 'children': []} for i in range(124)]}]}
+        raw = json.dumps(big, ensure_ascii=False)
+        with self.assertRaises(ValueError):
+            study_map.parse_ai_map(raw, '兜底')
+        parsed = study_map.parse_ai_map(raw, '兜底', max_nodes=160)
+        self.assertEqual(parsed['nodeCount'], 125)
 
     def test_save_map_copy(self):
         nodes = [{'text': '根', 'children': [{'text': '子'}]}]
