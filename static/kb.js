@@ -4,9 +4,19 @@
 
   function $(id) { return document.getElementById(id); }
 
+  var SIDE_TAB_KEY = 'tb_kb_side_tab';
+
   var S = {
     status: null,
     docs: [],
+    folders: [],
+    folderMax: 50,
+    /* 左栏页签：'upload' 只放上传 / 导入，'files' 放文件夹与未分类文档 */
+    sideTab: 'upload',
+    sideTabPinned: false,
+    folderCreating: false,
+    folderRenamingId: '',
+    folderMoving: {},
     doc: null,
     messages: [],
     /* 右侧面板：'chat' AI 提问 | 'source' 原文预览 | 'note' 节点笔记 | 'ask' 提问助手 */
@@ -40,6 +50,9 @@
     uploading: false,
     importingUrl: false,
     renamingDocId: '',
+    /* 文件夹弹窗：展示某个文件夹下的全部文档 */
+    folderModal: { open: false, id: '', query: '', renaming: false },
+    folderDocRenameId: '',
     toastTimer: null,
     /* 知识图谱 */
     view: 'map',            // 'map' | 'graph' | 'chat'（chat 只在手机端标签里出现）
@@ -197,41 +210,39 @@
 
   /* ---------------- 状态区 / 文档列表 ---------------- */
   function renderStatus() {
-    var box = $('kbStatus');
-    if (!box) { return; }
     var st = S.status || {};
-    box.textContent = '';
-
-    var line1 = document.createElement('div');
-    line1.className = 'line';
-    var dot1 = document.createElement('span');
-    dot1.className = 'dot ' + (st.embedReady ? 'ok' : 'warn');
-    var t1 = document.createElement('span');
-    if (st.embedReady) {
-      t1.textContent = '向量模型：' + (st.embedModel || '') + (st.embedDim ? '（' + st.embedDim + ' 维）' : '');
-    } else {
-      t1.textContent = '未配置向量模型：' + (st.embedMissingHint || '仅关键词检索');
+    var hint = $('kbUploadHint');
+    if (hint) {
+      hint.textContent = '支持 txt / md / html / pdf / docx / xlsx，最大 ' + (st.uploadMb || 30) + ' MB';
     }
-    line1.appendChild(dot1);
-    line1.appendChild(t1);
-    box.appendChild(line1);
+  }
 
-    var line2 = document.createElement('div');
-    line2.className = 'line';
-    var dot2 = document.createElement('span');
-    dot2.className = 'dot ' + (st.vectorBackendActive === 'milvus' ? 'ok' : '');
-    var t2 = document.createElement('span');
-    if (st.vectorBackendActive === 'milvus') {
-      t2.textContent = '向量索引：Milvus Lite';
-    } else {
-      t2.textContent = '向量索引：SQLite 回退';
-      if (st.vectorReason) { t2.title = st.vectorReason; }
+  function docBadgeRow(d) {
+    var row = document.createElement('div');
+    row.className = 'doc-item-row';
+    var ext = String(d.ext || '').replace('.', '').toUpperCase();
+    if (ext) { row.appendChild(badge(ext, '')); }
+    if (d.hasMap) {
+      row.appendChild(badge('导图 ' + (d.mapNodes || 0), 'ok'));
+      if (d.mapStatus === 'failed') { row.appendChild(badge('更新失败', 'err')); }
+    } else if (d.mapStatus === 'running') {
+      row.appendChild(badge('导图生成中', 'warn'));
+    } else if (d.mapStatus === 'failed') {
+      row.appendChild(badge('导图失败', 'err'));
     }
-    line2.appendChild(dot2);
-    line2.appendChild(t2);
-    box.appendChild(line2);
-
-    $('kbUploadHint').textContent = '支持 txt / md / html / pdf / docx / xlsx，最大 ' + (st.uploadMb || 30) + ' MB';
+    var gStats = d.graphStats || {};
+    if (d.hasGraph) {
+      row.appendChild(badge('图谱 ' + (gStats.entityCount || 0), 'ok'));
+      if (d.graphStatus === 'failed') { row.appendChild(badge('图谱更新失败', 'err')); }
+    } else if (d.graphStatus === 'running') {
+      row.appendChild(badge('图谱生成中', 'warn'));
+    } else if (d.graphStatus === 'failed') {
+      row.appendChild(badge('图谱失败', 'err'));
+    }
+    if (d.embedStatus === 'ok') { row.appendChild(badge('向量', 'ok')); }
+    else if (d.embedStatus === 'partial') { row.appendChild(badge('部分向量', 'warn')); }
+    else if (d.embedStatus === 'failed') { row.appendChild(badge('向量失败', 'err')); }
+    return row;
   }
 
   function renderDocs() {
@@ -239,15 +250,27 @@
     if (!box) { return; }
     box.textContent = '';
     var docMax = (S.status && S.status.docMax) || 100;
-    $('kbDocCount').textContent = S.docs.length ? '（' + S.docs.length + ' / ' + docMax + '）' : '';
-    if (!S.docs.length) {
+    var docs = (S.docs || []).filter(function (d) { return !d.folderId; });
+    var countEl = $('kbDocCount');
+    if (countEl) {
+      if (!S.docs.length) {
+        countEl.textContent = '';
+      } else if (S.folders && S.folders.length) {
+        countEl.textContent = '（' + docs.length + ' 篇 · 总计 ' + S.docs.length + ' / ' + docMax + '）';
+      } else {
+        countEl.textContent = '（' + S.docs.length + ' / ' + docMax + '）';
+      }
+    }
+    if (!docs.length) {
       var empty = document.createElement('div');
       empty.className = 'docs-empty';
-      empty.textContent = '还没有文档，先在上面上传一份吧。';
+      empty.textContent = (S.folders && S.folders.length)
+        ? '未分类里没有文档。点开上面的文件夹查看，或到「上传」页签上传新文档。'
+        : '还没有文档，在「上传」页签上传一份吧。';
       box.appendChild(empty);
       return;
     }
-    S.docs.forEach(function (d) {
+    docs.forEach(function (d) {
       var item = document.createElement('div');
       item.className = 'doc-item' + (S.doc && S.doc.id === d.id ? ' on' : '');
       item.setAttribute('role', 'button');
@@ -268,35 +291,37 @@
       head.appendChild(title);
       head.appendChild(edit);
       item.appendChild(head);
-
-      var row = document.createElement('div');
-      row.className = 'doc-item-row';
-      var ext = String(d.ext || '').replace('.', '').toUpperCase();
-      if (ext) { row.appendChild(badge(ext, '')); }
-      if (d.hasMap) {
-        row.appendChild(badge('导图 ' + (d.mapNodes || 0), 'ok'));
-        if (d.mapStatus === 'failed') { row.appendChild(badge('更新失败', 'err')); }
-      } else if (d.mapStatus === 'running') {
-        row.appendChild(badge('导图生成中', 'warn'));
-      } else if (d.mapStatus === 'failed') {
-        row.appendChild(badge('导图失败', 'err'));
+      item.appendChild(docBadgeRow(d));
+      if (S.folders && S.folders.length) {
+        var moveRow = document.createElement('div');
+        moveRow.className = 'doc-move-row';
+        var moveSel = document.createElement('select');
+        moveSel.className = 'doc-move-select';
+        moveSel.setAttribute('aria-label', '移动《' + (d.title || d.filename || d.id) + '》到文件夹');
+        moveSel.title = '移动到文件夹';
+        var movePh = document.createElement('option');
+        movePh.value = '';
+        movePh.textContent = '移动到文件夹…';
+        moveSel.appendChild(movePh);
+        S.folders.forEach(function (f) {
+          var opt = document.createElement('option');
+          opt.value = f.id;
+          opt.textContent = '📁 ' + (f.name || '未命名文件夹');
+          moveSel.appendChild(opt);
+        });
+        moveSel.value = '';
+        moveSel.addEventListener('click', function (e) { e.stopPropagation(); });
+        moveSel.addEventListener('change', function (e) {
+          e.stopPropagation();
+          if (moveSel.value) { moveDocToFolder(d, moveSel.value, moveSel); }
+        });
+        moveRow.appendChild(moveSel);
+        item.appendChild(moveRow);
       }
-      var gStats = d.graphStats || {};
-      if (d.hasGraph) {
-        row.appendChild(badge('图谱 ' + (gStats.entityCount || 0), 'ok'));
-        if (d.graphStatus === 'failed') { row.appendChild(badge('图谱更新失败', 'err')); }
-      } else if (d.graphStatus === 'running') {
-        row.appendChild(badge('图谱生成中', 'warn'));
-      } else if (d.graphStatus === 'failed') {
-        row.appendChild(badge('图谱失败', 'err'));
-      }
-      if (d.embedStatus === 'ok') { row.appendChild(badge('向量', 'ok')); }
-      else if (d.embedStatus === 'partial') { row.appendChild(badge('部分向量', 'warn')); }
-      else if (d.embedStatus === 'failed') { row.appendChild(badge('向量失败', 'err')); }
-      item.appendChild(row);
 
       item.addEventListener('click', function (e) {
-        if (e.target && e.target.closest && e.target.closest('.doc-item-edit')) { return; }
+        if (e.target && e.target.closest &&
+            (e.target.closest('.doc-item-edit') || e.target.closest('.doc-move-row'))) { return; }
         if (S.renamingDocId === d.id) { return; }
         selectDoc(d.id);
       });
@@ -313,6 +338,331 @@
         startRenameDoc(d, item);
       });
       box.appendChild(item);
+    });
+  }
+
+  /* ---------------- 文件夹 ---------------- */
+  function readSideTab() {
+    try {
+      var v = window.localStorage.getItem(SIDE_TAB_KEY);
+      return (v === 'upload' || v === 'files') ? v : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function syncSideTab() {
+    var tab = S.sideTab === 'upload' ? 'upload' : 'files';
+    var rows = [
+      ['upload', 'kbSideTabUpload', 'kbSidePaneUpload'],
+      ['files', 'kbSideTabFiles', 'kbSidePaneFiles']
+    ];
+    rows.forEach(function (row) {
+      var active = row[0] === tab;
+      var btn = $(row[1]);
+      var pane = $(row[2]);
+      if (btn) {
+        btn.classList.toggle('on', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+      if (pane) { pane.classList.toggle('hide', !active); }
+    });
+  }
+
+  function setSideTab(tab, opts) {
+    S.sideTab = tab === 'upload' ? 'upload' : 'files';
+    syncSideTab();
+    if (opts && opts.skipSave) { return; }
+    S.sideTabPinned = true;
+    try { window.localStorage.setItem(SIDE_TAB_KEY, S.sideTab); } catch (e) { /* 忽略 */ }
+  }
+
+  function folderById(folderId) {
+    var list = S.folders || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === folderId) { return list[i]; }
+    }
+    return null;
+  }
+
+  function renderFolderTarget() {
+    var sel = $('kbFolderTarget');
+    if (!sel) { return; }
+    var prev = sel.value || '';
+    sel.textContent = '';
+    var opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '未分类';
+    sel.appendChild(opt);
+    var exists = !prev;
+    (S.folders || []).forEach(function (f) {
+      var o = document.createElement('option');
+      o.value = f.id;
+      o.textContent = '📁 ' + (f.name || '未命名文件夹');
+      sel.appendChild(o);
+      if (f.id === prev) { exists = true; }
+    });
+    sel.value = exists ? prev : '';
+  }
+
+  function renderFolders() {
+    var box = $('kbFolders');
+    if (!box) { return; }
+    box.textContent = '';
+    renderFolderTarget();
+    var countEl = $('kbFolderCount');
+    if (countEl) {
+      var max = S.folderMax || 50;
+      countEl.textContent = '（' + (S.folders || []).length + ' / ' + max + '）';
+    }
+    if (!S.folders || !S.folders.length) {
+      box.appendChild(el('div', 'folders-empty', '还没有文件夹。新建一个，把文档归类吧。'));
+      return;
+    }
+    S.folders.forEach(function (f) {
+      var row = el('div', 'folder-item' +
+        (S.folderModal.open && S.folderModal.id === f.id ? ' on' : ''));
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.title = '打开文件夹：' + (f.name || '');
+      var ico = el('span', 'folder-ico', '📁');
+      ico.setAttribute('aria-hidden', 'true');
+      var name = el('span', 'folder-name', f.name || '未命名文件夹');
+      var cnt = el('span', 'folder-count', String(Number(f.docCount || 0)));
+      cnt.title = '文件夹里有 ' + Number(f.docCount || 0) + ' 份文档';
+      var acts = el('div', 'folder-acts');
+      var rename = el('button', 'folder-act', '✎');
+      rename.type = 'button';
+      rename.title = '重命名文件夹';
+      rename.setAttribute('aria-label', '重命名文件夹：' + (f.name || ''));
+      var del = el('button', 'folder-act danger', '🗑');
+      del.type = 'button';
+      del.title = '删除文件夹';
+      del.setAttribute('aria-label', '删除文件夹：' + (f.name || ''));
+      acts.appendChild(rename);
+      acts.appendChild(del);
+      acts.addEventListener('click', function (e) { e.stopPropagation(); });
+      rename.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        startRenameFolder(f, row);
+      });
+      del.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteFolder(f);
+      });
+      row.appendChild(ico);
+      row.appendChild(name);
+      row.appendChild(cnt);
+      row.appendChild(acts);
+      row.addEventListener('click', function () {
+        if (S.folderRenamingId === f.id) { return; }
+        openFolderModal(f.id);
+      });
+      row.addEventListener('keydown', function (e) {
+        if (e.target !== row || S.folderRenamingId === f.id) { return; }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openFolderModal(f.id);
+        }
+      });
+      ['dragenter', 'dragover'].forEach(function (ev) {
+        row.addEventListener(ev, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          row.classList.add('over');
+        });
+      });
+      ['dragleave', 'dragend'].forEach(function (ev) {
+        row.addEventListener(ev, function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          row.classList.remove('over');
+        });
+      });
+      row.addEventListener('drop', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        row.classList.remove('over');
+        var files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length) { uploadFile(files[0], f.id); }
+      });
+      box.appendChild(row);
+    });
+  }
+
+  function openNewFolder() {
+    var row = $('kbFolderNewRow');
+    var input = $('kbFolderNewInput');
+    if (!row || !input) { return; }
+    row.classList.remove('hide');
+    input.disabled = false;
+    input.value = '';
+    try { input.focus(); } catch (e) { /* 忽略 */ }
+  }
+
+  function closeNewFolder() {
+    var row = $('kbFolderNewRow');
+    var input = $('kbFolderNewInput');
+    if (row) { row.classList.add('hide'); }
+    if (input) {
+      input.value = '';
+      input.disabled = false;
+    }
+  }
+
+  function submitNewFolder() {
+    var input = $('kbFolderNewInput');
+    if (!input || S.folderCreating) { return; }
+    var name = String(input.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      toast('文件夹名称不能为空。', true);
+      input.focus();
+      return;
+    }
+    if (name.length > 40) {
+      toast('文件夹名称最多 40 个字符。', true);
+      input.focus();
+      return;
+    }
+    S.folderCreating = true;
+    input.disabled = true;
+    postJson('/kb/api/folders', { name: name }).then(function (data) {
+      S.folderCreating = false;
+      var folder = (data && data.folder) || null;
+      var newId = folder && folder.id;
+      toast('已新建文件夹「' + ((folder && folder.name) || name) + '」');
+      closeNewFolder();
+      return refreshDocs(true).then(function () {
+        var sel = $('kbFolderTarget');
+        if (sel && newId && folderById(newId)) { sel.value = newId; }
+      });
+    }).catch(function (err) {
+      S.folderCreating = false;
+      input.disabled = false;
+      toast('新建文件夹失败：' + errMsg(err), true);
+    });
+  }
+
+  function startRenameFolder(folder, row) {
+    if (!folder || !row || S.folderRenamingId) { return; }
+    var nameEl = row.querySelector('.folder-name');
+    var acts = row.querySelector('.folder-acts');
+    if (!nameEl) { return; }
+    var oldName = String(folder.name || '');
+    S.folderRenamingId = folder.id;
+    row.classList.add('renaming');
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'doc-item-input folder-rename-input';
+    input.maxLength = 40;
+    input.value = oldName;
+    input.setAttribute('aria-label', '文件夹名称');
+    nameEl.classList.add('hide');
+    if (acts) { acts.classList.add('hide'); }
+    row.insertBefore(input, nameEl.nextSibling);
+    var finished = false;
+    function closeEditor() {
+      S.folderRenamingId = '';
+      row.classList.remove('renaming');
+      if (input.parentNode) { input.parentNode.removeChild(input); }
+      nameEl.classList.remove('hide');
+      nameEl.textContent = folder.name || '未命名文件夹';
+      if (acts) { acts.classList.remove('hide'); }
+    }
+    function finish(save) {
+      if (finished) { return; }
+      var val = String(input.value || '').replace(/\s+/g, ' ').trim();
+      if (!save || val === oldName) {
+        finished = true;
+        closeEditor();
+        return;
+      }
+      if (!val) {
+        finished = true;
+        closeEditor();
+        toast('文件夹名称不能为空，已保留原名。', true);
+        return;
+      }
+      finished = true;
+      input.disabled = true;
+      api('/kb/api/folders/' + encodeURIComponent(folder.id), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: val })
+      }).then(function (data) {
+        var nf = data && data.folder;
+        var newName = (nf && nf.name) || val;
+        folder.name = newName;
+        closeEditor();
+        toast('已重命名为「' + newName + '」');
+        return refreshDocs(true);
+      }).catch(function (err) {
+        finished = false;
+        input.disabled = false;
+        closeEditor();
+        toast('重命名文件夹失败：' + errMsg(err), true);
+      });
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(true);
+      } else if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      } else {
+        e.stopPropagation();
+      }
+    });
+    input.addEventListener('click', function (e) { e.stopPropagation(); });
+    input.addEventListener('blur', function () { finish(true); });
+    try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
+  }
+
+  function deleteFolder(folder) {
+    if (!folder) { return; }
+    var n = Number(folder.docCount || 0);
+    var msg = '确定删除文件夹「' + (folder.name || '') + '」吗？' +
+      (n ? '里面的 ' + n + ' 份文档会移回「未分类」，不会删除文档。' : '文件夹里没有文档。');
+    if (!window.confirm(msg)) { return; }
+    api('/kb/api/folders/' + encodeURIComponent(folder.id), { method: 'DELETE' }).then(function (data) {
+      var moved = Number(data && data.moved) || 0;
+      toast(moved ? '文件夹已删除，' + moved + ' 份文档已移回未分类' : '文件夹已删除');
+      if (S.folderModal.open && S.folderModal.id === folder.id) { closeFolderModal(); }
+      var sel = $('kbFolderTarget');
+      if (sel && sel.value === folder.id) { sel.value = ''; }
+      return refreshDocs(true);
+    }).catch(function (err) {
+      toast('删除文件夹失败：' + errMsg(err), true);
+    });
+  }
+
+  function applyDocTitle(d, newTitle) {
+    if (!d) { return; }
+    d.title = newTitle;
+    if (S.doc && S.doc.id === d.id) {
+      S.doc.title = newTitle;
+      renderHeader();
+      if (S.source && S.source.docId === d.id && S.source.data) {
+        S.source.data.title = newTitle;
+        if (S.rightMode === 'source') { renderSourcePane(); }
+      }
+    }
+  }
+
+  function renameDocRequest(d, val) {
+    return api('/kb/api/docs/' + encodeURIComponent(d.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: val })
+    }).then(function (data) {
+      var newTitle = (data && data.doc && data.doc.title) || val;
+      applyDocTitle(d, newTitle);
+      return newTitle;
     });
   }
 
@@ -359,23 +709,10 @@
       }
       finished = true;
       input.disabled = true;
-      api('/kb/api/docs/' + encodeURIComponent(d.id), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: val })
-      }).then(function (data) {
+      renameDocRequest(d, val).then(function (newTitle) {
         closeEditor();
-        var newTitle = (data && data.doc && data.doc.title) || val;
-        d.title = newTitle;
-        if (S.doc && S.doc.id === d.id) {
-          S.doc.title = newTitle;
-          renderHeader();
-          if (S.source && S.source.docId === d.id && S.source.data) {
-            S.source.data.title = newTitle;
-            if (S.rightMode === 'source') { renderSourcePane(); }
-          }
-        }
         renderDocs();
+        if (S.folderModal.open) { renderFolderModal(); }
         toast('已重命名为「' + newTitle + '」');
       }).catch(function (err) {
         finished = false;
@@ -406,9 +743,361 @@
   function refreshDocs(silent) {
     return api('/kb/api/docs').then(function (data) {
       S.docs = data.docs || [];
+      S.folders = data.folders || [];
+      if (typeof data.folderMax === 'number') { S.folderMax = data.folderMax; }
+      if (S.doc) {
+        for (var i = 0; i < S.docs.length; i++) {
+          if (S.docs[i].id === S.doc.id) {
+            S.doc.folderId = S.docs[i].folderId || '';
+            break;
+          }
+        }
+      }
+      renderFolders();
       renderDocs();
+      if (S.folderModal.open) {
+        if (folderById(S.folderModal.id)) { renderFolderModal(); }
+        else { closeFolderModal(); }
+      }
     }).catch(function (err) {
       if (!silent) { toast(errMsg(err), true); }
+    });
+  }
+
+  /* ---------------- 文件夹弹窗 ---------------- */
+  function showFolderMsg(text, isErr) {
+    var box = $('kbFolderMsg');
+    if (!box) { return; }
+    box.textContent = text;
+    box.className = 'folder-msg' + (isErr ? ' err' : '');
+  }
+
+  function hideFolderMsg() {
+    var box = $('kbFolderMsg');
+    if (box) {
+      box.className = 'folder-msg hide';
+      box.textContent = '';
+    }
+  }
+
+  function closeFolderModalRename() {
+    var row = $('kbFolderRenameRow');
+    var titleEl = $('kbFolderTitle');
+    var input = $('kbFolderRenameInput');
+    if (input) { input.disabled = false; }
+    if (row) { row.classList.add('hide'); }
+    if (titleEl) { titleEl.classList.remove('hide'); }
+    if (S.folderModal.renaming && S.folderRenamingId === S.folderModal.id) {
+      S.folderRenamingId = '';
+    }
+    S.folderModal.renaming = false;
+  }
+
+  function openFolderModal(folderId) {
+    var folder = folderById(folderId);
+    if (!folder) {
+      toast('文件夹不存在或已删除。', true);
+      refreshDocs(true);
+      return;
+    }
+    closeFolderModalRename();
+    S.folderModal.open = true;
+    S.folderModal.id = folderId;
+    S.folderModal.query = '';
+    S.folderModal.renaming = false;
+    hideFolderMsg();
+    var search = $('kbFolderSearch');
+    if (search) { search.value = ''; }
+    var mask = $('kbFolderMask');
+    if (mask) { mask.classList.remove('hide'); }
+    document.body.classList.add('kb-folder-open');
+    renderFolders();
+    renderFolderModal();
+    if (search) {
+      try { search.focus(); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  function closeFolderModal() {
+    var mask = $('kbFolderMask');
+    if (mask) { mask.classList.add('hide'); }
+    closeFolderModalRename();
+    hideFolderMsg();
+    S.folderModal.open = false;
+    S.folderModal.id = '';
+    S.folderModal.query = '';
+    S.folderModal.renaming = false;
+    S.folderDocRenameId = '';
+    document.body.classList.remove('kb-folder-open');
+    renderFolders();
+  }
+
+  function folderDocs(folderId) {
+    return (S.docs || []).filter(function (d) { return d.folderId === folderId; });
+  }
+
+  function openDocFromFolder(d) {
+    if (!d) { return; }
+    var wasCurrent = !!(S.doc && S.doc.id === d.id);
+    closeFolderModal();
+    if (!wasCurrent) { selectDoc(d.id); }
+  }
+
+  function moveDocToFolder(d, folderId, selectEl) {
+    if (!d || S.folderMoving[d.id]) {
+      if (selectEl) { selectEl.value = d ? (d.folderId || '') : ''; }
+      return;
+    }
+    S.folderMoving[d.id] = true;
+    if (selectEl) { selectEl.disabled = true; }
+    api('/kb/api/docs/' + encodeURIComponent(d.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folderId: folderId || '' })
+    }).then(function (data) {
+      delete S.folderMoving[d.id];
+      var next = (data && data.doc) ? (data.doc.folderId || '') : (folderId || '');
+      d.folderId = next;
+      if (S.doc && S.doc.id === d.id) { S.doc.folderId = next; }
+      var target = next ? folderById(next) : null;
+      toast(target ? '已移动到「' + target.name + '」' : '已移回未分类');
+      return refreshDocs(true);
+    }).catch(function (err) {
+      delete S.folderMoving[d.id];
+      if (selectEl) {
+        selectEl.disabled = false;
+        selectEl.value = d.folderId || '';
+      }
+      toast('移动失败：' + errMsg(err), true);
+    });
+  }
+
+  function startModalRenameDoc(d, row) {
+    if (!d || !row || S.folderDocRenameId || S.renamingDocId) { return; }
+    var titleEl = row.querySelector('.folder-doc-title');
+    if (!titleEl) { return; }
+    var oldName = String(d.title || d.filename || '');
+    S.folderDocRenameId = d.id;
+    row.classList.add('renaming');
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'doc-item-input';
+    input.maxLength = 120;
+    input.value = oldName;
+    input.setAttribute('aria-label', '文档名称');
+    titleEl.classList.add('hide');
+    titleEl.parentNode.insertBefore(input, titleEl);
+    var finished = false;
+    function closeEditor() {
+      S.folderDocRenameId = '';
+      row.classList.remove('renaming');
+      if (input.parentNode) { input.parentNode.removeChild(input); }
+      titleEl.classList.remove('hide');
+    }
+    function finish(save) {
+      if (finished) { return; }
+      var val = String(input.value || '').replace(/\s+/g, ' ').trim();
+      if (!save || val === oldName) {
+        finished = true;
+        closeEditor();
+        return;
+      }
+      if (!val) {
+        finished = true;
+        closeEditor();
+        toast('文档名称不能为空，已保留原名。', true);
+        return;
+      }
+      finished = true;
+      input.disabled = true;
+      renameDocRequest(d, val).then(function (newTitle) {
+        closeEditor();
+        toast('已重命名为「' + newTitle + '」');
+        return refreshDocs(true);
+      }).catch(function (err) {
+        finished = false;
+        input.disabled = false;
+        closeEditor();
+        toast('重命名失败：' + errMsg(err), true);
+      });
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(true);
+      } else if (e.key === 'Escape' || e.key === 'Esc') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      } else {
+        e.stopPropagation();
+      }
+    });
+    input.addEventListener('click', function (e) { e.stopPropagation(); });
+    input.addEventListener('blur', function () { finish(true); });
+    try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
+  }
+
+  function renderFolderDoc(d, folder) {
+    var row = el('div', 'folder-doc' + (S.doc && S.doc.id === d.id ? ' on' : ''));
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+    var main = el('div', 'folder-doc-main');
+    var titleRow = el('div', 'folder-doc-title-row');
+    var title = el('div', 'folder-doc-title', d.title || d.filename || d.id);
+    title.title = d.title || '';
+    titleRow.appendChild(title);
+    if (S.doc && S.doc.id === d.id) { titleRow.appendChild(badge('当前', 'acc')); }
+    main.appendChild(titleRow);
+    var metaText = d.filename || '';
+    if (d.createdAt) { metaText += (metaText ? ' · ' : '') + fmtTime(d.createdAt); }
+    if (metaText) { main.appendChild(el('div', 'folder-doc-meta', metaText)); }
+    main.appendChild(docBadgeRow(d));
+    row.appendChild(main);
+
+    var acts = el('div', 'folder-doc-acts');
+    acts.addEventListener('click', function (e) { e.stopPropagation(); });
+    acts.addEventListener('keydown', function (e) { e.stopPropagation(); });
+    var renameBtn = el('button', 'link-btn', '重命名');
+    renameBtn.type = 'button';
+    renameBtn.title = '重命名文档';
+    renameBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      startModalRenameDoc(d, row);
+    });
+    var moveSel = document.createElement('select');
+    moveSel.className = 'folder-doc-move';
+    moveSel.setAttribute('aria-label', '移动《' + (d.title || d.filename || d.id) + '》到文件夹');
+    moveSel.title = '移动到文件夹';
+    var optNone = document.createElement('option');
+    optNone.value = '';
+    optNone.textContent = '未分类';
+    moveSel.appendChild(optNone);
+    (S.folders || []).forEach(function (f) {
+      var opt = document.createElement('option');
+      opt.value = f.id;
+      opt.textContent = f.id === folder.id
+        ? (f.name || '未命名文件夹') + '（当前文件夹）'
+        : '移到：' + (f.name || '未命名文件夹');
+      moveSel.appendChild(opt);
+    });
+    moveSel.value = d.folderId || '';
+    moveSel.addEventListener('change', function (e) {
+      e.stopPropagation();
+      moveDocToFolder(d, moveSel.value, moveSel);
+    });
+    moveSel.addEventListener('click', function (e) { e.stopPropagation(); });
+    var delBtn = el('button', 'link-btn danger', '删除');
+    delBtn.type = 'button';
+    delBtn.title = '删除文档';
+    delBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteDocById(d);
+    });
+    acts.appendChild(renameBtn);
+    acts.appendChild(moveSel);
+    acts.appendChild(delBtn);
+    row.appendChild(acts);
+
+    row.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.folder-doc-acts')) { return; }
+      if (S.folderDocRenameId === d.id) { return; }
+      openDocFromFolder(d);
+    });
+    row.addEventListener('keydown', function (e) {
+      if (e.target !== row || S.folderDocRenameId === d.id) { return; }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openDocFromFolder(d);
+      }
+    });
+    return row;
+  }
+
+  function renderFolderModal() {
+    if (!S.folderModal.open) { return; }
+    var folder = folderById(S.folderModal.id);
+    if (!folder) { closeFolderModal(); return; }
+    var titleEl = $('kbFolderTitle');
+    if (titleEl) { titleEl.textContent = folder.name || '未命名文件夹'; }
+    var docs = folderDocs(folder.id);
+    var q = String(S.folderModal.query || '').trim().toLowerCase();
+    var shown = q ? docs.filter(function (d) {
+      var hay = (String(d.title || '') + ' ' + String(d.filename || '')).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    }) : docs;
+    var metaEl = $('kbFolderMeta');
+    if (metaEl) {
+      var meta = '共 ' + docs.length + ' 份文档';
+      if (q) { meta = '匹配 ' + shown.length + ' / ' + docs.length + ' 份文档'; }
+      if (folder.createdAt) { meta += ' · 创建于 ' + fmtTime(folder.createdAt); }
+      metaEl.textContent = meta;
+    }
+    var body = $('kbFolderList');
+    if (!body) { return; }
+    body.textContent = '';
+    if (!docs.length) {
+      body.appendChild(el('div', 'folder-empty',
+        '这个文件夹还没有文档。点右上角「上传文档」，或把文件拖到左侧的文件夹上。'));
+      return;
+    }
+    if (!shown.length) {
+      body.appendChild(el('div', 'folder-empty',
+        '没有匹配「' + String(S.folderModal.query || '').trim() + '」的文档。'));
+      return;
+    }
+    shown.forEach(function (d) { body.appendChild(renderFolderDoc(d, folder)); });
+  }
+
+  function beginFolderModalRename() {
+    var folder = folderById(S.folderModal.id);
+    var row = $('kbFolderRenameRow');
+    var titleEl = $('kbFolderTitle');
+    var input = $('kbFolderRenameInput');
+    if (!folder || !row || !input) { return; }
+    if (S.folderRenamingId) { return; }
+    S.folderRenamingId = folder.id;
+    S.folderModal.renaming = true;
+    input.value = folder.name || '';
+    input.disabled = false;
+    if (titleEl) { titleEl.classList.add('hide'); }
+    row.classList.remove('hide');
+    try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
+  }
+
+  function saveFolderModalRename() {
+    var folder = folderById(S.folderModal.id);
+    var input = $('kbFolderRenameInput');
+    if (!folder || !input || !S.folderModal.renaming || input.disabled) { return; }
+    var oldName = String(folder.name || '');
+    var val = String(input.value || '').replace(/\s+/g, ' ').trim();
+    if (!val) {
+      toast('文件夹名称不能为空。', true);
+      input.focus();
+      return;
+    }
+    if (val === oldName) {
+      closeFolderModalRename();
+      return;
+    }
+    input.disabled = true;
+    api('/kb/api/folders/' + encodeURIComponent(folder.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: val })
+    }).then(function (data) {
+      var nf = data && data.folder;
+      var newName = (nf && nf.name) || val;
+      folder.name = newName;
+      closeFolderModalRename();
+      toast('已重命名为「' + newName + '」');
+      return refreshDocs(true);
+    }).catch(function (err) {
+      input.disabled = false;
+      toast('重命名文件夹失败：' + errMsg(err), true);
     });
   }
 
@@ -5619,35 +6308,54 @@
     if (btn) { btn.disabled = !!busy; }
     if (input) { input.disabled = !!busy; }
     if (row) { row.classList.toggle('busy', !!busy); }
+    var folderUploadBtn = $('kbFolderUploadBtn');
+    if (folderUploadBtn) { folderUploadBtn.disabled = !!busy; }
   }
 
-  function uploadFile(file) {
+  function currentUploadFolderId() {
+    var sel = $('kbFolderTarget');
+    return sel ? String(sel.value || '') : '';
+  }
+
+  function uploadFile(file, folderIdOverride) {
     if (!file || S.uploading || S.importingUrl) { return; }
+    var inModal = folderIdOverride != null;
+    var folderId = inModal ? String(folderIdOverride || '') : currentUploadFolderId();
+    var folder = folderId ? folderById(folderId) : null;
+    function report(text, isErr) {
+      showUploadMsg(text, isErr);
+      if (inModal) { showFolderMsg(text, isErr); }
+    }
     var name = String(file.name || '');
     var dot = name.lastIndexOf('.');
     var ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
     if (['.txt', '.md', '.markdown', '.html', '.htm', '.pdf', '.docx', '.xlsx', '.xls'].indexOf(ext) < 0) {
-      showUploadMsg('暂不支持这种文件格式，请上传 txt / md / markdown / html / pdf / docx / xlsx。', true);
+      report('暂不支持这种文件格式，请上传 txt / md / markdown / html / pdf / docx / xlsx。', true);
       return;
     }
     var maxMb = (S.status && S.status.uploadMb) || 30;
     if (file.size > maxMb * 1024 * 1024) {
-      showUploadMsg('文件太大了，最多 ' + maxMb + ' MB。', true);
+      report('文件太大了，最多 ' + maxMb + ' MB。', true);
       return;
     }
     S.uploading = true;
     $('kbDrop').classList.add('busy');
     setUrlBusy(true);
-    showUploadMsg('正在解析、切分并建立索引…', false);
+    report(folder ? '正在上传到「' + folder.name + '」并建立索引…' : '正在解析、切分并建立索引…', false);
     var fd = new FormData();
     fd.append('file', file);
+    if (folderId) { fd.append('folderId', folderId); }
     api('/kb/api/docs', { method: 'POST', body: fd }).then(function (data) {
       S.uploading = false;
       $('kbDrop').classList.remove('busy');
       setUrlBusy(false);
-      showUploadMsg('上传成功，正在生成导图…', false);
+      var okText = folder
+        ? '上传成功，已存入「' + folder.name + '」，正在生成导图…'
+        : '上传成功，正在生成导图…';
+      report(okText, false);
       var docId = data.doc.id;
       return refreshDocs(true).then(function () {
+        if (inModal && S.folderModal.open) { closeFolderModal(); }
         selectDoc(docId, { autoMap: true });
         setTimeout(function () {
           var el = $('kbUploadMsg');
@@ -5658,7 +6366,7 @@
       S.uploading = false;
       $('kbDrop').classList.remove('busy');
       setUrlBusy(false);
-      showUploadMsg(errMsg(err), true);
+      report(errMsg(err), true);
     });
   }
 
@@ -5675,16 +6383,20 @@
       showUploadMsg('网址太长了。', true);
       return;
     }
+    var folderId = currentUploadFolderId();
+    var folder = folderId ? folderById(folderId) : null;
     S.importingUrl = true;
     if ($('kbDrop')) { $('kbDrop').classList.add('busy'); }
     setUrlBusy(true);
     showUploadMsg('正在抓取网页并解析…', false);
-    postJson('/kb/api/docs/from-url', { url: url }).then(function (data) {
+    postJson('/kb/api/docs/from-url', { url: url, folderId: folderId }).then(function (data) {
       S.importingUrl = false;
       if ($('kbDrop')) { $('kbDrop').classList.remove('busy'); }
       setUrlBusy(false);
       if (input) { input.value = ''; }
-      showUploadMsg('网页已导入，正在生成导图…', false);
+      showUploadMsg(folder
+        ? '网页已导入，已存入「' + folder.name + '」，正在生成导图…'
+        : '网页已导入，正在生成导图…', false);
       var docId = data.doc.id;
       return refreshDocs(true).then(function () {
         selectDoc(docId, { autoMap: true });
@@ -5793,11 +6505,12 @@
     });
   }
 
-  function deleteDoc() {
-    if (!S.doc) { return; }
-    var docId = S.doc.id;
-    var title = S.doc.title || S.doc.filename || '这份文档';
+  function deleteDocById(doc) {
+    if (!doc) { return; }
+    var docId = doc.id;
+    var title = doc.title || doc.filename || '这份文档';
     if (!window.confirm('确定删除《' + title + '》吗？文档、导图、对话记录、节点笔记和提问助手记录会一起删掉。')) { return; }
+    var wasCurrent = !!(S.doc && S.doc.id === docId);
     api('/kb/api/docs/' + encodeURIComponent(docId), { method: 'DELETE' }).then(function () {
       toast('文档已删除');
       return refreshDocs(true).then(function () {
@@ -5805,12 +6518,20 @@
           renderNotesDocFilter();
           loadNotesIndex();
         }
-        if (S.docs.length) { selectDoc(S.docs[0].id); }
-        else { clearDocView(); }
+        if (wasCurrent) {
+          if (S.folderModal.open) { closeFolderModal(); }
+          if (S.docs.length) { selectDoc(S.docs[0].id); }
+          else { clearDocView(); }
+        }
       });
     }).catch(function (err) {
       toast('删除失败：' + errMsg(err), true);
     });
+  }
+
+  function deleteDoc() {
+    if (!S.doc) { return; }
+    deleteDocById(S.doc);
   }
 
   function clearChat() {
@@ -8540,6 +9261,29 @@
   }
 
   function bindEvents() {
+    var sideTabUpload = $('kbSideTabUpload');
+    var sideTabFiles = $('kbSideTabFiles');
+    if (sideTabUpload) {
+      sideTabUpload.addEventListener('click', function () { setSideTab('upload'); });
+      sideTabUpload.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSideTab('files');
+          if (sideTabFiles) { sideTabFiles.focus(); }
+        }
+      });
+    }
+    if (sideTabFiles) {
+      sideTabFiles.addEventListener('click', function () { setSideTab('files'); });
+      sideTabFiles.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          setSideTab('upload');
+          if (sideTabUpload) { sideTabUpload.focus(); }
+        }
+      });
+    }
+
     var drop = $('kbDrop');
     var fileInput = $('kbFile');
     if (drop && fileInput) {
@@ -8699,6 +9443,108 @@
         S.notesIndex.rebind = null;
         S.notesIndex.rebindError = '';
         loadNotesIndex();
+      });
+    }
+
+    var folderAddBtn = $('kbFolderAddBtn');
+    if (folderAddBtn) {
+      folderAddBtn.addEventListener('click', openNewFolder);
+    }
+    var folderNewSave = $('kbFolderNewSave');
+    if (folderNewSave) {
+      folderNewSave.addEventListener('click', submitNewFolder);
+    }
+    var folderNewCancel = $('kbFolderNewCancel');
+    if (folderNewCancel) {
+      folderNewCancel.addEventListener('click', closeNewFolder);
+    }
+    var folderNewInput = $('kbFolderNewInput');
+    if (folderNewInput) {
+      folderNewInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          submitNewFolder();
+        } else if (e.key === 'Escape' || e.key === 'Esc') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeNewFolder();
+        } else {
+          e.stopPropagation();
+        }
+      });
+    }
+    var folderMask = $('kbFolderMask');
+    if (folderMask) {
+      folderMask.addEventListener('click', function (e) {
+        if (e.target === folderMask) { closeFolderModal(); }
+      });
+      folderMask.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' || e.key === 'Esc') {
+          e.preventDefault();
+          if (S.folderModal.renaming) { closeFolderModalRename(); }
+          else { closeFolderModal(); }
+        }
+      });
+    }
+    var folderClose = $('kbFolderClose');
+    if (folderClose) {
+      folderClose.addEventListener('click', closeFolderModal);
+    }
+    var folderSearch = $('kbFolderSearch');
+    if (folderSearch) {
+      folderSearch.addEventListener('input', function () {
+        S.folderModal.query = String(folderSearch.value || '');
+        renderFolderModal();
+      });
+      folderSearch.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); }
+      });
+    }
+    var folderUploadBtn = $('kbFolderUploadBtn');
+    var folderFileInput = $('kbFolderFile');
+    if (folderUploadBtn && folderFileInput) {
+      folderUploadBtn.addEventListener('click', function () {
+        if (S.uploading || S.importingUrl || !S.folderModal.open) { return; }
+        folderFileInput.click();
+      });
+      folderFileInput.addEventListener('change', function () {
+        var f = folderFileInput.files && folderFileInput.files[0];
+        if (f && S.folderModal.open) { uploadFile(f, S.folderModal.id); }
+        folderFileInput.value = '';
+      });
+    }
+    var folderRenameBtn = $('kbFolderRenameBtn');
+    if (folderRenameBtn) {
+      folderRenameBtn.addEventListener('click', beginFolderModalRename);
+    }
+    var folderRenameSave = $('kbFolderRenameSave');
+    if (folderRenameSave) {
+      folderRenameSave.addEventListener('click', saveFolderModalRename);
+    }
+    var folderRenameCancel = $('kbFolderRenameCancel');
+    if (folderRenameCancel) {
+      folderRenameCancel.addEventListener('click', closeFolderModalRename);
+    }
+    var folderRenameInput = $('kbFolderRenameInput');
+    if (folderRenameInput) {
+      folderRenameInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          saveFolderModalRename();
+        } else if (e.key === 'Escape' || e.key === 'Esc') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeFolderModalRename();
+        }
+      });
+    }
+    var folderDeleteBtn = $('kbFolderDeleteBtn');
+    if (folderDeleteBtn) {
+      folderDeleteBtn.addEventListener('click', function () {
+        var folder = folderById(S.folderModal.id);
+        if (folder) { deleteFolder(folder); }
       });
     }
     var noteBackBtn = $('kbNoteBackBtn');
@@ -9050,6 +9896,9 @@
     S.askMode = readAskMode();
     syncAskModeUI();
     S.nodeFont = readNodeFont();
+    var savedSideTab = readSideTab();
+    S.sideTabPinned = !!savedSideTab;
+    setSideTab(savedSideTab || 'upload', { skipSave: true });
     bindEvents();
     syncNodeFontUI();
     S.style = readMapStyle();
@@ -9061,7 +9910,13 @@
     Promise.all([api('/kb/api/status'), api('/kb/api/docs')]).then(function (res) {
       S.status = res[0] || {};
       S.docs = (res[1] && res[1].docs) || [];
+      S.folders = (res[1] && res[1].folders) || [];
+      if (res[1] && typeof res[1].folderMax === 'number') { S.folderMax = res[1].folderMax; }
+      if (!S.sideTabPinned) {
+        setSideTab((S.docs.length || S.folders.length) ? 'files' : 'upload', { skipSave: true });
+      }
       renderStatus();
+      renderFolders();
       renderDocs();
       if (S.docs.length) { selectDoc(S.docs[0].id); }
       else { clearDocView(); }

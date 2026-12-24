@@ -65,7 +65,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import requests
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -82,6 +82,8 @@ _TEMPLATE_FILE = _BASE_DIR / 'templates' / 'kb.html'
 
 TITLE_MAX = 120
 DOC_MAX = 100
+FOLDER_NAME_MAX = 40
+FOLDER_MAX = 50
 CHUNK_SIZE = 700
 CHUNK_OVERLAP = 100
 BM25_TOPK = 20
@@ -144,13 +146,13 @@ URL_TIMEOUT = (6, 15)
 URL_UA = 'Mozilla/5.0 (compatible; ToolboxKB/1.0)'
 
 _DOC_SUMMARY_COLS = (
-    "id, user, title, filename, ext, source_url, size, truncated, char_count, chunk_count, "
-    "embed_status, embed_error, embed_model, embed_dim, map_title, "
+    "id, user, title, filename, ext, source_url, folder_id, size, truncated, char_count, "
+    "chunk_count, embed_status, embed_error, embed_model, embed_dim, map_title, "
     "(map_json != '') AS has_map, map_nodes, map_status, map_error, map_model, "
     "map_updated_at, map_saved_record, created_at, updated_at")
 
 _DOC_UPDATE_FIELDS = {
-    'title', 'embed_status', 'embed_error', 'embed_model', 'embed_dim',
+    'title', 'folder_id', 'embed_status', 'embed_error', 'embed_model', 'embed_dim',
     'map_title', 'map_json', 'map_nodes', 'map_status', 'map_error',
     'map_model', 'map_updated_at', 'map_saved_record',
 }
@@ -860,6 +862,148 @@ def _doc_count(user: str) -> int:
     return int(row['n']) if row else 0
 
 
+def _folder_summary(row: dict) -> dict:
+    return {
+        'id': row['id'], 'name': row['name'],
+        'docCount': int(row.get('doc_count') or 0),
+        'createdAt': row['created_at'], 'updatedAt': row['updated_at'],
+    }
+
+
+def _folder_list(user: str) -> list:
+    conn = storage.connect()
+    try:
+        rows = conn.execute(
+            "SELECT f.id, f.name, f.created_at, f.updated_at, "
+            "(SELECT COUNT(*) FROM kb_docs d WHERE d.user=f.user AND d.folder_id=f.id) "
+            "AS doc_count FROM kb_folders f WHERE f.user=? "
+            "ORDER BY f.created_at ASC, f.rowid ASC", (user,)).fetchall()
+    except sqlite3.Error as exc:
+        raise storage.StorageUnavailable('读取文件夹失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return [_folder_summary(dict(row)) for row in rows]
+
+
+def _folder_get(user: str, folder_id: str):
+    conn = storage.connect()
+    try:
+        row = conn.execute(
+            "SELECT id, user, name, created_at, updated_at FROM kb_folders "
+            "WHERE id=? AND user=?", (folder_id, user)).fetchone()
+    except sqlite3.Error as exc:
+        raise storage.StorageUnavailable('读取文件夹失败：%s' % exc) from exc
+    finally:
+        conn.close()
+    return dict(row) if row else None
+
+
+def _folder_name_clean(raw) -> str:
+    if not isinstance(raw, str):
+        raise KbError('文件夹名称格式不正确。')
+    name = ' '.join(raw.split())
+    if not name:
+        raise KbError('文件夹名称不能为空。')
+    if len(name) > FOLDER_NAME_MAX:
+        raise KbError('文件夹名称最多 %d 个字符。' % FOLDER_NAME_MAX)
+    return name
+
+
+def _folder_out_row(conn, user: str, folder_id: str):
+    row = conn.execute(
+        "SELECT f.id, f.name, f.created_at, f.updated_at, "
+        "(SELECT COUNT(*) FROM kb_docs d WHERE d.user=f.user AND d.folder_id=f.id) "
+        "AS doc_count FROM kb_folders f WHERE f.id=? AND f.user=?",
+        (folder_id, user)).fetchone()
+    return _folder_summary(dict(row)) if row else None
+
+
+def _folder_create(user: str, raw_name) -> dict:
+    name = _folder_name_clean(raw_name)
+    folder_id = uuid.uuid4().hex[:12]
+    now = storage.now_str()
+    conn = storage.connect()
+    try:
+        total = conn.execute('SELECT COUNT(*) AS n FROM kb_folders WHERE user=?',
+                             (user,)).fetchone()['n']
+        if int(total) >= FOLDER_MAX:
+            raise KbError('最多创建 %d 个文件夹，先删掉一些再新建。' % FOLDER_MAX, 409)
+        dup = conn.execute('SELECT 1 FROM kb_folders WHERE user=? AND name=?',
+                           (user, name)).fetchone()
+        if dup:
+            raise KbError('已有同名文件夹，换个名字吧。', 409)
+        conn.execute(
+            'INSERT INTO kb_folders(id, user, name, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?)', (folder_id, user, name, now, now))
+        conn.commit()
+        return _folder_out_row(conn, user, folder_id)
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('创建文件夹失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _folder_rename(user: str, folder_id: str, raw_name):
+    name = _folder_name_clean(raw_name)
+    conn = storage.connect()
+    try:
+        exists = conn.execute('SELECT 1 FROM kb_folders WHERE id=? AND user=?',
+                              (folder_id, user)).fetchone()
+        if not exists:
+            return None
+        dup = conn.execute(
+            'SELECT 1 FROM kb_folders WHERE user=? AND name=? AND id<>?',
+            (user, name, folder_id)).fetchone()
+        if dup:
+            raise KbError('已有同名文件夹，换个名字吧。', 409)
+        conn.execute('UPDATE kb_folders SET name=?, updated_at=? WHERE id=? AND user=?',
+                     (name, storage.now_str(), folder_id, user))
+        conn.commit()
+        return _folder_out_row(conn, user, folder_id)
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('重命名文件夹失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _folder_delete(user: str, folder_id: str):
+    """只删文件夹本身；里面的文档移回未分类（folder_id 置空），不删文档。"""
+    conn = storage.connect()
+    try:
+        exists = conn.execute('SELECT 1 FROM kb_folders WHERE id=? AND user=?',
+                              (folder_id, user)).fetchone()
+        if not exists:
+            return None
+        cur = conn.execute(
+            "UPDATE kb_docs SET folder_id='', updated_at=? WHERE user=? AND folder_id=?",
+            (storage.now_str(), user, folder_id))
+        moved = int(cur.rowcount or 0)
+        conn.execute('DELETE FROM kb_folders WHERE id=? AND user=?', (folder_id, user))
+        conn.commit()
+        return {'moved': moved}
+    except sqlite3.Error as exc:
+        _safe_rollback(conn)
+        raise storage.StorageUnavailable('删除文件夹失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _folder_resolve(user: str, raw):
+    """把请求里的 folderId 校验成可写入的 folder_id；空只表示未分类。"""
+    if raw is None:
+        return ''
+    if not isinstance(raw, str):
+        raise KbError('文件夹参数格式不正确。')
+    folder_id = raw.strip()
+    if not folder_id:
+        return ''
+    if not _folder_get(user, folder_id):
+        raise KbError('文件夹不存在或已删除。', 404)
+    return folder_id
+
+
 def _doc_list(user: str, limit: int = DOC_MAX) -> list:
     conn = storage.connect()
     try:
@@ -1034,12 +1178,12 @@ def _doc_insert(user: str, doc: dict, chunks: list, emb: dict) -> list:
     conn = storage.connect()
     try:
         conn.execute(
-            'INSERT INTO kb_docs(id, user, title, filename, ext, source_url, size, text, truncated, '
-            'char_count, chunk_count, embed_status, embed_error, embed_model, embed_dim, '
+            'INSERT INTO kb_docs(id, user, title, filename, ext, source_url, folder_id, size, text, '
+            'truncated, char_count, chunk_count, embed_status, embed_error, embed_model, embed_dim, '
             'map_status, created_at, updated_at) '
-            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (doc_id, user, doc['title'], doc['filename'], doc['ext'],
-             doc.get('source_url') or '', doc['size'],
+             doc.get('source_url') or '', doc.get('folder_id') or '', doc['size'],
              doc['text'], 1 if doc['truncated'] else 0, len(doc['text']), len(chunks),
              emb.get('status') or 'skipped', emb.get('error') or '',
              embed_model, embed_dim, 'pending', now, now))
@@ -1199,6 +1343,7 @@ def _doc_summary(row: dict, graph=None) -> dict:
     data = {
         'id': row['id'], 'title': row['title'], 'filename': row['filename'],
         'ext': row['ext'], 'sourceUrl': row.get('source_url') or '',
+        'folderId': row.get('folder_id') or '',
         'size': int(row['size'] or 0),
         'charCount': int(row['char_count'] or 0), 'chunkCount': int(row['chunk_count'] or 0),
         'truncated': bool(row['truncated']),
@@ -3540,10 +3685,11 @@ def _save_doc(user: str, doc: dict, chunks: list) -> dict:
     return _doc_detail(row)
 
 
-def _do_upload(user: str, filename: str, data: bytes) -> dict:
+def _do_upload(user: str, filename: str, data: bytes, folder_id='') -> dict:
     ext = Path(filename).suffix.lower()
     if ext not in UPLOAD_ALLOWED:
         raise KbError('暂不支持这种文件格式，请上传 %s。' % UPLOAD_HINT)
+    folder_id = _folder_resolve(user, folder_id)
     if _doc_count(user) >= DOC_MAX:
         raise KbError('最多保存 %d 份文档，先删掉一些再上传。' % DOC_MAX, 409)
     text, truncated = extract_text(filename, data)
@@ -3552,15 +3698,17 @@ def _do_upload(user: str, filename: str, data: bytes) -> dict:
         raise KbError('文件里没有可用的文字。')
     title = _doc_title(text, filename)
     doc = {'id': uuid.uuid4().hex[:12], 'title': title, 'filename': filename,
-           'ext': ext, 'size': len(data), 'text': text, 'truncated': truncated}
+           'ext': ext, 'size': len(data), 'text': text, 'truncated': truncated,
+           'folder_id': folder_id}
     return _save_doc(user, doc, chunks)
 
 
-def _do_import_url(user: str, raw_url) -> dict:
+def _do_import_url(user: str, raw_url, folder_id='') -> dict:
     url = _norm_kb_url(raw_url)
     if not url:
         raise KbError('网址格式不对，请输入 http:// 或 https:// 开头的网页链接，'
                       '例如 https://example.com/article。', 400)
+    folder_id = _folder_resolve(user, folder_id)
     if _doc_count(user) >= DOC_MAX:
         raise KbError('最多保存 %d 份文档，先删掉一些再导入。' % DOC_MAX, 409)
     page = _fetch_page_text(url)
@@ -3572,7 +3720,7 @@ def _do_import_url(user: str, raw_url) -> dict:
     doc = {'id': uuid.uuid4().hex[:12], 'title': title[:TITLE_MAX],
            'filename': safe_name[:80] + '.html', 'ext': '.html',
            'source_url': page['url'], 'size': page['size'], 'text': page['text'],
-           'truncated': page['truncated']}
+           'truncated': page['truncated'], 'folder_id': folder_id}
     return _save_doc(user, doc, chunks)
 
 
@@ -4195,19 +4343,72 @@ def kb_status(request: Request) -> JSONResponse:
     return JSONResponse(data)
 
 
+@router.get('/kb/api/folders')
+def kb_folders_list(request: Request) -> JSONResponse:
+    user = _user(request)
+    try:
+        folders = _folder_list(user)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'folders': folders, 'folderMax': FOLDER_MAX})
+
+
+@router.post('/kb/api/folders')
+async def kb_folders_create(request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    try:
+        folder = await run_in_threadpool(_folder_create, user, payload.get('name'))
+    except KbError as exc:
+        return _error(str(exc), exc.status)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    return JSONResponse({'ok': True, 'folder': folder}, status_code=201)
+
+
+@router.patch('/kb/api/folders/{folder_id}')
+async def kb_folders_rename(folder_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    payload = await _body(request)
+    try:
+        folder = await run_in_threadpool(
+            _folder_rename, user, folder_id, payload.get('name'))
+    except KbError as exc:
+        return _error(str(exc), exc.status)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    if not folder:
+        return _error('找不到这个文件夹。', 404)
+    return JSONResponse({'ok': True, 'folder': folder})
+
+
+@router.delete('/kb/api/folders/{folder_id}')
+def kb_folders_delete(folder_id: str, request: Request) -> JSONResponse:
+    user = _user(request)
+    try:
+        result = _folder_delete(user, folder_id)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
+    if not result:
+        return _error('找不到这个文件夹。', 404)
+    return JSONResponse({'ok': True, 'moved': int(result.get('moved') or 0)})
+
+
 @router.get('/kb/api/docs')
 def kb_docs_list(request: Request) -> JSONResponse:
     user = _user(request)
     try:
         rows = _doc_list(user)
+        folders = _folder_list(user)
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse({'ok': True, 'docs': [_doc_summary(row) for row in rows],
-                         'docMax': DOC_MAX})
+                         'folders': folders, 'docMax': DOC_MAX, 'folderMax': FOLDER_MAX})
 
 
 @router.post('/kb/api/docs')
-async def kb_docs_upload(request: Request, file: UploadFile = File(...)):
+async def kb_docs_upload(request: Request, file: UploadFile = File(...),
+                         folderId: str = Form('')):
     user = _user(request)
     filename = os.path.basename(str(file.filename or 'upload.txt').replace('\\', '/')).strip()
     if not filename:
@@ -4220,7 +4421,7 @@ async def kb_docs_upload(request: Request, file: UploadFile = File(...)):
     if len(data) > limit:
         return _error('文件太大了，最多 %d MB。' % kb_upload_mb(), 413)
     try:
-        doc = await run_in_threadpool(_do_upload, user, filename, data)
+        doc = await run_in_threadpool(_do_upload, user, filename, data, folderId)
     except KbError as exc:
         return _error(str(exc), exc.status)
     except storage.StorageUnavailable as exc:
@@ -4233,7 +4434,8 @@ async def kb_docs_from_url(request: Request) -> JSONResponse:
     user = _user(request)
     payload = await _body(request)
     try:
-        doc = await run_in_threadpool(_do_import_url, user, payload.get('url'))
+        doc = await run_in_threadpool(
+            _do_import_url, user, payload.get('url'), payload.get('folderId'))
     except KbError as exc:
         return _error(str(exc), exc.status)
     except storage.StorageUnavailable as exc:
@@ -4263,26 +4465,37 @@ def kb_doc_get(doc_id: str, request: Request) -> JSONResponse:
 
 
 @router.patch('/kb/api/docs/{doc_id}')
-async def kb_doc_rename(doc_id: str, request: Request) -> JSONResponse:
+async def kb_doc_update(doc_id: str, request: Request) -> JSONResponse:
     user = _user(request)
     payload = await _body(request)
-    raw = payload.get('title')
-    if not isinstance(raw, str):
-        return _error('文件名格式不正确。')
-    title = ' '.join(raw.split())
-    if not title:
-        return _error('文件名不能为空。')
-    if len(title) > TITLE_MAX:
-        return _error('文件名最多 %d 个字符。' % TITLE_MAX)
+    has_title = 'title' in payload
+    has_folder = 'folderId' in payload
+    if not has_title and not has_folder:
+        return _error('没有要修改的内容。')
+    fields = {}
+    if has_title:
+        raw = payload.get('title')
+        if not isinstance(raw, str):
+            return _error('文件名格式不正确。')
+        title = ' '.join(raw.split())
+        if not title:
+            return _error('文件名不能为空。')
+        if len(title) > TITLE_MAX:
+            return _error('文件名最多 %d 个字符。' % TITLE_MAX)
+        fields['title'] = title
     try:
         row = _doc_get(user, doc_id)
         if not row:
             return _error('找不到这份文档。', 404)
-        _doc_update(user, doc_id, {'title': title})
+        if has_folder:
+            fields['folder_id'] = _folder_resolve(user, payload.get('folderId'))
+        _doc_update(user, doc_id, fields)
         row = _doc_get(user, doc_id)
         if not row:
             return _error('找不到这份文档。', 404)
         doc = _doc_detail(row)
+    except KbError as exc:
+        return _error(str(exc), exc.status)
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse({'ok': True, 'doc': doc})

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -692,8 +693,11 @@ class _ApiCase(_EnvCase):
         self.embed_calls.append(texts)
         return self.embed_result_fn(texts)
 
-    def _upload(self, content, name='笔记.md', expect=201):
-        resp = self.client.post('/kb/api/docs', files={'file': (name, content)})
+    def _upload(self, content, name='笔记.md', expect=201, folder_id=None):
+        kwargs = {'files': {'file': (name, content)}}
+        if folder_id is not None:
+            kwargs['data'] = {'folderId': folder_id}
+        resp = self.client.post('/kb/api/docs', **kwargs)
         self.assertEqual(resp.status_code, expect, resp.text)
         return resp.json()
 
@@ -988,8 +992,21 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=34', 'kb.js?v=34', 'voice.js?v=2',
+                       'kb.css?v=37', 'kb.js?v=37', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
+                       'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
+                       'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
+                       'data-side-tab="upload"', 'data-side-tab="files"',
+                       'id="kbFolderTarget"', 'id="kbFolderAddBtn"', 'id="kbFolderCount"',
+                       'id="kbFolderNewRow"', 'id="kbFolderNewInput"',
+                       'id="kbFolderNewSave"', 'id="kbFolderNewCancel"',
+                       'id="kbFolders"', 'id="kbFolderMask"', 'id="kbFolderClose"',
+                       'id="kbFolderTitle"', 'id="kbFolderMeta"',
+                       'id="kbFolderRenameRow"', 'id="kbFolderRenameInput"',
+                       'id="kbFolderRenameSave"', 'id="kbFolderRenameCancel"',
+                       'id="kbFolderSearch"', 'id="kbFolderUploadBtn"',
+                       'id="kbFolderRenameBtn"', 'id="kbFolderDeleteBtn"',
+                       'id="kbFolderFile"', 'id="kbFolderMsg"', 'id="kbFolderList"',
                        'id="kbDoubaoBtn"', 'id="kbDoubaoFullBtn"',
                        'id="kbDoubaoMask"', 'id="kbDoubaoCard"', 'id="kbDoubaoClose"',
                        'id="kbDoubaoOrb"', 'id="kbDoubaoOrbTxt"', 'id="kbDoubaoState"',
@@ -1046,6 +1063,8 @@ class DocsApiTest(_ApiCase):
                        'quick-ai.js?v=2'):
             self.assertIn(needle, html)
         self.assertNotIn('logo-sub', html)
+        self.assertNotIn('side-head-title', html)
+        self.assertNotIn('id="kbStatus"', html)
         self.assertNotIn('id="kbFocusChip"', html)
         self.assertNotIn('kbToggleBranchBtn', html)
         self.assertNotIn('kbFocusClear', html)
@@ -1057,6 +1076,13 @@ class DocsApiTest(_ApiCase):
         self.assertIn('aria-controls="kbSide"', html)
         self.assertGreater(html.index('id="kbSideShow"'), html.index('<header class="top">'))
         self.assertLess(html.index('id="kbSideShow"'), html.index('id="kbDocHead"'))
+        # 左栏两个页签：上传面板只放上传 / 导入，文件面板放文件夹与未分类文档
+        self.assertLess(html.index('id="kbSideTabUpload"'), html.index('id="kbSideTabFiles"'))
+        self.assertLess(html.index('id="kbSidePaneUpload"'), html.index('id="kbDrop"'))
+        self.assertLess(html.index('id="kbDrop"'), html.index('id="kbSidePaneFiles"'))
+        self.assertLess(html.index('id="kbSidePaneFiles"'), html.index('id="kbFolders"'))
+        self.assertLess(html.index('id="kbSidePaneFiles"'), html.index('id="kbDocs"'))
+        self.assertLess(html.index('id="kbSidePaneFiles"'), html.index('id="kbNotesBtn"'))
         # asr.js / voice.js 必须排在 kb.js 前面，kb.js 启动时才能绑定语音按钮
         self.assertLess(html.index('/static/asr.js'), html.index('/static/kb.js'))
         self.assertLess(html.index('/static/voice.js'), html.index('/static/kb.js'))
@@ -1106,6 +1132,30 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function setSideOff', js)
         self.assertIn('kb-side-off', js)
         self.assertIn('function startRenameDoc', js)
+        self.assertIn('function renderFolders', js)
+        self.assertIn('function renderFolderTarget', js)
+        self.assertIn('function openFolderModal', js)
+        self.assertIn('function closeFolderModal', js)
+        self.assertIn('function renderFolderModal', js)
+        self.assertIn('function submitNewFolder', js)
+        self.assertIn('function startRenameFolder', js)
+        self.assertIn('function deleteFolder', js)
+        self.assertIn('function moveDocToFolder', js)
+        self.assertIn('function deleteDocById', js)
+        self.assertIn('folderId', js)
+        self.assertIn('kbFolderTarget', js)
+        self.assertIn('kbFolderMask', js)
+        self.assertIn('kbFolderUploadBtn', js)
+        self.assertIn('function setSideTab', js)
+        self.assertIn('function syncSideTab', js)
+        self.assertIn('function readSideTab', js)
+        self.assertIn("SIDE_TAB_KEY = 'tb_kb_side_tab'", js)
+        self.assertIn('kbSideTabUpload', js)
+        self.assertIn('kbSideTabFiles', js)
+        self.assertIn('kbSidePaneUpload', js)
+        self.assertIn('kbSidePaneFiles', js)
+        self.assertIn('doc-move-row', js)
+        self.assertIn('doc-move-select', js)
         self.assertIn("method: 'PATCH'", js)
         self.assertIn('doc-item-edit', js)
         self.assertIn('doc-item-input', js)
@@ -1226,6 +1276,22 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.doubao-pill{', css)
         self.assertIn('body.kb-full .doubao-full-btn', css)
         self.assertIn('body.kb-doubao-open{overflow:hidden}', css)
+        self.assertIn('.upload-target{', css)
+        self.assertIn('.folders{', css)
+        self.assertIn('.folder-item{', css)
+        self.assertIn('.folder-act{', css)
+        self.assertIn('.folder-modal{', css)
+        self.assertIn('body.kb-folder-open{overflow:hidden}', css)
+        self.assertIn('.folder-doc{', css)
+        self.assertIn('.folder-doc-move{', css)
+        self.assertIn('.side-tabs{', css)
+        self.assertIn('.side-tab{', css)
+        self.assertIn('.side-tab.on{', css)
+        self.assertIn('.side-pane{', css)
+        self.assertIn('.side-pane-upload{', css)
+        self.assertIn('.side-pane-files{', css)
+        self.assertIn('.doc-move-row{', css)
+        self.assertIn('.doc-move-select{', css)
 
     def test_vectors_rebuild_endpoint(self):
         resp = self.client.post('/kb/api/vectors/rebuild')
@@ -1236,6 +1302,228 @@ class DocsApiTest(_ApiCase):
         doc_id = self._upload(self.SAMPLE)['doc']['id']
         self.assertEqual(self.client.get('/kb/api/docs/%s/messages' % doc_id).json()['messages'], [])
         self.assertEqual(self.client.delete('/kb/api/docs/%s/messages' % doc_id).status_code, 200)
+
+    def test_old_kb_db_migrates_folder_column(self):
+        path = os.path.join(self.tmp, 'old.db')
+        old = sqlite3.connect(path)
+        old.execute(
+            "CREATE TABLE kb_docs(id TEXT PRIMARY KEY, user TEXT NOT NULL, title TEXT NOT NULL, "
+            "filename TEXT NOT NULL, ext TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, "
+            "text TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0, "
+            "char_count INTEGER NOT NULL DEFAULT 0, chunk_count INTEGER NOT NULL DEFAULT 0, "
+            "source_url TEXT NOT NULL DEFAULT '', "
+            "embed_status TEXT NOT NULL DEFAULT 'skipped', embed_error TEXT NOT NULL DEFAULT '', "
+            "embed_model TEXT NOT NULL DEFAULT '', embed_dim INTEGER NOT NULL DEFAULT 0, "
+            "map_title TEXT NOT NULL DEFAULT '', map_json TEXT NOT NULL DEFAULT '', "
+            "map_nodes INTEGER NOT NULL DEFAULT 0, map_status TEXT NOT NULL DEFAULT 'pending', "
+            "map_error TEXT NOT NULL DEFAULT '', map_model TEXT NOT NULL DEFAULT '', "
+            "map_updated_at TEXT NOT NULL DEFAULT '', map_saved_record INTEGER NOT NULL DEFAULT 0, "
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+        old.commit()
+        old.close()
+        old_path = os.environ['TB_DB_PATH']
+        os.environ['TB_DB_PATH'] = path
+        storage._ready = False
+        try:
+            conn = storage.connect()
+            try:
+                cols = {row[1] for row in conn.execute('PRAGMA table_info(kb_docs)')}
+                self.assertIn('folder_id', cols)
+                self.assertIsNotNone(conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kb_folders'").fetchone())
+                self.assertIsNotNone(conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='index' "
+                    "AND name='idx_kb_docs_folder'").fetchone())
+            finally:
+                conn.close()
+        finally:
+            storage._ready = False
+            os.environ['TB_DB_PATH'] = old_path
+
+
+class FolderApiTest(_ApiCase):
+    SAMPLE = DocsApiTest.SAMPLE
+
+    def _create_folder(self, name='算法'):
+        resp = self.client.post('/kb/api/folders', json={'name': name})
+        self.assertEqual(resp.status_code, 201, resp.text)
+        return resp.json()['folder']
+
+    def _folders(self):
+        resp = self.client.get('/kb/api/folders')
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def test_folder_crud_listing_and_validation(self):
+        data = self._folders()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['folders'], [])
+        self.assertEqual(data['folderMax'], 50)
+        f1 = self._create_folder('  算法   笔记  ')
+        self.assertEqual(f1['name'], '算法 笔记')
+        self.assertEqual(f1['docCount'], 0)
+        self.assertTrue(f1['id'])
+        f2 = self._create_folder('第二')
+        listing = self._folders()
+        self.assertEqual([x['id'] for x in listing['folders']], [f1['id'], f2['id']])
+        self.assertEqual(listing['folders'][0]['docCount'], 0)
+        self.assertIn('createdAt', f1)
+        self.assertIn('updatedAt', f1)
+
+        resp = self.client.patch('/kb/api/folders/%s' % f1['id'], json={'name': ' 新 名字 '})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['folder']['name'], '新 名字')
+
+        dup = self.client.post('/kb/api/folders', json={'name': '新 名字'})
+        self.assertEqual(dup.status_code, 409)
+        self.assertFalse(dup.json()['ok'])
+        dup2 = self.client.patch('/kb/api/folders/%s' % f2['id'], json={'name': '新 名字'})
+        self.assertEqual(dup2.status_code, 409)
+        same = self.client.patch('/kb/api/folders/%s' % f1['id'], json={'name': '新 名字'})
+        self.assertEqual(same.status_code, 200, same.text)
+
+        for bad in ({'name': '   '}, {'name': '字' * 41}, {'name': 123}, {}):
+            self.assertEqual(self.client.post('/kb/api/folders', json=bad).status_code, 400, bad)
+            self.assertEqual(
+                self.client.patch('/kb/api/folders/%s' % f1['id'], json=bad).status_code, 400, bad)
+
+        self.assertEqual(
+            self.client.patch('/kb/api/folders/nope', json={'name': 'x'}).status_code, 404)
+        self.assertEqual(self.client.delete('/kb/api/folders/nope').status_code, 404)
+
+        resp = self.client.delete('/kb/api/folders/%s' % f2['id'])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['moved'], 0)
+        self.assertEqual([x['id'] for x in self._folders()['folders']], [f1['id']])
+
+    def test_folder_limit(self):
+        self._create_folder('一')
+        with mock.patch.object(kb, 'FOLDER_MAX', 2):
+            self._create_folder('二')
+            resp = self.client.post('/kb/api/folders', json={'name': '三'})
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn('最多创建', resp.json()['message'])
+
+    def test_upload_import_and_move_documents(self):
+        f1 = self._create_folder('资料')
+        f2 = self._create_folder('归档')
+        d1 = self._upload(self.SAMPLE, 'a.md', folder_id=f1['id'])['doc']
+        self.assertEqual(d1['folderId'], f1['id'])
+        d2 = self._upload(self.SAMPLE, 'b.md')['doc']
+        self.assertEqual(d2['folderId'], '')
+        listing = self.client.get('/kb/api/docs').json()
+        self.assertEqual({x['id']: x['docCount'] for x in listing['folders']},
+                         {f1['id']: 1, f2['id']: 0})
+
+        bad = self.client.post('/kb/api/docs', files={'file': ('c.md', self.SAMPLE)},
+                               data={'folderId': 'nope'})
+        self.assertEqual(bad.status_code, 404)
+        self.assertEqual(len(self.client.get('/kb/api/docs').json()['docs']), 2)
+
+        with mock.patch.object(kb.socket, 'getaddrinfo', return_value=_PUBLIC_V4), \
+                mock.patch.object(kb.requests, 'get',
+                                  return_value=_WebResp(200, UrlImportApiTest.PAGE.encode('utf-8'))):
+            resp = self.client.post('/kb/api/docs/from-url',
+                                    json={'url': 'https://example.com/a', 'folderId': f1['id']})
+        self.assertEqual(resp.status_code, 201, resp.text)
+        d3 = resp.json()['doc']
+        self.assertEqual(d3['folderId'], f1['id'])
+
+        with mock.patch.object(kb.socket, 'getaddrinfo', return_value=_PUBLIC_V4), \
+                mock.patch.object(kb.requests, 'get') as mget:
+            resp = self.client.post('/kb/api/docs/from-url',
+                                    json={'url': 'https://example.com/b', 'folderId': 'nope'})
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(mget.called)
+
+        resp = self.client.patch('/kb/api/docs/%s' % d2['id'], json={'folderId': f1['id']})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['doc']['folderId'], f1['id'])
+
+        resp = self.client.patch('/kb/api/docs/%s' % d2['id'], json={'title': '改名'})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['doc']['title'], '改名')
+        self.assertEqual(resp.json()['doc']['folderId'], f1['id'])
+
+        resp = self.client.patch('/kb/api/docs/%s' % d2['id'],
+                                 json={'title': '又改名', 'folderId': f2['id']})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['doc']['title'], '又改名')
+        self.assertEqual(resp.json()['doc']['folderId'], f2['id'])
+
+        resp = self.client.patch('/kb/api/docs/%s' % d2['id'], json={'folderId': ''})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['doc']['folderId'], '')
+        counts = {x['id']: x['docCount'] for x in self._folders()['folders']}
+        self.assertEqual(counts[f1['id']], 2)
+        self.assertEqual(counts[f2['id']], 0)
+
+        resp = self.client.patch('/kb/api/docs/%s' % d1['id'], json={'folderId': 123})
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.patch('/kb/api/docs/%s' % d1['id'], json={'folderId': 'nope'})
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.patch('/kb/api/docs/%s' % d1['id'], json={})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_delete_folder_moves_docs_to_uncategorized(self):
+        f = self._create_folder('待删')
+        d1 = self._upload(self.SAMPLE, 'a.md', folder_id=f['id'])['doc']
+        d2 = self._upload(self.SAMPLE, 'b.md', folder_id=f['id'])['doc']
+        d3 = self._upload(self.SAMPLE, 'c.md')['doc']
+        self.assertEqual(self._count('kb_chunks', d1['id']), d1['chunkCount'])
+
+        resp = self.client.delete('/kb/api/folders/%s' % f['id'])
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()['moved'], 2)
+
+        listing = self.client.get('/kb/api/docs').json()
+        self.assertEqual(listing['folders'], [])
+        self.assertEqual(len(listing['docs']), 3)
+        by_id = {d['id']: d for d in listing['docs']}
+        for doc_id in (d1['id'], d2['id'], d3['id']):
+            self.assertEqual(by_id[doc_id]['folderId'], '')
+        for doc_id in (d1['id'], d2['id']):
+            detail = self._doc(doc_id)
+            self.assertEqual(detail['folderId'], '')
+            self.assertIn('机器学习', detail['preview'])
+            self.assertEqual(self._count('kb_chunks', doc_id), 2)
+            self.assertEqual(self.client.get('/kb/api/docs/%s/source' % doc_id).status_code, 200)
+
+        f2 = self._create_folder('空')
+        d4 = self._upload(self.SAMPLE, 'd.md', folder_id=f2['id'])['doc']
+        self.assertEqual(self.client.delete('/kb/api/docs/%s' % d4['id']).status_code, 200)
+        folders = self._folders()['folders']
+        self.assertEqual(len(folders), 1)
+        self.assertEqual(folders[0]['id'], f2['id'])
+        self.assertEqual(folders[0]['docCount'], 0)
+
+    def test_folder_ownership(self):
+        f = self._create_folder('私密')
+        d = self._upload(self.SAMPLE, folder_id=f['id'])['doc']
+        self.user['name'] = 'u2'
+        self.assertEqual(self._folders()['folders'], [])
+        self.assertEqual(self.client.get('/kb/api/docs').json()['docs'], [])
+        self.assertEqual(
+            self.client.patch('/kb/api/folders/%s' % f['id'], json={'name': 'x'}).status_code, 404)
+        self.assertEqual(self.client.delete('/kb/api/folders/%s' % f['id']).status_code, 404)
+        bad = self.client.post('/kb/api/docs', files={'file': ('a.md', self.SAMPLE)},
+                               data={'folderId': f['id']})
+        self.assertEqual(bad.status_code, 404)
+        own = self.client.post('/kb/api/docs',
+                               files={'file': ('b.md', self.SAMPLE)}).json()['doc']
+        self.assertEqual(
+            self.client.patch('/kb/api/docs/%s' % own['id'], json={'title': 'x'}).status_code, 200)
+        self.assertEqual(
+            self.client.patch('/kb/api/docs/%s' % own['id'],
+                              json={'folderId': f['id']}).status_code, 404)
+        self.assertEqual(
+            self.client.patch('/kb/api/docs/%s' % d['id'],
+                              json={'folderId': f['id']}).status_code, 404)
+        self.user['name'] = 'u1'
+        folders = self._folders()['folders']
+        self.assertEqual(len(folders), 1)
+        self.assertEqual(folders[0]['docCount'], 1)
+        self.assertEqual(self._doc(d['id'])['folderId'], f['id'])
 
 
 class AnnotationsApiTest(_ApiCase):

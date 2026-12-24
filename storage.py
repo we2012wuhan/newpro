@@ -654,7 +654,18 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_video_gen_usage_user "
     "ON video_gen_usage(user, created_at)",
-    # ---- 知识库（/kb）：文档 / 文本块（含 embedding 事实源）/ 对话消息 ----
+    # ---- 知识库（/kb）：文件夹 / 文档 / 文本块（含 embedding 事实源）/ 对话消息 ----
+    """
+    CREATE TABLE IF NOT EXISTS kb_folders(
+        id         TEXT PRIMARY KEY,
+        user       TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_kb_folders_user "
+    "ON kb_folders(user, created_at)",
     """
     CREATE TABLE IF NOT EXISTS kb_docs(
         id               TEXT PRIMARY KEY,
@@ -663,6 +674,7 @@ SCHEMA = (
         filename         TEXT NOT NULL,
         ext              TEXT NOT NULL,
         source_url       TEXT NOT NULL DEFAULT '',
+        folder_id        TEXT NOT NULL DEFAULT '',
         size             INTEGER NOT NULL DEFAULT 0,
         text             TEXT NOT NULL,
         truncated        INTEGER NOT NULL DEFAULT 0,
@@ -876,6 +888,10 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     kb_cols = {row[1] for row in conn.execute('PRAGMA table_info(kb_docs)')}
     if 'source_url' not in kb_cols:
         conn.execute("ALTER TABLE kb_docs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+    if 'folder_id' not in kb_cols:
+        conn.execute("ALTER TABLE kb_docs ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''")
+    # 索引放在补列之后，老库先补 folder_id 再建索引才不会报 no such column。
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_kb_docs_folder ON kb_docs(user, folder_id)')
 
 
 def connect() -> sqlite3.Connection:

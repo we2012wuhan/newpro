@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=34">
+<link rel="stylesheet" href="/static/kb.css?v=37">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=3" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -57,31 +57,56 @@
   <div class="layout" id="kbLayout">
     <aside class="side card" id="kbSide">
       <div class="side-head">
-        <span class="side-head-title">我的知识库</span>
         <button type="button" class="side-collapse" id="kbSideToggle" title="收起文档栏" aria-label="收起文档栏">«</button>
       </div>
-      <div class="drop" id="kbDrop" tabindex="0" role="button" aria-label="上传文档">
-        <div class="drop-ico">⬆️</div>
-        <div class="drop-title">上传文档</div>
-        <div class="drop-sub">拖文件到这里，或点击选择</div>
-        <div class="drop-hint" id="kbUploadHint">支持 txt / md / html / pdf / docx / xlsx，最大 30 MB</div>
-        <input id="kbFile" type="file" accept=".txt,.md,.markdown,.html,.htm,.pdf,.docx,.xlsx,.xls" hidden>
+      <div class="side-tabs" role="tablist" aria-label="上传与文件列表">
+        <button type="button" class="side-tab on" id="kbSideTabUpload" role="tab" aria-selected="true" aria-controls="kbSidePaneUpload" data-side-tab="upload">上传</button>
+        <button type="button" class="side-tab" id="kbSideTabFiles" role="tab" aria-selected="false" aria-controls="kbSidePaneFiles" data-side-tab="files">文件列表</button>
       </div>
-      <div class="url-import" id="kbUrlImport">
-        <input id="kbUrlInput" class="url-input" type="text" inputmode="url" placeholder="或粘贴网页链接，如 https://…" maxlength="1000" autocomplete="off" aria-label="网页链接">
-        <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入知识库">导入网页</button>
+      <div class="side-pane side-pane-upload" id="kbSidePaneUpload" role="tabpanel" aria-labelledby="kbSideTabUpload">
+        <div class="upload-target">
+          <label class="upload-target-label" for="kbFolderTarget">上传到</label>
+          <select id="kbFolderTarget" class="upload-target-select" aria-label="上传文档保存到的文件夹">
+            <option value="">未分类</option>
+          </select>
+        </div>
+        <div class="drop" id="kbDrop" tabindex="0" role="button" aria-label="上传文档">
+          <div class="drop-ico">⬆️</div>
+          <div class="drop-title">上传文档</div>
+          <div class="drop-sub">拖文件到这里，或点击选择</div>
+          <div class="drop-hint" id="kbUploadHint">支持 txt / md / html / pdf / docx / xlsx，最大 30 MB</div>
+          <input id="kbFile" type="file" accept=".txt,.md,.markdown,.html,.htm,.pdf,.docx,.xlsx,.xls" hidden>
+        </div>
+        <div class="url-import" id="kbUrlImport">
+          <input id="kbUrlInput" class="url-input" type="text" inputmode="url" placeholder="或粘贴网页链接，如 https://…" maxlength="1000" autocomplete="off" aria-label="网页链接">
+          <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入知识库">导入网页</button>
+        </div>
+        <div class="upload-msg hide" id="kbUploadMsg" role="status"></div>
       </div>
-      <div class="upload-msg hide" id="kbUploadMsg" role="status"></div>
-      <button type="button" class="notes-entry" id="kbNotesBtn" title="搜索、定位和管理全部节点笔记">
-        <span class="notes-entry-ico">📝</span>
-        <span class="notes-entry-txt"><strong>我的笔记</strong><small>搜索全部节点笔记，管理未归档笔记</small></span>
-      </button>
-      <div class="side-title">
-        <span>我的文档</span>
-        <span class="side-count" id="kbDocCount"></span>
+      <div class="side-pane side-pane-files hide" id="kbSidePaneFiles" role="tabpanel" aria-labelledby="kbSideTabFiles">
+        <button type="button" class="notes-entry" id="kbNotesBtn" title="搜索、定位和管理全部节点笔记">
+          <span class="notes-entry-ico">📝</span>
+          <span class="notes-entry-txt"><strong>我的笔记</strong><small>搜索全部节点笔记，管理未归档笔记</small></span>
+        </button>
+        <div class="side-title folder-title">
+          <span>文件夹</span>
+          <span class="side-title-right">
+            <span class="side-count" id="kbFolderCount"></span>
+            <button type="button" class="side-add-btn" id="kbFolderAddBtn" title="新建文件夹" aria-label="新建文件夹">＋ 新建</button>
+          </span>
+        </div>
+        <div class="folder-new hide" id="kbFolderNewRow">
+          <input id="kbFolderNewInput" class="doc-item-input folder-new-input" type="text" maxlength="40" placeholder="文件夹名称" autocomplete="off" aria-label="新文件夹名称">
+          <button type="button" class="btn btn-sm btn-main" id="kbFolderNewSave">保存</button>
+          <button type="button" class="btn btn-sm" id="kbFolderNewCancel">取消</button>
+        </div>
+        <div class="folders" id="kbFolders"></div>
+        <div class="side-title">
+          <span>未分类文档</span>
+          <span class="side-count" id="kbDocCount"></span>
+        </div>
+        <div class="docs" id="kbDocs"></div>
       </div>
-      <div class="docs" id="kbDocs"></div>
-      <div class="side-status" id="kbStatus"></div>
     </aside>
 
     <main class="main">
@@ -348,6 +373,31 @@
   </div>
 </div>
 
+<div class="feyn-mask hide" id="kbFolderMask" role="dialog" aria-modal="true" aria-labelledby="kbFolderTitle">
+  <div class="feyn-modal folder-modal">
+    <button type="button" class="entity-close feyn-close" id="kbFolderClose" aria-label="关闭文件夹" title="关闭">×</button>
+    <div class="feyn-head">
+      <div class="feyn-kicker">文件夹</div>
+      <h3 id="kbFolderTitle"></h3>
+      <div class="folder-meta" id="kbFolderMeta"></div>
+      <div class="folder-rename hide" id="kbFolderRenameRow">
+        <input id="kbFolderRenameInput" class="doc-item-input folder-rename-input" type="text" maxlength="40" autocomplete="off" aria-label="文件夹名称">
+        <button type="button" class="btn btn-sm btn-main" id="kbFolderRenameSave">保存</button>
+        <button type="button" class="btn btn-sm" id="kbFolderRenameCancel">取消</button>
+      </div>
+      <div class="folder-tools">
+        <input id="kbFolderSearch" class="folder-search" type="search" maxlength="100" placeholder="搜索文件夹内的文档…" autocomplete="off" aria-label="搜索文件夹内文档">
+        <button type="button" class="btn btn-sm btn-main" id="kbFolderUploadBtn">上传文档</button>
+        <button type="button" class="btn btn-sm" id="kbFolderRenameBtn">重命名</button>
+        <button type="button" class="btn btn-sm btn-danger" id="kbFolderDeleteBtn">删除文件夹</button>
+        <input id="kbFolderFile" type="file" accept=".txt,.md,.markdown,.html,.htm,.pdf,.docx,.xlsx,.xls" hidden>
+      </div>
+      <div class="folder-msg hide" id="kbFolderMsg" role="status"></div>
+    </div>
+    <div class="feyn-body folder-body" id="kbFolderList"></div>
+  </div>
+</div>
+
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <!-- 豆包聊天：知识库内嵌实时语音通话弹窗 + 收起后的小悬浮条 -->
@@ -399,7 +449,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=34" defer></script>
+<script src="/static/kb.js?v=37" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>
