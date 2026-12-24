@@ -248,9 +248,16 @@
   function renderDocs() {
     var box = $('kbDocs');
     if (!box) { return; }
+    var hasFolders = !!(S.folders && S.folders.length);
+    var docs = (S.docs || []).filter(function (d) { return !d.folderId; });
+    var showDocs = docs.length > 0 || !hasFolders;
+    var titleEl = $('kbDocsTitle');
+    var labelEl = $('kbDocsLabel');
+    if (titleEl) { titleEl.classList.toggle('hide', !showDocs); }
+    if (labelEl) { labelEl.textContent = hasFolders ? '未分类文档' : '文档'; }
+    box.classList.toggle('hide', !showDocs);
     box.textContent = '';
     var docMax = (S.status && S.status.docMax) || 100;
-    var docs = (S.docs || []).filter(function (d) { return !d.folderId; });
     var countEl = $('kbDocCount');
     if (countEl) {
       if (!S.docs.length) {
@@ -306,7 +313,7 @@
         S.folders.forEach(function (f) {
           var opt = document.createElement('option');
           opt.value = f.id;
-          opt.textContent = '📁 ' + (f.name || '未命名文件夹');
+          opt.textContent = f.name || '未命名文件夹';
           moveSel.appendChild(opt);
         });
         moveSel.value = '';
@@ -377,6 +384,44 @@
     try { window.localStorage.setItem(SIDE_TAB_KEY, S.sideTab); } catch (e) { /* 忽略 */ }
   }
 
+  function folderIcon() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'folder-ico-svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    var shell = document.createElementNS(ns, 'path');
+    shell.setAttribute('d', 'M3.2 7.6A2.6 2.6 0 0 1 5.8 5h3.4l2 2h7A2.6 2.6 0 0 1 20.8 9.6v7.8A2.6 2.6 0 0 1 18.2 20H5.8a2.6 2.6 0 0 1-2.6-2.6V7.6Z');
+    shell.setAttribute('fill', 'currentColor');
+    shell.setAttribute('fill-opacity', '.14');
+    shell.setAttribute('stroke', 'currentColor');
+    shell.setAttribute('stroke-width', '1.7');
+    shell.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(shell);
+    var seam = document.createElementNS(ns, 'path');
+    seam.setAttribute('d', 'M3.2 10.2h17.6');
+    seam.setAttribute('stroke', 'currentColor');
+    seam.setAttribute('stroke-width', '1.2');
+    seam.setAttribute('stroke-opacity', '.55');
+    svg.appendChild(seam);
+    var dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', '8.2');
+    dot.setAttribute('cy', '14.9');
+    dot.setAttribute('r', '1.2');
+    dot.setAttribute('fill', 'currentColor');
+    svg.appendChild(dot);
+    var line = document.createElementNS(ns, 'path');
+    line.setAttribute('d', 'M11.4 14.9h4.8');
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-width', '1.7');
+    line.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(line);
+    return svg;
+  }
+
   function folderById(folderId) {
     var list = S.folders || [];
     for (var i = 0; i < list.length; i++) {
@@ -390,19 +435,26 @@
     if (!sel) { return; }
     var prev = sel.value || '';
     sel.textContent = '';
-    var opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = '未分类';
-    sel.appendChild(opt);
-    var exists = !prev;
-    (S.folders || []).forEach(function (f) {
+    var folders = S.folders || [];
+    if (!folders.length) {
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = '请先在「文件列表」新建文件夹';
+      sel.appendChild(none);
+      sel.disabled = true;
+      sel.value = '';
+      return;
+    }
+    var exists = false;
+    folders.forEach(function (f) {
       var o = document.createElement('option');
       o.value = f.id;
-      o.textContent = '📁 ' + (f.name || '未命名文件夹');
+      o.textContent = f.name || '未命名文件夹';
       sel.appendChild(o);
       if (f.id === prev) { exists = true; }
     });
-    sel.value = exists ? prev : '';
+    sel.disabled = false;
+    sel.value = exists ? prev : folders[0].id;
   }
 
   function renderFolders() {
@@ -425,8 +477,9 @@
       row.setAttribute('role', 'button');
       row.tabIndex = 0;
       row.title = '打开文件夹：' + (f.name || '');
-      var ico = el('span', 'folder-ico', '📁');
+      var ico = el('span', 'folder-ico');
       ico.setAttribute('aria-hidden', 'true');
+      ico.appendChild(folderIcon());
       var name = el('span', 'folder-name', f.name || '未命名文件夹');
       var cnt = el('span', 'folder-count', String(Number(f.docCount || 0)));
       cnt.title = '文件夹里有 ' + Number(f.docCount || 0) + ' 份文档';
@@ -2859,6 +2912,7 @@
      这里就显示哪套；没选过时默认用第二张截图的 blueprint 蓝图风格）。 */
   var LABEL_FULL_MAX = 10;
   var CHART_ROW = 40;
+  var CHART_LINE_HEIGHT = 18;
   var CHART_PAD = 60;
   var CHART_MAX = 12000;
   var CHART_MIN_GAP = 190;   // 深层导图每列至少留出的横向空间，不够时横向滚动
@@ -3032,26 +3086,66 @@
     };
   }
 
+  function labelCharWidth(ch) {
+    return /[⺀-￿]/.test(ch) ? 13.8 : 7.6;
+  }
+
+  function labelTextWidth(text) {
+    var i, width = 0;
+    for (i = 0; i < text.length; i++) {
+      width += labelCharWidth(text.charAt(i));
+    }
+    return width;
+  }
+
   /* 胶囊不设固定宽度，直接随文字伸缩；只有超出所在列宽时才截断加省略号。 */
   function fitLabelText(text, max) {
     text = String(text || '');
     if (!text) { return ' '; }
     var budget = Math.max(24, max || 200);
-    var i, ch, cw, width = 0;
-    for (i = 0; i < text.length; i++) {
-      width += /[⺀-￿]/.test(text.charAt(i)) ? 13.8 : 7.6;
-    }
-    if (width <= budget) { return text; }
+    if (labelTextWidth(text) <= budget) { return text; }
     var out = '';
-    width = 0;
+    var i, ch;
     for (i = 0; i < text.length; i++) {
       ch = text.charAt(i);
-      cw = /[⺀-￿]/.test(ch) ? 13.8 : 7.6;
-      if (width + cw > budget - 9) { break; }
+      if (labelTextWidth(out + ch + '…') > budget) { break; }
       out += ch;
-      width += cw;
     }
     return (out || '') + '…';
+  }
+
+  /* 中间列节点：文字快要伸进下一列时按可用宽度自动换行，优先在标点 / 空格处断行；
+     最多 3 行，仍放不下的部分才用省略号截断。 */
+  function wrapLabelText(text, max, maxLines) {
+    text = String(text || '');
+    if (!text) { return ' '; }
+    var budget = Math.max(48, max || 200);
+    if (labelTextWidth(text) <= budget) { return text; }
+    var limit = Math.max(1, maxLines || 3);
+    var lines = [];
+    var rest = text;
+    while (rest && lines.length < limit - 1) {
+      var width = 0;
+      var cut = 0;
+      var preferred = 0;
+      var i, ch, cw;
+      for (i = 0; i < rest.length; i++) {
+        ch = rest.charAt(i);
+        cw = labelCharWidth(ch);
+        if (width + cw > budget && cut > 0) { break; }
+        width += cw;
+        cut = i + 1;
+        if (/[：:，,、；;。.!！?？\s]/.test(ch)) { preferred = i + 1; }
+      }
+      if (cut <= 0) { cut = 1; }
+      if (preferred > 0 && preferred < cut && labelTextWidth(rest.slice(0, preferred)) >= budget * 0.45) {
+        cut = preferred;
+      }
+      lines.push(rest.slice(0, cut).replace(/\s+$/, ''));
+      rest = rest.slice(cut).replace(/^\s+/, '');
+    }
+    if (rest) { lines.push(fitLabelText(rest, budget)); }
+    return lines.join('\n') || ' ';
   }
 
   function depthOf(id) {
@@ -3076,6 +3170,53 @@
     return kids;
   }
 
+  function chartLabelLimit(depth, isLeaf, maxLabel, leafMax, maxDepth) {
+    /* 只有最深一列的叶子可以放宽到右留白；中间列的叶子若也放宽，
+       会伸进下一列，和那边的节点框叠在一起。 */
+    return (isLeaf && depth >= maxDepth ? (leafMax || maxLabel) : maxLabel) || 200;
+  }
+
+  function chartShownText(node, depth, isLeaf, maxLabel, leafMax, maxDepth) {
+    var text = node.text || '';
+    var masked = isNodeMasked(node.id);
+    var mastery = masked ? '' : masteryOf(node.id);
+    var limit = chartLabelLimit(depth, isLeaf, maxLabel, leafMax, maxDepth);
+    var shown;
+    if (masked) {
+      shown = '？ 点击回忆';
+    } else if (!text) {
+      shown = ' ';
+    } else if (depth < maxDepth) {
+      /* 还没到最右一列的节点：文字快伸进下一列时自动折行，避免框贴到后面的节点上。 */
+      shown = wrapLabelText(text, limit, 3);
+    } else {
+      /* 最右一列空间最宽，10 个字以内完整显示；更长的仍按列宽截断加省略号。 */
+      shown = text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, limit);
+    }
+    if (mastery) { shown += ' ' + (MASTERY_MARK[mastery] || ''); }
+    if (!masked) {
+      var noteCount = countOfNode(node.id);
+      if (noteCount) { shown += ' 📝' + (noteCount > 1 ? String(noteCount) : ''); }
+    }
+    return shown;
+  }
+
+  /* 统计折行后最多几行，用来放大叶子之间的行距，避免多行节点框上下叠在一起。 */
+  function chartMaxLabelLines(maxLabel, leafMax, maxDepth) {
+    var maxLines = 1;
+    var roots = chartTreeRoots();
+    var rootDepth = roots.length === 1 ? 0 : 1;
+    function visit(node, depth) {
+      var kids = visibleChildren(node);
+      var shown = chartShownText(node, depth, !kids.length, maxLabel, leafMax, maxDepth);
+      var count = shown.split('\n').length;
+      if (count > maxLines) { maxLines = count; }
+      for (var i = 0; i < kids.length; i++) { visit(kids[i], depth + 1); }
+    }
+    for (var i = 0; i < roots.length; i++) { visit(roots[i], rootDepth); }
+    return maxLines;
+  }
+
   function chartItem(node, depth, level, branchIndex, cfg, childMode, maxLabel, leafMax, maxDepth) {
     var children = visibleChildren(node);
     var isLeaf = !children.length;
@@ -3083,22 +3224,13 @@
     var text = node.text || '';
     var masked = isNodeMasked(node.id);
     var mastery = masked ? '' : masteryOf(node.id);
-    /* 只有最深一列的叶子可以放宽到右留白；中间列的叶子若也放宽，
-       会伸进下一列，和那边的节点框叠在一起。 */
-    var labelLimit = (isLeaf && depth >= maxDepth ? (leafMax || maxLabel) : maxLabel) || 200;
-    /* 10 个字以内完整显示；更长的仍按当前列宽截断，超出部分用省略号。 */
-    var shown = !text ? ' ' : (text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, labelLimit));
-    if (mastery) { shown += ' ' + (MASTERY_MARK[mastery] || ''); }
-    if (!masked) {
-      var noteCount = countOfNode(node.id);
-      if (noteCount) { shown += ' 📝' + (noteCount > 1 ? String(noteCount) : ''); }
-    }
-    if (masked) { shown = '？ 点击回忆'; }
+    var shown = chartShownText(node, depth, isLeaf, maxLabel, leafMax, maxDepth);
     var label = cfg.label(depth, isLeaf, color);
     label.formatter = function () { return shown; };
     var labelStyle = assign(label, {
       color: masked ? tb('--tb-muted', '#94a3b8') : cfg.labelColor(depth, branchIndex)
     });
+    if (shown.indexOf('\n') >= 0) { labelStyle.lineHeight = CHART_LINE_HEIGHT; }
     if (mastery && MASTERY_COLOR[mastery]) {
       labelStyle.borderColor = MASTERY_COLOR[mastery];
       labelStyle.borderWidth = 2.2;
@@ -3168,11 +3300,13 @@
     return Math.max(1, leaves);
   }
 
-  /* 把画布拉高到叶子不重叠；返回是否超过了基准高度（用于滚轮让路）。 */
-  function applyChartHeight(el) {
+  /* 把画布拉高到叶子不重叠；有折行节点时行距跟着放大。
+     返回是否超过了基准高度（用于滚轮让路）。 */
+  function applyChartHeight(el, rowHeight) {
     var wrap = el.parentNode;
     var base = Math.max(320, (wrap && wrap.clientHeight) || 0);
-    var need = CHART_PAD + (Math.max(1, visibleLeafCount()) - 1) * CHART_ROW;
+    var row = rowHeight || CHART_ROW;
+    var need = CHART_PAD + (Math.max(1, visibleLeafCount()) - 1) * row;
     var height = Math.max(base, Math.min(CHART_MAX, Math.round(need)));
     S.chartTall = height > base + 1;
     el.style.height = height + 'px';
@@ -3470,9 +3604,11 @@
     if (!box || !box.clientWidth) { return false; }
     var cfg = styleConfig();
     var depth = forestChartDepth();
-    applyChartHeight(el);
     var viewW = applyChartWidth(el, box.clientWidth, depth);
     var geo = chartGeometry(viewW, depth);
+    var maxLines = chartMaxLabelLines(geo.maxLabel, geo.leafMax, depth);
+    var rowHeight = Math.max(CHART_ROW, maxLines * CHART_LINE_HEIGHT + 24);
+    applyChartHeight(el, rowHeight);
     try { S.chart.clear(); } catch (e) { /* 忽略 */ }
     S.selHighlight = -1;
     S.chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth), cfg, geo), true);
@@ -6326,6 +6462,12 @@
       showUploadMsg(text, isErr);
       if (inModal) { showFolderMsg(text, isErr); }
     }
+    if (!folderId || !folder) {
+      report(inModal
+        ? '文件夹不存在或已删除，请重新打开文件夹。'
+        : '请先在「文件列表」新建并选择一个文件夹，再上传文档。', true);
+      return;
+    }
     var name = String(file.name || '');
     var dot = name.lastIndexOf('.');
     var ext = dot >= 0 ? name.slice(dot).toLowerCase() : '';
@@ -6385,6 +6527,10 @@
     }
     var folderId = currentUploadFolderId();
     var folder = folderId ? folderById(folderId) : null;
+    if (!folderId || !folder) {
+      showUploadMsg('请先在「文件列表」新建并选择一个文件夹，再导入网页。', true);
+      return;
+    }
     S.importingUrl = true;
     if ($('kbDrop')) { $('kbDrop').classList.add('busy'); }
     setUrlBusy(true);

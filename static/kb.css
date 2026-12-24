@@ -75,7 +75,7 @@ body{
 body.kb-side-off #kbSideShow{display:inline-flex}
 
 .side{padding:12px;position:relative;display:flex;flex-direction:column;gap:10px;min-height:0;overflow:hidden}
-.side-head{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 2px}
+.side-top{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 .side-collapse{
   width:26px;height:26px;border-radius:8px;border:1px solid var(--kb-line);background:transparent;
   color:var(--kb-muted);cursor:pointer;font-size:14px;line-height:1;font-family:inherit;
@@ -84,7 +84,7 @@ body.kb-side-off #kbSideShow{display:inline-flex}
 /* 左栏页签：上传 / 文件列表 */
 .side-tabs{
   display:flex;gap:4px;padding:3px;border:1px solid var(--kb-line);border-radius:10px;
-  background:var(--kb-card-2);flex:0 0 auto;
+  background:var(--kb-card-2);flex:1 1 auto;min-width:0;
 }
 .side-tab{
   flex:1 1 0;min-width:0;height:28px;padding:0 8px;border:1px solid transparent;border-radius:8px;
@@ -1383,6 +1383,7 @@ body.kb-notes-open{overflow:hidden}
   font-family:inherit;font-size:12px;outline:none;cursor:pointer;transition:border-color .15s;
 }
 .upload-target-select:focus{border-color:var(--kb-acc1)}
+.upload-target-select:disabled{opacity:.65;cursor:not-allowed}
 .folder-title{padding-top:0}
 .side-title-right{display:flex;align-items:center;gap:6px;font-weight:400}
 .side-add-btn{
@@ -1408,7 +1409,11 @@ body.kb-notes-open{overflow:hidden}
 .folder-item:focus-visible{outline:2px solid var(--kb-acc1);outline-offset:1px}
 .folder-item.over{border-color:var(--kb-acc2);background:var(--kb-hover)}
 .folder-item.renaming{background:var(--kb-hover);border-color:var(--kb-acc1);cursor:default}
-.folder-ico{flex:0 0 auto;font-size:13px;line-height:1}
+.folder-ico{
+  flex:0 0 auto;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--kb-acc1);filter:drop-shadow(0 0 5px rgba(109,124,255,.32));
+}
+.folder-ico-svg{display:block;width:18px;height:18px}
 .folder-name{
   flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;color:var(--kb-ink);line-height:1.35;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;

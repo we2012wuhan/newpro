@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=37">
+<link rel="stylesheet" href="/static/kb.css?v=41">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=3" defer></script>
 <script src="/static/usage.js" defer></script>
@@ -56,12 +56,12 @@
 
   <div class="layout" id="kbLayout">
     <aside class="side card" id="kbSide">
-      <div class="side-head">
+      <div class="side-top" id="kbSideTop">
+        <div class="side-tabs" role="tablist" aria-label="上传与文件列表">
+          <button type="button" class="side-tab on" id="kbSideTabUpload" role="tab" aria-selected="true" aria-controls="kbSidePaneUpload" data-side-tab="upload">上传</button>
+          <button type="button" class="side-tab" id="kbSideTabFiles" role="tab" aria-selected="false" aria-controls="kbSidePaneFiles" data-side-tab="files">文件列表</button>
+        </div>
         <button type="button" class="side-collapse" id="kbSideToggle" title="收起文档栏" aria-label="收起文档栏">«</button>
-      </div>
-      <div class="side-tabs" role="tablist" aria-label="上传与文件列表">
-        <button type="button" class="side-tab on" id="kbSideTabUpload" role="tab" aria-selected="true" aria-controls="kbSidePaneUpload" data-side-tab="upload">上传</button>
-        <button type="button" class="side-tab" id="kbSideTabFiles" role="tab" aria-selected="false" aria-controls="kbSidePaneFiles" data-side-tab="files">文件列表</button>
       </div>
       <div class="side-pane side-pane-upload" id="kbSidePaneUpload" role="tabpanel" aria-labelledby="kbSideTabUpload">
         <div class="upload-target">
@@ -101,8 +101,8 @@
           <button type="button" class="btn btn-sm" id="kbFolderNewCancel">取消</button>
         </div>
         <div class="folders" id="kbFolders"></div>
-        <div class="side-title">
-          <span>未分类文档</span>
+        <div class="side-title" id="kbDocsTitle">
+          <span id="kbDocsLabel">未分类文档</span>
           <span class="side-count" id="kbDocCount"></span>
         </div>
         <div class="docs" id="kbDocs"></div>
@@ -449,7 +449,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=37" defer></script>
+<script src="/static/kb.js?v=41" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

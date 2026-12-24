@@ -992,10 +992,11 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=37', 'kb.js?v=37', 'voice.js?v=2',
+                       'kb.css?v=41', 'kb.js?v=41', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
-                       'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
+                       'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
+                       'id="kbDocsTitle"', 'id="kbDocsLabel"',
                        'data-side-tab="upload"', 'data-side-tab="files"',
                        'id="kbFolderTarget"', 'id="kbFolderAddBtn"', 'id="kbFolderCount"',
                        'id="kbFolderNewRow"', 'id="kbFolderNewInput"',
@@ -1078,6 +1079,8 @@ class DocsApiTest(_ApiCase):
         self.assertLess(html.index('id="kbSideShow"'), html.index('id="kbDocHead"'))
         # 左栏两个页签：上传面板只放上传 / 导入，文件面板放文件夹与未分类文档
         self.assertLess(html.index('id="kbSideTabUpload"'), html.index('id="kbSideTabFiles"'))
+        self.assertLess(html.index('id="kbSideTabFiles"'), html.index('id="kbSideToggle"'))
+        self.assertLess(html.index('id="kbSideTop"'), html.index('id="kbSideTabUpload"'))
         self.assertLess(html.index('id="kbSidePaneUpload"'), html.index('id="kbDrop"'))
         self.assertLess(html.index('id="kbDrop"'), html.index('id="kbSidePaneFiles"'))
         self.assertLess(html.index('id="kbSidePaneFiles"'), html.index('id="kbFolders"'))
@@ -1156,6 +1159,12 @@ class DocsApiTest(_ApiCase):
         self.assertIn('kbSidePaneFiles', js)
         self.assertIn('doc-move-row', js)
         self.assertIn('doc-move-select', js)
+        self.assertIn('function folderIcon', js)
+        self.assertIn('folder-ico-svg', js)
+        self.assertIn('kbDocsTitle', js)
+        self.assertIn('kbDocsLabel', js)
+        self.assertIn('请先在「文件列表」新建文件夹', js)
+        self.assertNotIn('📁', js)
         self.assertIn("method: 'PATCH'", js)
         self.assertIn('doc-item-edit', js)
         self.assertIn('doc-item-input', js)
@@ -1164,6 +1173,8 @@ class DocsApiTest(_ApiCase):
         self.assertNotIn('chartNodeScreenY', js)
         self.assertIn('function applyChartWidth', js)
         self.assertIn('CHART_MIN_GAP', js)
+        self.assertIn('function wrapLabelText', js)
+        self.assertIn('function chartMaxLabelLines', js)
         self.assertIn('chartWide', js)
         self.assertIn('function readNodeFont', js)
         self.assertIn('function syncNodeFontUI', js)
@@ -1284,6 +1295,8 @@ class DocsApiTest(_ApiCase):
         self.assertIn('body.kb-folder-open{overflow:hidden}', css)
         self.assertIn('.folder-doc{', css)
         self.assertIn('.folder-doc-move{', css)
+        self.assertIn('.folder-ico{', css)
+        self.assertIn('.folder-ico-svg{', css)
         self.assertIn('.side-tabs{', css)
         self.assertIn('.side-tab{', css)
         self.assertIn('.side-tab.on{', css)
