@@ -12,9 +12,10 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=43">
+<link rel="stylesheet" href="/static/kb.css?v=45">
 <script src="/static/quick-ai.js?v=2" defer></script>
-<script src="/static/fish-mascot.js?v=3" defer></script>
+<!-- 知识库页面暂时隐藏大肥鱼；以后需要展示时去掉下面这一行的注释即可 -->
+<!-- <script src="/static/fish-mascot.js?v=3" defer></script> -->
 <script src="/static/usage.js" defer></script>
 </head>
 <body>
@@ -126,18 +127,17 @@
 
         <div class="work">
           <section class="card map-card" id="kbMapCard">
-            <div class="map-bar">
-              <div class="map-bar-left">
+            <div class="map-bar" id="kbMapBar">
+              <div class="map-bar-left" id="kbMapBarLeft">
                 <div class="view-seg" role="tablist" aria-label="导图 / 图谱切换">
                   <button type="button" class="seg-btn on" id="kbSegMap" role="tab" aria-selected="true">导图</button>
                   <button type="button" class="seg-btn" id="kbSegGraph" role="tab" aria-selected="false">图谱</button>
                 </div>
                 <button type="button" class="tool-btn source-toggle" id="kbSourceBtn" title="在右侧预览文档原文" aria-controls="kbSourcePane" aria-pressed="false">原文预览</button>
                 <button type="button" class="tool-btn source-toggle" id="kbAskHelperBtn" title="基于本文档生成速览和问题清单" aria-controls="kbAskPane" aria-pressed="false">提问助手</button>
-                <button type="button" id="kbSaveMapBtn" class="btn btn-main btn-sm map-only">存到我的导图</button>
-                <a id="kbSavedLink" class="saved-link hide map-only" href="/study-assistant?tab=maps" target="_blank" rel="noopener">已存到我的导图，去查看 ↗</a>
+                <button type="button" class="tool-btn" id="kbMapFullBtn" title="全屏查看导图">全屏</button>
               </div>
-              <div class="map-tools">
+              <div class="map-tools" id="kbMapBarTools">
                 <span class="mastery-count map-only" id="kbMasteryCount"></span>
                 <button type="button" class="tool-btn map-only" id="kbOnlyWeakBtn" title="只显示标记为「模糊」或「不会」的节点">只看没掌握</button>
                 <button type="button" class="tool-btn map-only" id="kbRecallBtn" title="遮住节点文字，先回忆再点击揭晓">遮盖自测</button>
@@ -154,8 +154,11 @@
                 <button type="button" class="tool-btn map-only focus-menu-mobile hide" id="kbFocusMenuBtn" title="节点操作：费曼学习法 / 讲解动画 / 笔记 / 掌握度 / 原文 / 出题">节点操作</button>
                 <button type="button" class="tool-btn doubao-full-btn" id="kbDoubaoFullBtn" title="学习累了，和豆包实时语音聊会儿">🎙 豆包聊天</button>
                 <button type="button" class="tool-btn full-chat-btn" id="kbFullChatBtn" title="展开右侧 AI 对话" aria-controls="kbChat" aria-expanded="false">显示对话</button>
-                <button type="button" class="tool-btn" id="kbMapFullBtn" title="全屏查看导图">全屏</button>
+                <button type="button" id="kbSaveMapBtn" class="btn btn-main btn-sm map-only">存到我的导图</button>
+                <a id="kbSavedLink" class="saved-link hide map-only" href="/study-assistant?tab=maps" target="_blank" rel="noopener">已存到我的导图，去查看 ↗</a>
+                <button type="button" class="tool-btn map-more-btn hide" id="kbMapMoreBtn" title="更多工具" aria-label="更多工具" aria-haspopup="true" aria-expanded="false">⋯</button>
               </div>
+              <div class="map-more-pop hide" id="kbMapMore" role="menu" aria-label="更多工具栏"></div>
             </div>
             <div class="map-error hide" id="kbMapError"></div>
             <div class="graph-tools hide" id="kbGraphTools">
@@ -451,7 +454,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=44" defer></script>
+<script src="/static/kb.js?v=46" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

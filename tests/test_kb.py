@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=43', 'kb.js?v=44', 'voice.js?v=2',
+                       'kb.css?v=45', 'kb.js?v=46', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1062,6 +1062,8 @@ class DocsApiTest(_ApiCase):
                        'id="kbNodeFontBar"', 'data-node-font="normal"',
                        'data-node-font="large"', 'data-node-font="xlarge"',
                        'id="kbMapBox"', 'id="kbMapScroll"',
+                       'id="kbMapBar"', 'id="kbMapBarLeft"', 'id="kbMapBarTools"',
+                       'id="kbMapMoreBtn"', 'id="kbMapMore"',
                        'accept=".txt,.md,.markdown,.html,.htm,.pdf,.docx,.xlsx,.xls"',
                        'quick-ai.js?v=2'):
             self.assertIn(needle, html)
@@ -1079,6 +1081,13 @@ class DocsApiTest(_ApiCase):
         self.assertIn('aria-controls="kbSide"', html)
         self.assertGreater(html.index('id="kbSideShow"'), html.index('<header class="top">'))
         self.assertLess(html.index('id="kbSideShow"'), html.index('id="kbDocHead"'))
+        # 导图工具栏：全屏按钮常显在左侧（原「存到我的导图」位置），
+        # 「存到我的导图」放到工具栏末尾，空间不足时优先收进「⋯」下拉
+        self.assertLess(html.index('id="kbAskHelperBtn"'), html.index('id="kbMapFullBtn"'))
+        self.assertLess(html.index('id="kbMapFullBtn"'), html.index('id="kbMapBarTools"'))
+        self.assertLess(html.index('id="kbFullChatBtn"'), html.index('id="kbSaveMapBtn"'))
+        self.assertLess(html.index('id="kbSaveMapBtn"'), html.index('id="kbSavedLink"'))
+        self.assertLess(html.index('id="kbSavedLink"'), html.index('id="kbMapMoreBtn"'))
         # 文档头里的「返回工具箱」紧挨着重建向量 / 重新生成导图 / 删除文档按钮
         self.assertGreater(html.index('id="kbDocBack"'), html.index('id="kbDocBadges"'))
         self.assertLess(html.index('id="kbDocBack"'), html.index('id="kbReindexBtn"'))
@@ -1188,6 +1197,15 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function syncBackLink', js)
         self.assertIn('kbDocBack', js)
         self.assertIn('chartWide', js)
+        self.assertNotIn('meta.push(d.filename)', js)
+        self.assertIn('function initMapBar', js)
+        self.assertIn('function refreshMapBar', js)
+        self.assertIn('function scheduleMapBar', js)
+        self.assertIn('function toggleMapMore', js)
+        self.assertIn('function closeMapMore', js)
+        self.assertIn('map-bar-empty', js)
+        self.assertIn('kbMapMoreBtn', js)
+        self.assertIn('kbMapMore', js)
         self.assertIn('function readNodeFont', js)
         self.assertIn('function syncNodeFontUI', js)
         self.assertIn('function setNodeFont', js)
@@ -1254,7 +1272,15 @@ class DocsApiTest(_ApiCase):
         self.assertIn('body.kb-side-off #kbSideShow,#kbSideShow{display:none}', css)
         self.assertIn('.doc-item-edit{', css)
         self.assertIn('.doc-item-input{', css)
+        self.assertIn('.doc-head-main{min-width:0;flex:1 1 260px;display:flex;align-items:center;gap:8px}', css)
+        self.assertIn('.top .doc-meta{margin-top:0}', css)
         self.assertIn('.map-scroll{', css)
+        self.assertIn('.map-bar{', css)
+        self.assertIn('flex-wrap:nowrap', css)
+        self.assertIn('.map-more-pop{', css)
+        self.assertIn('.map-more-btn{', css)
+        self.assertIn('.map-bar-empty', css)
+        self.assertIn('.mastery-count:empty{display:none}', css)
         self.assertIn('.map-box.graph-mode .map-scroll{display:none}', css)
         self.assertIn('.node-panel{', css)
         self.assertIn('position:absolute;z-index:4;top:0;right:10px;bottom:10px;', css)

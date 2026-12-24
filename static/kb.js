@@ -1242,6 +1242,7 @@
     if (!S.focus || !S.doc) {
       if (row) { row.classList.add('hide'); }
       if (menuBtn) { menuBtn.classList.add('hide'); }
+      scheduleMapBar();
       return;
     }
     var full = S.focus.path.concat([S.focus.text]);
@@ -1254,6 +1255,7 @@
       row.classList.remove('hide');
     }
     if (menuBtn) { menuBtn.classList.remove('hide'); }
+    scheduleMapBar();
   }
 
   /* ---------------- 学习辅助：掌握度 / 只看没掌握 / 遮盖自测 / 原文依据 / 分支出题 ---------------- */
@@ -1357,6 +1359,7 @@
     }
     var resetBtn = $('kbRecallResetBtn');
     if (resetBtn) { resetBtn.classList.toggle('hide', !S.recallMode); }
+    scheduleMapBar();
   }
 
   function closeNodePanel() {
@@ -4914,6 +4917,177 @@
     });
   }
 
+  /* ---------------- 导图工具栏：单行 + 溢出「⋯」下拉 ---------------- */
+  var mapBarItems = null;
+  var mapBarLeftEl = null;
+  var mapBarToolsEl = null;
+  var mapBarMoreBtnEl = null;
+  var mapBarPopEl = null;
+  var mapBarTimer = 0;
+  var mapMoreOpen = false;
+
+  function mapBarGap(el, fallback) {
+    if (!el || !window.getComputedStyle) { return fallback; }
+    try {
+      var cs = window.getComputedStyle(el);
+      var value = parseFloat(cs.columnGap || cs.gap || '');
+      return isNaN(value) ? fallback : value;
+    } catch (e) { return fallback; }
+  }
+
+  function mapBarHasVisibleChild(group) {
+    if (!group) { return false; }
+    for (var i = 0; i < group.children.length; i++) {
+      if (group.children[i].getClientRects().length) { return true; }
+    }
+    return false;
+  }
+
+  function updateMapBarEmpty() {
+    if (mapBarLeftEl) {
+      mapBarLeftEl.classList.toggle('map-bar-empty', !mapBarHasVisibleChild(mapBarLeftEl));
+    }
+    if (mapBarToolsEl) {
+      mapBarToolsEl.classList.toggle('map-bar-empty', !mapBarHasVisibleChild(mapBarToolsEl));
+    }
+  }
+
+  function closeMapMore() {
+    mapMoreOpen = false;
+    if (mapBarPopEl) { mapBarPopEl.classList.add('hide'); }
+    if (mapBarMoreBtnEl) {
+      mapBarMoreBtnEl.classList.remove('on');
+      mapBarMoreBtnEl.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function openMapMore() {
+    if (!mapBarPopEl || !mapBarMoreBtnEl) { return; }
+    mapMoreOpen = true;
+    mapBarPopEl.classList.remove('hide');
+    mapBarMoreBtnEl.classList.add('on');
+    mapBarMoreBtnEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function refreshMapBar() {
+    var bar = $('kbMapBar');
+    if (!bar || !mapBarItems || !mapBarLeftEl || !mapBarToolsEl ||
+        !mapBarMoreBtnEl || !mapBarPopEl) { return; }
+    var i;
+    mapBarLeftEl.classList.remove('map-bar-empty');
+    mapBarToolsEl.classList.remove('map-bar-empty');
+    /* 先把所有控件放回原分组，保持原始顺序，再统一测量并决定哪些收进下拉。 */
+    for (i = 0; i < mapBarItems.length; i++) {
+      var item = mapBarItems[i];
+      if (item.group === 0) {
+        mapBarLeftEl.appendChild(item.el);
+      } else {
+        mapBarToolsEl.insertBefore(item.el, mapBarMoreBtnEl);
+      }
+    }
+    var barW = bar.clientWidth;
+    if (!barW) {
+      mapBarMoreBtnEl.classList.add('hide');
+      if (mapMoreOpen) { closeMapMore(); }
+      return;
+    }
+    var vis = [];
+    for (i = 0; i < mapBarItems.length; i++) {
+      var el = mapBarItems[i].el;
+      if (el.getClientRects().length) {
+        vis.push({ item: mapBarItems[i], width: el.getBoundingClientRect().width });
+      }
+    }
+    var gapL = mapBarGap(mapBarLeftEl, 8);
+    var gapT = mapBarGap(mapBarToolsEl, 6);
+    var gapB = mapBarGap(bar, 8);
+    function totalWidth(count, withMore, moreWidth) {
+      var sum = 0;
+      var nL = 0;
+      var nT = 0;
+      for (var j = 0; j < count; j++) {
+        sum += vis[j].width;
+        if (vis[j].item.group === 0) { nL += 1; } else { nT += 1; }
+      }
+      if (withMore) {
+        sum += moreWidth;
+        nT += 1;
+      }
+      if (nL > 1) { sum += gapL * (nL - 1); }
+      if (nT > 1) { sum += gapT * (nT - 1); }
+      if (nL > 0 && nT > 0) { sum += gapB; }
+      return sum;
+    }
+    if (totalWidth(vis.length, false, 0) <= barW + 0.5) {
+      mapBarMoreBtnEl.classList.add('hide');
+      updateMapBarEmpty();
+      if (mapMoreOpen) {
+        closeMapMore();
+      } else {
+        mapBarMoreBtnEl.classList.remove('on');
+        mapBarMoreBtnEl.setAttribute('aria-expanded', 'false');
+      }
+      return;
+    }
+    mapBarMoreBtnEl.classList.remove('hide');
+    var moreW = mapBarMoreBtnEl.getBoundingClientRect().width || 32;
+    var keep = -1;
+    for (var n = vis.length; n >= 0; n--) {
+      if (totalWidth(n, true, moreW) <= barW + 0.5) {
+        keep = n;
+        break;
+      }
+    }
+    if (keep < 0) { keep = 0; }
+    for (i = keep; i < vis.length; i++) {
+      mapBarPopEl.appendChild(vis[i].item.el);
+    }
+    updateMapBarEmpty();
+    if (mapMoreOpen) {
+      openMapMore();
+    } else {
+      mapBarPopEl.classList.add('hide');
+      mapBarMoreBtnEl.classList.remove('on');
+      mapBarMoreBtnEl.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function scheduleMapBar() {
+    if (mapBarTimer) { return; }
+    mapBarTimer = setTimeout(function () {
+      mapBarTimer = 0;
+      refreshMapBar();
+    }, 0);
+  }
+
+  function toggleMapMore() {
+    if (mapMoreOpen) {
+      closeMapMore();
+      return;
+    }
+    refreshMapBar();
+    if (!mapBarMoreBtnEl || mapBarMoreBtnEl.classList.contains('hide')) { return; }
+    openMapMore();
+  }
+
+  function initMapBar() {
+    mapBarLeftEl = $('kbMapBarLeft');
+    mapBarToolsEl = $('kbMapBarTools');
+    mapBarMoreBtnEl = $('kbMapMoreBtn');
+    mapBarPopEl = $('kbMapMore');
+    if (!mapBarLeftEl || !mapBarToolsEl || !mapBarMoreBtnEl || !mapBarPopEl) { return; }
+    mapBarItems = [];
+    var i;
+    for (i = 0; i < mapBarLeftEl.children.length; i++) {
+      mapBarItems.push({ el: mapBarLeftEl.children[i], group: 0 });
+    }
+    for (i = 0; i < mapBarToolsEl.children.length; i++) {
+      var child = mapBarToolsEl.children[i];
+      if (child === mapBarMoreBtnEl) { continue; }
+      mapBarItems.push({ el: child, group: 1 });
+    }
+  }
+
   function applyPanel() {
     var panel = S.view === 'graph' ? 'graph' : 'map';
     var card = $('kbMapCard');
@@ -4948,6 +5122,7 @@
     if (fullBtn) {
       fullBtn.title = panel === 'graph' ? '全屏查看图谱' : '全屏查看导图';
     }
+    scheduleMapBar();
   }
 
   function renderGraphView() {
@@ -5100,6 +5275,7 @@
 
     var clearBtn = $('kbClearChatBtn');
     if (clearBtn) { clearBtn.disabled = !S.messages.length; }
+    scheduleMapBar();
   }
 
   function renderHeader() {
@@ -5109,7 +5285,6 @@
     $('kbDocExt').textContent = String(d.ext || '').replace('.', '').toUpperCase() || 'DOC';
 
     var meta = [];
-    if (d.filename) { meta.push(d.filename); }
     meta.push((d.charCount || 0) + ' 字');
     meta.push((d.chunkCount || 0) + ' 段');
     if (d.createdAt) {
@@ -6333,6 +6508,7 @@
   function clearDocView() {
     stopVoice();
     stopPoll();
+    closeMapMore();
     if (isFull()) { setFull(false); }
     flushAllNoteDrafts();
     flushNewNoteDraft();
@@ -8737,6 +8913,7 @@
     if (noteCloseBtn) { noteCloseBtn.title = '折叠右侧' + fullWhat; }
     var askCloseBtn = $('kbFullAskCloseBtn');
     if (askCloseBtn) { askCloseBtn.title = '折叠右侧' + fullWhat; }
+    scheduleMapBar();
   }
 
   function setFullChat(off) {
@@ -8771,6 +8948,7 @@
     var toggleBtn = $('kbSideToggle');
     if (toggleBtn) { toggleBtn.setAttribute('aria-expanded', off ? 'false' : 'true'); }
     resizeChartSoon();
+    scheduleMapBar();
   }
 
   /* ---------------- 事件绑定 / 启动 ---------------- */
@@ -9798,6 +9976,14 @@
       }
     }
     document.addEventListener('pointerdown', function (e) {
+      if (mapMoreOpen) {
+        var morePop = $('kbMapMore');
+        var moreBtn = $('kbMapMoreBtn');
+        if (!(morePop && e.target && morePop.contains(e.target)) &&
+            !(moreBtn && e.target && moreBtn.contains(e.target))) {
+          closeMapMore();
+        }
+      }
       var labelPop = $('kbLabelPop');
       if (labelPop && !labelPop.classList.contains('hide') &&
           !(e.target && labelPop.contains(e.target))) {
@@ -9872,6 +10058,33 @@
         drawChart();
       }
     });
+    initMapBar();
+    var mapMoreBtn = $('kbMapMoreBtn');
+    if (mapMoreBtn) {
+      mapMoreBtn.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) { e.stopPropagation(); }
+        toggleMapMore();
+      });
+    }
+    var mapMorePop = $('kbMapMore');
+    if (mapMorePop) {
+      mapMorePop.addEventListener('click', function (e) {
+        var el = e.target;
+        while (el && el !== mapMorePop) {
+          var tag = el.tagName ? String(el.tagName).toLowerCase() : '';
+          if (tag === 'button' || tag === 'a') {
+            setTimeout(closeMapMore, 0);
+            break;
+          }
+          el = el.parentNode;
+        }
+      }, true);
+      mapMorePop.addEventListener('change', function (e) {
+        var tag = e.target && e.target.tagName ? String(e.target.tagName).toLowerCase() : '';
+        if (tag === 'select') { closeMapMore(); }
+      });
+    }
+    scheduleMapBar();
     var stylePick = $('kbMapStyle');
     if (stylePick) {
       stylePick.addEventListener('change', function () {
@@ -9987,6 +10200,11 @@
     if (entityClose) { entityClose.addEventListener('click', clearGraphSelection); }
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') { return; }
+      if (mapMoreOpen) {
+        e.preventDefault();
+        closeMapMore();
+        return;
+      }
       if (S.doubao && S.doubao.open) {
         e.preventDefault();
         doubaoClose();
@@ -10046,6 +10264,7 @@
       if (S.nodeMenu && S.nodeMenu.open) { closeNodeMenu(); }
       hideSelMenu();
       resizeChartSoon();
+      scheduleMapBar();
     });
     var mapEl = $('kbMap');
     if (mapEl) {
@@ -10059,8 +10278,14 @@
     }
     if (window.ResizeObserver) {
       try {
-        var ro = new ResizeObserver(resizeChartSoon);
-        ro.observe($('kbMapBox'));
+        var ro = new ResizeObserver(function () {
+          resizeChartSoon();
+          scheduleMapBar();
+        });
+        var mapBoxEl = $('kbMapBox');
+        if (mapBoxEl) { ro.observe(mapBoxEl); }
+        var mapBarEl = $('kbMapBar');
+        if (mapBarEl) { ro.observe(mapBarEl); }
       } catch (e) { /* 忽略 */ }
     }
   }
@@ -10079,6 +10304,10 @@
     syncStyleUI();
     S.view = 'map';
     applyPanel();
+    scheduleMapBar();
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+      document.fonts.ready.then(function () { scheduleMapBar(); });
+    }
     var mapBox = $('kbMapBox');
     if (mapBox) { mapBox.setAttribute('data-map-style', S.style); }
     Promise.all([api('/kb/api/status'), api('/kb/api/docs')]).then(function (res) {
