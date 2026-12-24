@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=41', 'kb.js?v=41', 'voice.js?v=2',
+                       'kb.css?v=43', 'kb.js?v=44', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1018,6 +1018,8 @@ class DocsApiTest(_ApiCase):
                        'id="kbDoubaoStartBtn"', 'id="kbDoubaoHangBtn"',
                        'id="kbDocHead"', 'id="kbDocTitle"', 'id="kbDocExt"',
                        'id="kbDocMeta"', 'id="kbDocBadges"',
+                       'id="kbBackTop"', 'id="kbDocBack"',
+                       'id="kbLabelPop"',
                        'id="kbSideShow"', 'id="kbReindexBtn"',
                        'id="kbRegenBtn"', 'id="kbDeleteBtn"',
                        'id="kbDrop"', 'id="kbUrlInput"', 'id="kbUrlBtn"',
@@ -1077,6 +1079,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn('aria-controls="kbSide"', html)
         self.assertGreater(html.index('id="kbSideShow"'), html.index('<header class="top">'))
         self.assertLess(html.index('id="kbSideShow"'), html.index('id="kbDocHead"'))
+        # 文档头里的「返回工具箱」紧挨着重建向量 / 重新生成导图 / 删除文档按钮
+        self.assertGreater(html.index('id="kbDocBack"'), html.index('id="kbDocBadges"'))
+        self.assertLess(html.index('id="kbDocBack"'), html.index('id="kbReindexBtn"'))
+        self.assertLess(html.index('id="kbReindexBtn"'), html.index('id="kbRegenBtn"'))
+        self.assertLess(html.index('id="kbRegenBtn"'), html.index('id="kbDeleteBtn"'))
         # 左栏两个页签：上传面板只放上传 / 导入，文件面板放文件夹与未分类文档
         self.assertLess(html.index('id="kbSideTabUpload"'), html.index('id="kbSideTabFiles"'))
         self.assertLess(html.index('id="kbSideTabFiles"'), html.index('id="kbSideToggle"'))
@@ -1175,6 +1182,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn('CHART_MIN_GAP', js)
         self.assertIn('function wrapLabelText', js)
         self.assertIn('function chartMaxLabelLines', js)
+        self.assertIn('function showLabelPop', js)
+        self.assertIn('function closeLabelPop', js)
+        self.assertIn('chartTrunc', js)
+        self.assertIn('function syncBackLink', js)
+        self.assertIn('kbDocBack', js)
         self.assertIn('chartWide', js)
         self.assertIn('function readNodeFont', js)
         self.assertIn('function syncNodeFontUI', js)

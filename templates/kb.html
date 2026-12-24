@@ -12,14 +12,14 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=41">
+<link rel="stylesheet" href="/static/kb.css?v=43">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <script src="/static/fish-mascot.js?v=3" defer></script>
 <script src="/static/usage.js" defer></script>
 </head>
 <body>
 <div class="wrap">
-  <a class="back" href="/">← 返回工具箱</a>
+  <a class="back back-top" id="kbBackTop" href="/">← 返回工具箱</a>
   <header class="top">
     <div class="logo">
       <div class="mark">📚</div>
@@ -39,6 +39,7 @@
       <div class="doc-head-right">
         <div class="doc-badges" id="kbDocBadges"></div>
         <div class="doc-actions">
+          <a class="back back-doc hide" id="kbDocBack" href="/">← 返回工具箱</a>
           <button type="button" id="kbReindexBtn" class="btn hide">重建向量</button>
           <button type="button" id="kbRegenBtn" class="btn">重新生成导图</button>
           <button type="button" id="kbDeleteBtn" class="btn btn-danger">删除文档</button>
@@ -192,7 +193,6 @@
                 <button type="button" id="kbMapRetryBtn" class="btn btn-main hide">重试生成</button>
               </div>
             </div>
-            <div class="map-hint" id="kbMapHint">单击节点：聚焦提问，再点一次取消；原文预览打开时，单击节点会自动定位并高亮对应原文；右键节点（手机点工具栏「节点操作」）：费曼学习法 / 讲解动画 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放</div>
           </section>
 
           <section class="card chat-card" id="kbChat">
@@ -265,6 +265,8 @@
     </main>
   </div>
 </div>
+<div class="label-pop hide" id="kbLabelPop" role="tooltip"></div>
+
 <div class="node-menu hide" id="kbNodeMenu" role="menu" aria-label="节点操作">
   <div class="nm-head">
     <div class="nm-title" id="kbNodeMenuTitle"></div>
@@ -449,7 +451,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=41" defer></script>
+<script src="/static/kb.js?v=44" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

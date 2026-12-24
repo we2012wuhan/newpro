@@ -35,6 +35,7 @@ body{
 .wrap{max-width:1720px;margin:0 auto;padding:16px 18px 20px}
 .back{display:inline-flex;align-items:center;gap:7px;color:var(--kb-muted);font-size:13px;text-decoration:none;margin-bottom:8px}
 .back:hover{color:var(--kb-ink)}
+.back-doc{margin:0 2px 0 0;white-space:nowrap;padding:0 2px;height:32px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
 .logo{display:flex;align-items:center;gap:12px}
 .logo .mark{
@@ -832,6 +833,13 @@ body.kb-full .map-hint{display:none}
 .npq-actions{display:flex;gap:7px;flex-wrap:wrap}
 
 /* ---------------- 导图节点右键菜单 ---------------- */
+.label-pop{
+  position:fixed;z-index:95;max-width:min(340px,calc(100vw - 16px));max-height:220px;overflow:auto;
+  padding:8px 11px;border-radius:10px;border:1px solid var(--kb-line-2);
+  background:var(--tb-menu-bg,var(--kb-card));color:var(--kb-text);
+  box-shadow:0 16px 38px -14px rgba(2,8,20,.55);backdrop-filter:blur(10px);
+  font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;
+}
 .node-menu{
   position:fixed;z-index:90;width:272px;max-width:calc(100vw - 16px);
   padding:7px;border-radius:13px;border:1px solid var(--kb-line-2);

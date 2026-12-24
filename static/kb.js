@@ -38,6 +38,7 @@
     chart: null,
     chartTall: false,
     chartWide: false,
+    chartTrunc: {},         // nodeId -> true（标签被省略号截断，点击可看完整文字）
     style: 'candy',
     selHighlight: -1,
     pollTimer: null,
@@ -1334,20 +1335,6 @@
     return true;
   }
 
-  function updateMapHint() {
-    var hint = $('kbMapHint');
-    if (!hint) { return; }
-    if (S.recallMode) {
-      hint.textContent = '遮盖自测中：根节点和一级分支保留作提示，其余节点已遮住；先回忆，再单击节点揭晓，右键节点（或点工具栏「节点操作」）可标记掌握度、做费曼讲解或生成讲解动画。';
-      return;
-    }
-    if (S.onlyWeak) {
-      hint.textContent = '只看没掌握：只展示标记为「模糊」或「不会」的节点（保留祖先路径作上下文）；再点一次按钮恢复全图。';
-      return;
-    }
-    hint.textContent = '单击节点：聚焦提问，再点一次取消；原文预览打开时，单击节点会自动定位并高亮对应原文；右键节点（手机点工具栏「节点操作」）：费曼学习法 / 讲解动画 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
-  }
-
   function updateMasteryUI() {
     var counts = masteryCounts();
     var countEl = $('kbMasteryCount');
@@ -1370,7 +1357,6 @@
     }
     var resetBtn = $('kbRecallResetBtn');
     if (resetBtn) { resetBtn.classList.toggle('hide', !S.recallMode); }
-    updateMapHint();
   }
 
   function closeNodePanel() {
@@ -1878,6 +1864,29 @@
       }
     }
     return { x: x, y: y };
+  }
+
+  /* 非全屏时被省略号截断的节点，单击后在节点下方弹出完整文字。 */
+  function closeLabelPop() {
+    var pop = $('kbLabelPop');
+    if (pop) { pop.classList.add('hide'); }
+  }
+
+  function showLabelPop(id, x, y) {
+    var pop = $('kbLabelPop');
+    if (!pop || !S.tree || !S.tree.byId[id]) { return; }
+    var node = S.tree.byId[id];
+    var full = node.text ? String(node.text) : '';
+    if (!full) { return; }
+    pop.textContent = full;
+    pop.classList.remove('hide');
+    var w = pop.offsetWidth || 220;
+    var h = pop.offsetHeight || 40;
+    var left = Math.min(Math.max(8, x - 12), Math.max(8, window.innerWidth - w - 8));
+    var top = y + 14;
+    if (top + h > window.innerHeight - 8) { top = Math.max(8, y - h - 14); }
+    pop.style.left = Math.round(left) + 'px';
+    pop.style.top = Math.round(top) + 'px';
   }
 
   /* ---------------- 费曼学习法弹窗 ---------------- */
@@ -3187,12 +3196,13 @@
     } else if (!text) {
       shown = ' ';
     } else if (depth < maxDepth) {
-      /* 还没到最右一列的节点：文字快伸进下一列时自动折行，避免框贴到后面的节点上。 */
-      shown = wrapLabelText(text, limit, 3);
+      /* 全屏时文字快伸进下一列可以折行；非全屏保持单行，超出用省略号，点击节点看完整文字。 */
+      shown = isFull() ? wrapLabelText(text, limit, 3) : fitLabelText(text, limit);
     } else {
       /* 最右一列空间最宽，10 个字以内完整显示；更长的仍按列宽截断加省略号。 */
       shown = text.length <= LABEL_FULL_MAX ? text : fitLabelText(text, limit);
     }
+    if (!masked && shown !== text) { S.chartTrunc[node.id] = true; }
     if (mastery) { shown += ' ' + (MASTERY_MARK[mastery] || ''); }
     if (!masked) {
       var noteCount = countOfNode(node.id);
@@ -3466,6 +3476,8 @@
   }
 
   function disposeChart() {
+    closeLabelPop();
+    S.chartTrunc = {};
     if (S.chart) {
       try { S.chart.dispose(); } catch (e) { /* 忽略 */ }
       S.chart = null;
@@ -3481,6 +3493,7 @@
   }
 
   function clearChart() {
+    closeLabelPop();
     if (S.chart) {
       try { S.chart.clear(); } catch (e) { /* 忽略 */ }
     }
@@ -3535,6 +3548,8 @@
 
   function drawChart() {
     if (!S.tree || !S.tree.roots.length) { return false; }
+    closeLabelPop();
+    S.chartTrunc = {};
     buildFilterTree();
     if (S.onlyWeak && !chartTreeRoots().length) {
       clearChart();
@@ -3557,6 +3572,7 @@
       S.chart = window.echarts.init(el, null, { renderer: 'canvas' });
       S.chart.on('click', function (p) {
         closeNodeMenu();
+        closeLabelPop();
         if (!p || !p.data || !p.data.rawId) { return; }
         var id = String(p.data.rawId);
         if (isNodeMasked(id)) {
@@ -3564,10 +3580,14 @@
           setFocus(id, { force: true });
           return;
         }
+        var truncated = !!(S.chartTrunc && S.chartTrunc[id]);
+        var labelPt = truncated ? menuPointFromEvent(p) : null;
         setFocus(id);
+        if (truncated) { showLabelPop(id, labelPt.x, labelPt.y); }
       });
       S.chart.on('dblclick', function (p) {
         closeNodeMenu();
+        closeLabelPop();
         if (!p || !p.data || !p.data.rawId || !S.tree) { return; }
         var id = String(p.data.rawId);
         var node = S.tree.byId[id];
@@ -3699,8 +3719,6 @@
      - 前端做确定性力导向布局（固定随机种子，无抖动）：按类别分扇区初始化 + 斥力 / 碰撞 /
        连线弹簧 / 向心重力迭代，标签只给重要度前 10 的枢纽节点显示，避免拥挤。
      - 默认「核心视图」最多 24 实体 / 36 关系，可一键切到全部（最多 80 / 200）。 */
-  var GRAPH_HINT = '单击实体查看详情并高亮一跳关系；双击实体只看它的一跳关系；悬停连线显示关系，点击连线看原文依据；拖动平移，滚轮缩放';
-  var MAP_HINT = '单击节点：聚焦提问，再点一次取消；原文预览打开时，单击节点会自动定位并高亮对应原文；右键节点（手机点工具栏「节点操作」）：费曼学习法 / 讲解动画 / 笔记 / 掌握度 · 原文 · 出题；双击节点展开/收起分支；拖动平移，Ctrl+滚轮缩放';
   var GRAPH_CATS = [
     { name: '概念', color: '#6d7cff' },
     { name: '人物', color: '#f59e0b' },
@@ -4909,11 +4927,6 @@
     var tools = $('kbGraphTools');
     if (tools) {
       tools.classList.toggle('hide', !(panel === 'graph' && S.graph && S.graph.graph));
-    }
-    var hint = $('kbMapHint');
-    if (hint) {
-      if (panel === 'graph') { hint.textContent = GRAPH_HINT; }
-      else { updateMapHint(); }
     }
     if (panel === 'graph') {
       closeNodePanel();
@@ -6278,12 +6291,21 @@
   }
 
   /* ---------------- 文档视图 ---------------- */
+  /* 有当前文档时「返回工具箱」放在文档头按钮旁；没有文档时回到顶栏上方，保证空库也能返回。 */
+  function syncBackLink(hasDoc) {
+    var topBack = $('kbBackTop');
+    var docBack = $('kbDocBack');
+    if (topBack) { topBack.classList.toggle('hide', !!hasDoc); }
+    if (docBack) { docBack.classList.toggle('hide', !hasDoc); }
+  }
+
   function renderDoc() {
     if (!S.doc) { clearDocView(); return; }
     $('kbEmpty').classList.add('hide');
     $('kbDocView').classList.remove('hide');
     var docHead = $('kbDocHead');
     if (docHead) { docHead.classList.remove('hide'); }
+    syncBackLink(true);
     renderHeader();
     updateMasteryUI();
     applyPanel();
@@ -6333,6 +6355,7 @@
     $('kbDocView').classList.add('hide');
     var docHead = $('kbDocHead');
     if (docHead) { docHead.classList.add('hide'); }
+    syncBackLink(false);
     $('kbEmpty').classList.remove('hide');
     renderDocs();
   }
@@ -9775,6 +9798,11 @@
       }
     }
     document.addEventListener('pointerdown', function (e) {
+      var labelPop = $('kbLabelPop');
+      if (labelPop && !labelPop.classList.contains('hide') &&
+          !(e.target && labelPop.contains(e.target))) {
+        closeLabelPop();
+      }
       var menuEl = $('kbSelMenu');
       if (menuEl && !menuEl.classList.contains('hide') &&
           !(e.target && menuEl.contains(e.target))) {
