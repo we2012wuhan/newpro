@@ -93,6 +93,8 @@
     selAnchor: null,         // 当前选区可标记时的锚点 {kind, docId, quote, prefix, suffix, markIds}
     nodeSelAnchor: null,     // 节点学习面板原文依据里当前选中的文字（顶部标记工具栏使用）
     nodeSelText: '',
+    sourceSelAnchor: null,   // 右侧原文预览里当前选中的文字（顶部标记工具栏使用）
+    sourceSelText: '',
     quiz: null,             // {nodeId, loading, error, questions, index, selected, checked, correct, done}
     quizSeq: 0,
     /* 右键节点菜单 / 费曼学习法弹窗 */
@@ -7968,6 +7970,9 @@
     var keepScroll = !!(opts && opts.keepScroll);
     var prevTop = body.scrollTop;
     var prevDoc = S.sourceRenderedDocId || '';
+    if (!S.doc || (prevDoc && prevDoc !== S.doc.id)) {
+      clearSourceSelection();
+    }
     meta.textContent = '';
     body.textContent = '';
     if (!S.doc) {
@@ -8040,6 +8045,7 @@
       body.scrollTop = 0;
     }
     S.sourceRenderedDocId = S.doc.id;
+    syncSourceMarkBar();
   }
 
   /* ---------------- 提问助手：文档速览 / 分层问题 / 回答复盘 ---------------- */
@@ -8940,6 +8946,7 @@
     if (S.rightMode === 'ask' && mode !== 'ask') { flushAskDrafts(); }
     var m = (mode === 'source' || mode === 'note' || mode === 'ask') ? mode : 'chat';
     S.rightMode = m;
+    if (m !== 'source') { clearSourceSelection(); }
     var chat = $('kbChat');
     if (chat) {
       chat.classList.toggle('source-mode', m === 'source');
@@ -9130,7 +9137,7 @@
   var ANN_COLORS = ['yellow', 'green', 'blue', 'pink'];
   var ANN_CTX_MAX = 80;
   var ANN_QUOTE_MAX = 2000;
-  var nodeSelTimer = null;
+  var paneSelTimers = { node: null, source: null };
 
   function annCompact(text) {
     return String(text || '').replace(/\s+/g, '');
@@ -9145,11 +9152,16 @@
     S.selAnchor = null;
     S.nodeSelAnchor = null;
     S.nodeSelText = '';
-    if (nodeSelTimer) {
-      window.clearTimeout(nodeSelTimer);
-      nodeSelTimer = null;
+    S.sourceSelAnchor = null;
+    S.sourceSelText = '';
+    for (var which in paneSelTimers) {
+      if (Object.prototype.hasOwnProperty.call(paneSelTimers, which) && paneSelTimers[which]) {
+        window.clearTimeout(paneSelTimers[which]);
+        paneSelTimers[which] = null;
+      }
     }
     syncNodeMarkBar();
+    syncSourceMarkBar();
   }
 
   function renderAnnotatedViews() {
@@ -9158,6 +9170,8 @@
       renderSourcePane({ keepScroll: true });
     }
     if (S.focus && S.nodePanelNodeId === S.focus.id) { renderNodePanel(); }
+    syncNodeMarkBar();
+    syncSourceMarkBar();
   }
 
   function ensureAnnotationsLoaded(force) {
@@ -9439,12 +9453,16 @@
     return api('/kb/api/annotations/' + encodeURIComponent(id), { method: 'DELETE' });
   }
 
-  function finishAnnotationAction(keepNodeSel) {
+  function finishAnnotationAction(keepPane) {
     S.selAnchor = null;
     hideSelMenu();
-    if (!keepNodeSel) {
+    if (keepPane !== 'node') {
       S.nodeSelAnchor = null;
       S.nodeSelText = '';
+    }
+    if (keepPane !== 'source') {
+      S.sourceSelAnchor = null;
+      S.sourceSelText = '';
     }
     try {
       var sel = window.getSelection ? window.getSelection() : null;
@@ -9452,9 +9470,10 @@
     } catch (e) { /* 忽略 */ }
     renderAnnotatedViews();
     syncNodeMarkBar();
+    syncSourceMarkBar();
   }
 
-  function annSaveStyle(anchor, existing, color, underline, bold, keepNodeSel) {
+  function annSaveStyle(anchor, existing, color, underline, bold, keepPane) {
     if (S.annotationBusy) { return; }
     var docId = anchor.docId;
     S.annotationBusy = true;
@@ -9480,16 +9499,17 @@
       if (!S.doc || S.doc.id !== docId) { return; }
       var ann = data && data.annotation;
       if (ann) { annUpsertLocal(ann); }
-      finishAnnotationAction(keepNodeSel);
+      finishAnnotationAction(keepPane);
     }).catch(function (err) {
       S.annotationBusy = false;
       if (!S.doc || S.doc.id !== docId) { return; }
       syncNodeMarkBar();
+      syncSourceMarkBar();
       toast('保存标记失败：' + errMsg(err), true);
     });
   }
 
-  function removeAnnotationById(id, okMsg, keepNodeSel) {
+  function removeAnnotationById(id, okMsg, keepPane) {
     if (!id || S.annotationBusy) { return; }
     var docId = S.doc && S.doc.id;
     S.annotationBusy = true;
@@ -9497,17 +9517,18 @@
       S.annotationBusy = false;
       if (!S.doc || S.doc.id !== docId) { return; }
       annDropLocal(id);
-      finishAnnotationAction(keepNodeSel);
+      finishAnnotationAction(keepPane);
       if (okMsg) { toast(okMsg); }
     }).catch(function (err) {
       S.annotationBusy = false;
       if (!S.doc || S.doc.id !== docId) { return; }
       if (err && err.status === 404) {
         annDropLocal(id);
-        finishAnnotationAction(keepNodeSel);
+        finishAnnotationAction(keepPane);
         return;
       }
       syncNodeMarkBar();
+      syncSourceMarkBar();
       toast('清除标记失败：' + errMsg(err), true);
     });
   }
@@ -9518,8 +9539,11 @@
     return anchor;
   }
 
-  function isNodeSelAnchor(anchor) {
-    return !!(anchor && anchor === S.nodeSelAnchor);
+  function paneSelKind(anchor) {
+    if (!anchor) { return ''; }
+    if (anchor === S.nodeSelAnchor) { return 'node'; }
+    if (anchor === S.sourceSelAnchor) { return 'source'; }
+    return '';
   }
 
   function applyAnnotationColor(color, explicitAnchor) {
@@ -9540,10 +9564,10 @@
     var nextUnderline = !!(existing && existing.underline);
     var nextBold = !!(existing && existing.bold);
     if (!nextColor && !nextUnderline && !nextBold) {
-      if (existing) { removeAnnotationById(existing.id, '已取消标记', isNodeSelAnchor(anchor)); }
+      if (existing) { removeAnnotationById(existing.id, '已取消标记', paneSelKind(anchor)); }
       return;
     }
-    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, isNodeSelAnchor(anchor));
+    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, paneSelKind(anchor));
   }
 
   function applyAnnotationUnderline(explicitAnchor) {
@@ -9563,10 +9587,10 @@
     var nextColor = existing ? existing.color : '';
     var nextBold = !!(existing && existing.bold);
     if (!nextColor && !nextUnderline && !nextBold) {
-      if (existing) { removeAnnotationById(existing.id, '已取消标记', isNodeSelAnchor(anchor)); }
+      if (existing) { removeAnnotationById(existing.id, '已取消标记', paneSelKind(anchor)); }
       return;
     }
-    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, isNodeSelAnchor(anchor));
+    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, paneSelKind(anchor));
   }
 
   function applyAnnotationBold(explicitAnchor) {
@@ -9586,23 +9610,25 @@
     var nextColor = existing ? existing.color : '';
     var nextUnderline = !!(existing && existing.underline);
     if (!nextColor && !nextUnderline && !nextBold) {
-      if (existing) { removeAnnotationById(existing.id, '已取消标记', isNodeSelAnchor(anchor)); }
+      if (existing) { removeAnnotationById(existing.id, '已取消标记', paneSelKind(anchor)); }
       return;
     }
-    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, isNodeSelAnchor(anchor));
+    annSaveStyle(anchor, existing, nextColor, nextUnderline, nextBold, paneSelKind(anchor));
   }
 
   function clearSelectionMarks(explicitAnchor) {
     var anchor = annotationAnchorFor(explicitAnchor);
     if (!anchor) { return; }
     if (S.annotationBusy) { return; }
-    var keep = isNodeSelAnchor(anchor);
+    var keep = paneSelKind(anchor);
     var ids = (anchor.markIds || []).slice();
     var existing = findAnchorAnnotation(anchor);
     if (existing && ids.indexOf(existing.id) < 0) { ids.push(existing.id); }
     if (!ids.length) {
       toast('选中的文字上没有标记');
-      if (keep) { syncNodeMarkBar(); } else { hideSelMenu(); }
+      if (keep === 'node') { syncNodeMarkBar(); }
+      else if (keep === 'source') { syncSourceMarkBar(); }
+      else { hideSelMenu(); }
       return;
     }
     var docId = S.doc.id;
@@ -9624,7 +9650,8 @@
     chain.then(function () {
       S.annotationBusy = false;
       if (!S.doc || S.doc.id !== docId) { return; }
-      if (keep && S.nodeSelAnchor) { S.nodeSelAnchor.markIds = []; }
+      if (keep === 'node' && S.nodeSelAnchor) { S.nodeSelAnchor.markIds = []; }
+      if (keep === 'source' && S.sourceSelAnchor) { S.sourceSelAnchor.markIds = []; }
       finishAnnotationAction(keep);
       if (removed) { toast('已清除 ' + removed + ' 处标记'); }
     }).catch(function (err) {
@@ -9632,6 +9659,7 @@
       if (!S.doc || S.doc.id !== docId) { return; }
       renderAnnotatedViews();
       syncNodeMarkBar();
+      syncSourceMarkBar();
       toast('清除标记失败：' + errMsg(err), true);
     });
   }
@@ -9660,22 +9688,57 @@
     }
   }
 
-  /* ---------------- 节点学习面板顶部标记工具栏：选区捕获与状态 ---------------- */
-  function clearNodeSelection() {
-    S.nodeSelAnchor = null;
-    S.nodeSelText = '';
-    if (nodeSelTimer) {
-      window.clearTimeout(nodeSelTimer);
-      nodeSelTimer = null;
+  /* ---------------- 面板顶部标记工具栏：选区捕获与状态（节点原文依据 / 右侧原文预览） ---------------- */
+  var PANE_MARK = {
+    node: {
+      scopeId: 'kbNodeBody',
+      kind: 'node',
+      barId: 'kbNodeMarkBar',
+      colorAttr: 'data-node-ann-color',
+      boldId: 'kbNodeAnnBold',
+      underlineId: 'kbNodeAnnUnderline',
+      clearId: 'kbNodeAnnClear',
+      anchorProp: 'nodeSelAnchor',
+      textProp: 'nodeSelText',
+      hint: '在下方原文依据中选中文字后，可在这里标记颜色、加粗或下划线'
+    },
+    source: {
+      scopeId: 'kbSourceBody',
+      kind: 'source',
+      barId: 'kbSourceMarkBar',
+      colorAttr: 'data-source-ann-color',
+      boldId: 'kbSourceAnnBold',
+      underlineId: 'kbSourceAnnUnderline',
+      clearId: 'kbSourceAnnClear',
+      anchorProp: 'sourceSelAnchor',
+      textProp: 'sourceSelText',
+      hint: '在原文中选中文字后，可在这里标记颜色、加粗或下划线'
     }
-    syncNodeMarkBar();
+  };
+
+  function clearPaneSelection(which) {
+    var cfg = PANE_MARK[which];
+    if (!cfg) { return; }
+    S[cfg.anchorProp] = null;
+    S[cfg.textProp] = '';
+    if (paneSelTimers[which]) {
+      window.clearTimeout(paneSelTimers[which]);
+      paneSelTimers[which] = null;
+    }
+    syncMarkBar(which);
   }
 
-  function captureNodeSelection(forceClear) {
-    nodeSelTimer = null;
-    var body = $('kbNodeBody');
-    if (!body || !S.doc || !S.tree) {
-      if (forceClear) { clearNodeSelection(); }
+  function clearNodeSelection() { clearPaneSelection('node'); }
+
+  function clearSourceSelection() { clearPaneSelection('source'); }
+
+  function capturePaneSelection(which, forceClear) {
+    var cfg = PANE_MARK[which];
+    if (!cfg) { return; }
+    paneSelTimers[which] = null;
+    var scopeEl = $(cfg.scopeId);
+    if (!scopeEl || !S.doc) {
+      if (forceClear) { clearPaneSelection(which); }
       return;
     }
     var sel = window.getSelection ? window.getSelection() : null;
@@ -9686,69 +9749,76 @@
       var raw = String(sel.toString() || '').replace(/\r\n/g, '\n').trim();
       var node = r.commonAncestorContainer;
       var elNode = node && node.nodeType === 1 ? node : (node && node.parentElement);
-      if (raw && elNode && body.contains(elNode)) {
+      if (raw && elNode && scopeEl.contains(elNode)) {
         range = r;
         text = raw;
       }
     }
     if (range && text) {
-      var anchor = buildSelAnchor(range, text, body);
-      if (anchor) {
-        S.nodeSelAnchor = anchor;
-        S.nodeSelText = text;
-        syncNodeMarkBar();
+      var anchor = buildSelAnchor(range, text, scopeEl);
+      if (anchor && anchor.kind === cfg.kind) {
+        S[cfg.anchorProp] = anchor;
+        S[cfg.textProp] = text;
+        syncMarkBar(which);
         return;
       }
     }
-    if (forceClear) { clearNodeSelection(); }
+    if (forceClear) { clearPaneSelection(which); }
   }
 
-  function scheduleNodeSelCapture(forceClear) {
-    if (nodeSelTimer) {
-      window.clearTimeout(nodeSelTimer);
-      nodeSelTimer = null;
+  function captureNodeSelection(forceClear) {
+    capturePaneSelection('node', forceClear);
+  }
+
+  function schedulePaneSelCapture(which, forceClear) {
+    if (!PANE_MARK[which]) { return; }
+    if (paneSelTimers[which]) {
+      window.clearTimeout(paneSelTimers[which]);
+      paneSelTimers[which] = null;
     }
     if (forceClear) {
-      captureNodeSelection(true);
+      capturePaneSelection(which, true);
       return;
     }
-    nodeSelTimer = window.setTimeout(function () {
-      nodeSelTimer = null;
-      captureNodeSelection(false);
+    paneSelTimers[which] = window.setTimeout(function () {
+      paneSelTimers[which] = null;
+      capturePaneSelection(which, false);
     }, 90);
   }
 
-  function syncNodeMarkBar() {
-    var bar = $('kbNodeMarkBar');
+  function syncMarkBar(which) {
+    var cfg = PANE_MARK[which];
+    if (!cfg) { return; }
+    var bar = $(cfg.barId);
     if (!bar) { return; }
-    var anchor = S.nodeSelAnchor;
-    var ready = !!(anchor && anchor.kind === 'node' && S.doc &&
+    var anchor = S[cfg.anchorProp];
+    var ready = !!(anchor && anchor.kind === cfg.kind && S.doc &&
       anchor.docId === S.doc.id && S.annotationsDocId === S.doc.id);
     var existing = ready ? findAnchorAnnotation(anchor) : null;
     var color = existing ? existing.color : '';
     var bold = !!(existing && existing.bold);
     var underline = !!(existing && existing.underline);
     var hasMarks = !!(existing || (anchor && anchor.markIds && anchor.markIds.length));
-    var swatches = bar.querySelectorAll('[data-node-ann-color]');
+    var swatches = bar.querySelectorAll('[' + cfg.colorAttr + ']');
     for (var i = 0; i < swatches.length; i++) {
-      var on = ready && swatches[i].getAttribute('data-node-ann-color') === color;
+      var on = ready && swatches[i].getAttribute(cfg.colorAttr) === color;
       swatches[i].disabled = !ready;
       swatches[i].classList.toggle('on', on);
       swatches[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    var bb = $('kbNodeAnnBold');
+    var bb = $(cfg.boldId);
     if (bb) {
       bb.disabled = !ready;
       bb.classList.toggle('on', ready && bold);
       bb.setAttribute('aria-pressed', (ready && bold) ? 'true' : 'false');
     }
-    var ub = $('kbNodeAnnUnderline');
+    var ub = $(cfg.underlineId);
     if (ub) {
       ub.disabled = !ready;
       ub.classList.toggle('on', ready && underline);
       ub.setAttribute('aria-pressed', (ready && underline) ? 'true' : 'false');
     }
-    var cb = $('kbNodeAnnClear');
+    var cb = $(cfg.clearId);
     if (cb) {
       cb.disabled = !(ready && hasMarks);
     }
@@ -9757,8 +9827,64 @@
       var flat = anchor.quote.replace(/\s+/g, ' ').trim();
       bar.title = '已选中「' + flat.slice(0, 24) + (flat.length > 24 ? '…' : '') + '」';
     } else {
-      bar.title = '在下方原文依据中选中文字后，可在这里标记颜色、加粗或下划线';
+      bar.title = cfg.hint;
     }
+  }
+
+  function syncNodeMarkBar() { syncMarkBar('node'); }
+
+  function syncSourceMarkBar() { syncMarkBar('source'); }
+
+  function bindPaneMarkBar(which) {
+    var cfg = PANE_MARK[which];
+    if (!cfg) { return; }
+    var bar = $(cfg.barId);
+    if (!bar) { return; }
+    var keepSel = function (e) { if (e && e.preventDefault) { e.preventDefault(); } };
+    bar.addEventListener('pointerdown', keepSel);
+    bar.addEventListener('mousedown', keepSel);
+    var swatches = bar.querySelectorAll('[' + cfg.colorAttr + ']');
+    for (var i = 0; i < swatches.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var anchor = S[cfg.anchorProp];
+          if (anchor) { applyAnnotationColor(btn.getAttribute(cfg.colorAttr), anchor); }
+        });
+      })(swatches[i]);
+    }
+    var bb = $(cfg.boldId);
+    if (bb) {
+      bb.addEventListener('click', function () {
+        var anchor = S[cfg.anchorProp];
+        if (anchor) { applyAnnotationBold(anchor); }
+      });
+    }
+    var ub = $(cfg.underlineId);
+    if (ub) {
+      ub.addEventListener('click', function () {
+        var anchor = S[cfg.anchorProp];
+        if (anchor) { applyAnnotationUnderline(anchor); }
+      });
+    }
+    var cb = $(cfg.clearId);
+    if (cb) {
+      cb.addEventListener('click', function () {
+        var anchor = S[cfg.anchorProp];
+        if (anchor) { clearSelectionMarks(anchor); }
+      });
+    }
+    syncMarkBar(which);
+  }
+
+  function bindPaneSelEvents(which) {
+    var cfg = PANE_MARK[which];
+    if (!cfg) { return; }
+    var scopeEl = $(cfg.scopeId);
+    if (!scopeEl) { return; }
+    scopeEl.addEventListener('pointerdown', function () { clearPaneSelection(which); });
+    scopeEl.addEventListener('mouseup', function () { schedulePaneSelCapture(which, true); });
+    scopeEl.addEventListener('keyup', function () { schedulePaneSelCapture(which, true); });
+    scopeEl.addEventListener('touchend', function () { schedulePaneSelCapture(which, true); });
   }
 
   /* ---------------- 选中文字右键：加到每日笔记 ---------------- */
@@ -10263,54 +10389,22 @@
         }
       }
     }
-    var markBar = $('kbNodeMarkBar');
-    if (markBar) {
-      var keepNodeSel = function (e) { if (e && e.preventDefault) { e.preventDefault(); } };
-      markBar.addEventListener('pointerdown', keepNodeSel);
-      markBar.addEventListener('mousedown', keepNodeSel);
-      var nodeSwatches = markBar.querySelectorAll('[data-node-ann-color]');
-      for (var nsi = 0; nsi < nodeSwatches.length; nsi++) {
-        (function (btn) {
-          btn.addEventListener('click', function () {
-            var anchor = S.nodeSelAnchor;
-            if (anchor) { applyAnnotationColor(btn.getAttribute('data-node-ann-color'), anchor); }
-          });
-        })(nodeSwatches[nsi]);
-      }
-      var nodeBold = $('kbNodeAnnBold');
-      if (nodeBold) {
-        nodeBold.addEventListener('click', function () {
-          if (S.nodeSelAnchor) { applyAnnotationBold(S.nodeSelAnchor); }
-        });
-      }
-      var nodeUnderline = $('kbNodeAnnUnderline');
-      if (nodeUnderline) {
-        nodeUnderline.addEventListener('click', function () {
-          if (S.nodeSelAnchor) { applyAnnotationUnderline(S.nodeSelAnchor); }
-        });
-      }
-      var nodeClear = $('kbNodeAnnClear');
-      if (nodeClear) {
-        nodeClear.addEventListener('click', function () {
-          if (S.nodeSelAnchor) { clearSelectionMarks(S.nodeSelAnchor); }
-        });
-      }
-      syncNodeMarkBar();
-    }
-    var nodeBodyEl = $('kbNodeBody');
-    if (nodeBodyEl) {
-      nodeBodyEl.addEventListener('pointerdown', function () { clearNodeSelection(); });
-      nodeBodyEl.addEventListener('mouseup', function () { scheduleNodeSelCapture(true); });
-      nodeBodyEl.addEventListener('keyup', function () { scheduleNodeSelCapture(true); });
-      nodeBodyEl.addEventListener('touchend', function () { scheduleNodeSelCapture(true); });
-    }
+    bindPaneMarkBar('node');
+    bindPaneMarkBar('source');
+    bindPaneSelEvents('node');
+    bindPaneSelEvents('source');
     document.addEventListener('selectionchange', function () {
-      scheduleNodeSelCapture(false);
+      schedulePaneSelCapture('node', false);
+      schedulePaneSelCapture('source', false);
     });
     document.addEventListener('pointerdown', function (e) {
       var nodePanelEl = $('kbNodePanel');
       if (!(nodePanelEl && e.target && nodePanelEl.contains(e.target))) {
         clearNodeSelection();
+      }
+      var sourcePaneEl = $('kbSourcePane');
+      if (!(sourcePaneEl && e.target && sourcePaneEl.contains(e.target))) {
+        clearSourceSelection();
       }
       if (mapMoreOpen) {
         var morePop = $('kbMapMore');

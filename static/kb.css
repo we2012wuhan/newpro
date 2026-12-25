@@ -430,6 +430,8 @@ body.kb-side-off #kbSideShow{display:inline-flex}
 .cite-link:hover{text-decoration:underline}
 .chat-error{font-size:12.5px;color:var(--kb-err);padding:6px 2px}
 .source-pane{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.source-pane > .chat-head{flex-wrap:wrap;row-gap:6px}
+.source-markbar{margin-left:auto}
 .chat-card.source-mode > .chat-head,
 .chat-card.source-mode > .msgs,
 .chat-card.source-mode > .composer{display:none!important}

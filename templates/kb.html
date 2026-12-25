@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=47">
+<link rel="stylesheet" href="/static/kb.css?v=48">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <!-- 知识库页面暂时隐藏大肥鱼；以后需要展示时去掉下面这一行的注释即可 -->
 <!-- <script src="/static/fish-mascot.js?v=3" defer></script> -->
@@ -239,6 +239,17 @@
             <div class="source-pane hide" id="kbSourcePane" aria-label="文档原文预览">
               <div class="chat-head">
                 <h3>原文预览</h3>
+                <div class="np-markbar source-markbar" id="kbSourceMarkBar" role="group" aria-label="标记原文选中文字">
+                  <div class="np-swatches" role="group" aria-label="高亮颜色">
+                    <button type="button" class="np-swatch sw-yellow" data-source-ann-color="yellow" title="给选中的原文加黄色高亮" aria-label="黄色高亮" aria-pressed="false" disabled></button>
+                    <button type="button" class="np-swatch sw-green" data-source-ann-color="green" title="给选中的原文加绿色高亮" aria-label="绿色高亮" aria-pressed="false" disabled></button>
+                    <button type="button" class="np-swatch sw-blue" data-source-ann-color="blue" title="给选中的原文加蓝色高亮" aria-label="蓝色高亮" aria-pressed="false" disabled></button>
+                    <button type="button" class="np-swatch sw-pink" data-source-ann-color="pink" title="给选中的原文加粉色高亮" aria-label="粉色高亮" aria-pressed="false" disabled></button>
+                  </div>
+                  <button type="button" class="np-mark-btn np-mark-b" id="kbSourceAnnBold" title="加粗选中的原文" aria-label="加粗选中文字" aria-pressed="false" disabled>B</button>
+                  <button type="button" class="np-mark-btn np-mark-u" id="kbSourceAnnUnderline" title="给选中的原文加下划线" aria-label="给选中文字加下划线" aria-pressed="false" disabled>U</button>
+                  <button type="button" class="np-mark-btn np-mark-clear" id="kbSourceAnnClear" title="清除选中的原文上的标记" aria-label="清除选中文字上的标记" disabled>清除</button>
+                </div>
                 <div class="chat-head-acts">
                   <button type="button" class="link-btn" id="kbSourceBackBtn" title="回到 AI 提问">回到提问</button>
                   <button type="button" class="link-btn full-chat-close" id="kbFullSourceCloseBtn" title="折叠右侧原文预览">收起</button>
@@ -468,7 +479,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=49" defer></script>
+<script src="/static/kb.js?v=50" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

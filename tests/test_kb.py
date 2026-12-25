@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=47', 'kb.js?v=49', 'voice.js?v=2',
+                       'kb.css?v=48', 'kb.js?v=50', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1066,6 +1066,11 @@ class DocsApiTest(_ApiCase):
                        'data-node-ann-color="blue"', 'data-node-ann-color="pink"',
                        'id="kbNodeAnnBold"', 'id="kbNodeAnnUnderline"',
                        'id="kbNodeAnnClear"',
+                       'id="kbSourceMarkBar"', 'data-source-ann-color="yellow"',
+                       'data-source-ann-color="green"', 'data-source-ann-color="blue"',
+                       'data-source-ann-color="pink"',
+                       'id="kbSourceAnnBold"', 'id="kbSourceAnnUnderline"',
+                       'id="kbSourceAnnClear"',
                        'id="kbMapBox"', 'id="kbMapScroll"',
                        'id="kbMapBar"', 'id="kbMapBarLeft"', 'id="kbMapBarTools"',
                        'id="kbMapMoreBtn"', 'id="kbMapMore"',
@@ -1150,6 +1155,17 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function captureNodeSelection', js)
         self.assertIn('function syncNodeMarkBar', js)
         self.assertIn('function clearNodeSelection', js)
+        self.assertIn('function syncSourceMarkBar', js)
+        self.assertIn('function clearSourceSelection', js)
+        self.assertIn('function capturePaneSelection', js)
+        self.assertIn('function bindPaneMarkBar', js)
+        self.assertIn('function bindPaneSelEvents', js)
+        self.assertIn('sourceSelAnchor', js)
+        self.assertIn('kbSourceMarkBar', js)
+        self.assertIn('kbSourceAnnBold', js)
+        self.assertIn('kbSourceAnnUnderline', js)
+        self.assertIn('kbSourceAnnClear', js)
+        self.assertIn('data-source-ann-color', js)
         self.assertIn('nodeSelAnchor', js)
         self.assertIn('kbNodeMarkBar', js)
         self.assertIn('kbNodeAnnBold', js)
@@ -1328,6 +1344,8 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.np-markbar{', css)
         self.assertIn('.np-swatch{', css)
         self.assertIn('.np-mark-btn{', css)
+        self.assertIn('.source-pane > .chat-head{', css)
+        self.assertIn('.source-markbar{', css)
         self.assertIn('.nm-mark{', css)
         self.assertIn('.nm-swatch{', css)
         self.assertIn('.nm-mark-btn{', css)
