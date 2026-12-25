@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=48">
+<link rel="stylesheet" href="/static/kb.css?v=49">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <!-- 知识库页面暂时隐藏大肥鱼；以后需要展示时去掉下面这一行的注释即可 -->
 <!-- <script src="/static/fish-mascot.js?v=3" defer></script> -->
@@ -134,7 +134,8 @@
                   <button type="button" class="seg-btn" id="kbSegGraph" role="tab" aria-selected="false">图谱</button>
                 </div>
                 <button type="button" class="tool-btn source-toggle" id="kbSourceBtn" title="在右侧预览文档原文" aria-controls="kbSourcePane" aria-pressed="false">原文预览</button>
-                <button type="button" class="tool-btn source-toggle" id="kbAskHelperBtn" title="基于本文档生成速览和问题清单" aria-controls="kbAskPane" aria-pressed="false">提问助手</button>
+                <button type="button" class="tool-btn source-toggle" id="kbAskHelperBtn" title="基于本文档生成速览和问题清单" aria-controls="kbAskPane" aria-pressed="false">AI提问</button>
+                <button type="button" class="tool-btn" id="kbAskHubBtn" title="打开提问三件套：5Why 分析法 / 苏格拉底提问 / 第一性原理" aria-controls="kbAskHubMask" aria-haspopup="dialog" aria-expanded="false">自主提问</button>
                 <button type="button" class="tool-btn" id="kbMapFullBtn" title="全屏查看导图">全屏</button>
               </div>
               <div class="map-tools" id="kbMapBarTools">
@@ -428,6 +429,29 @@
   </div>
 </div>
 
+<!-- 提问三件套：页面内全屏弹层，三个子工具各自放在 iframe 里（懒加载、切换不重载） -->
+<div class="feyn-mask askhub-mask hide" id="kbAskHubMask" role="dialog" aria-modal="true" aria-labelledby="kbAskHubTitle">
+  <div class="askhub-modal" id="kbAskHubCard">
+    <header class="askhub-head">
+      <div class="askhub-head-row">
+        <h3 class="askhub-title" id="kbAskHubTitle">提问三件套</h3>
+        <nav class="askhub-tabs" role="tablist" aria-label="提问工具切换">
+          <button type="button" class="askhub-tab on" data-askhub-tab="why" role="tab" aria-selected="true">5Why 分析法</button>
+          <button type="button" class="askhub-tab" data-askhub-tab="soc" role="tab" aria-selected="false">苏格拉底提问</button>
+          <button type="button" class="askhub-tab" data-askhub-tab="fp" role="tab" aria-selected="false">第一性原理</button>
+        </nav>
+        <button type="button" class="askhub-close" id="kbAskHubClose" aria-label="关闭提问三件套" title="关闭">×</button>
+      </div>
+      <div class="askhub-hint" id="kbAskHubHint">打开时会把当前选中的导图节点带进输入框，你可以随手修改；三个工具切来切去不会丢掉已写的内容。</div>
+    </header>
+    <div class="askhub-frames" id="kbAskHubFrames">
+      <iframe class="askhub-frame" id="kbAskHubFrameWhy" title="5Why 分析法" allow="microphone" hidden></iframe>
+      <iframe class="askhub-frame" id="kbAskHubFrameSoc" title="苏格拉底提问" allow="microphone" hidden></iframe>
+      <iframe class="askhub-frame" id="kbAskHubFrameFp" title="第一性原理" allow="microphone" hidden></iframe>
+    </div>
+  </div>
+</div>
+
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <!-- 豆包聊天：知识库内嵌实时语音通话弹窗 + 收起后的小悬浮条 -->
@@ -479,7 +503,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=50" defer></script>
+<script src="/static/kb.js?v=51" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

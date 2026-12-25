@@ -255,13 +255,14 @@ function qs(name){
   }catch(e){ return ''; }
 }
 /* 互送：别的工具递过来的那句话，只预填、不自动提交 —— 你还能改。 */
-var PRE = { prefill: qs('prefill'), from: qs('from'), src: qs('src') };
+var PRE = { prefill: qs('prefill'), from: qs('from'), src: qs('src'), host: qs('host') };
 
 var STEPS = ['澄清问题', '已有信息', '换个视角', '推导结论'];
 
 var S = {
   ai: true, busy: false, err: '',
   sid: null, sess: null, draft: '',
+  kbInjected: '',            // 从知识库节点带进来的预填内容（再来新节点时允许替换）
   pin: true, _offScroll: null,   /* 流式期间要不要跟着往下贴；列表/页码/搜索状态归 TBHistory */
   pin: true, _offScroll: null        // 流式期间要不要跟着往下贴；用户一滚就放手
 };
@@ -624,8 +625,16 @@ function avatarSVG(seed){
 function renderStart(){
   var el = $('start');
   if(S.sid){ el.innerHTML = ''; return; }
+  var fromName = PRE.from === 'kb' ? '知识库节点'
+    : (PRE.from === 'first_principles' ? '第一性原理' : '5Why 分析法');
+  var srcTip = (PRE.from && PRE.from !== 'socratic')
+    ? '<div class="warnbox">这一条是从「' + esc(fromName) + '」'
+      + (PRE.from === 'kb' ? '带过来的' : '递过来的')
+      + (PRE.src ? ('（记录 #' + esc(PRE.src) + '）') : '') + '，已经填在下面，你可以改。</div>'
+    : '';
   var h = '<div class="card"><div class="card-h">把你现在纠结的那件事，写一句话</div>' +
     '<div class="card-sub">它不会给你答案，会陪你按四步把这件事想清楚。一次只问你一个问题。</div>' +
+    srcTip +
     '<textarea id="ask" style="margin-top:12px;min-height:76px;font-size:15.5px" ' +
       'placeholder="例：冬季应该注意一些什么？"></textarea>' +
     '<div class="go-row">' + micBtnHTML('micStart') +
@@ -889,6 +898,23 @@ function refreshSend(){
 /* 命中的词要是只在那件「原始需求」里，光看标题不知道为什么命中 —— 抠一句出来。
    列表接口不带整段对话（太重），所以这里能翻的就是它当初写的那件事。 */
 
+/* 送去别的工具：在知识库弹层里时交给外层切 tab，独立打开时还是新窗口。 */
+function hubHandoff(tab, from, src, prefill){
+  var body = { tab: tab, from: from || '', src: src || '', prefill: prefill || '' };
+  if(PRE.host === 'kb' && window.parent && window.parent !== window){
+    try{
+      window.parent.postMessage({
+        type: 'kb-askhub-handoff', tab: body.tab, from: body.from,
+        src: body.src, prefill: body.prefill
+      }, location.origin);
+      return;
+    }catch(e){}
+  }
+  window.open('/ask-hub?tab=' + body.tab + '&from=' + encodeURIComponent(body.from) +
+    '&src=' + encodeURIComponent(body.src) +
+    '&prefill=' + encodeURIComponent(body.prefill), '_blank', 'noopener');
+}
+
 /* 送去第一性原理：把最后那段结论当成「我认为只能这么做」的那件事递过去。
    只带参数、只预填，接收端不会自动提交。 */
 function sendFp(){
@@ -898,8 +924,7 @@ function sendFp(){
     if(msgs[i].role !== 'me' && msgs[i].text){ text = msgs[i].text; break; }
   }
   if(!text){ toast('还没有能递过去的东西'); return; }
-  window.open('/ask-hub?tab=fp&from=socratic&src=' + encodeURIComponent(S.sid || '') +
-    '&prefill=' + encodeURIComponent(text), '_blank', 'noopener');
+  hubHandoff('fp', 'socratic', S.sid || '', text);
 }
 
 /* ===================== 动作 ===================== */
@@ -1023,8 +1048,41 @@ function syncStick(){
   document.documentElement.style.setProperty('--stick', (shown ? bar.offsetHeight : 0) + 'px');
 }
 
+/* 知识库弹层里：接收外层递来的节点预填 / Esc 关闭，不覆盖已有对话或用户自己写的草稿。 */
+function bindHostBridge(){
+  if(PRE.host !== 'kb'){ return; }
+  window.addEventListener('message', function(e){
+    if(!e || e.origin !== location.origin){ return; }
+    var d = e.data || {};
+    if(d.type !== 'kb-askhub-prefill'){ return; }
+    var txt = String(d.prefill || '');
+    if(!txt){ return; }
+    if(S.sid || S.busy){ toast('当前已有进行中的内容，没有覆盖输入框'); return; }
+    if(S.draft.trim() && S.draft !== S.kbInjected){ toast('输入框里已有你写的内容，没有覆盖'); return; }
+    S.draft = txt;
+    S.kbInjected = txt;
+    PRE.from = d.from || 'kb';
+    PRE.src = d.src || '';
+    PRE.prefill = txt;
+    renderAll();
+    var ta = $('ask');
+    if(ta){ try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e2){} }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape' || e.defaultPrevented){ return; }
+    try{
+      if(window.parent && window.parent !== window){
+        window.parent.postMessage({ type: 'kb-askhub-close' }, location.origin);
+      }
+    }catch(err){}
+  });
+}
+
 function init(){
-  if(PRE.prefill){ S.draft = PRE.prefill; }
+  if(PRE.prefill){
+    S.draft = PRE.prefill;
+    if(PRE.from === 'kb'){ S.kbInjected = PRE.prefill; }
+  }
   initVoice();
   TBHistory.init(HIST_OPTS);   /* 右侧历史面板：列表 / 搜索 / 翻页 / 收起（共用组件） */
   var deepId = wantRecId();
@@ -1034,6 +1092,7 @@ function init(){
     if(!S.ai){ S.err = '服务端没配模型 Key（DEEPSEEK_API_KEY），这个工具用不了。'; }
     renderAll();
   });
+  bindHostBridge();
 }
 init();
 

@@ -325,7 +325,8 @@ var S = {
   sid: null, sess: null, draft: '',
   kinds: [], probe: [], stepName: [],
   pin: true, _offScroll: null,   /* 列表 / 页码 / 搜索词的状态归共用组件 TBHistory */
-  sendNote: null            // 「送去 5Why / 苏格拉底」用
+  sendNote: null,           // 「送去 5Why / 苏格拉底」用
+  kbInjected: ''            // 从知识库节点带进来的预填内容（再来新节点时允许替换）
 };
 
 function $(id){ return document.getElementById(id); }
@@ -397,7 +398,7 @@ function wantRecId(){
 }
 /* 互送：接住别的工具递过来的那句话，只预填、不自动提交 —— 他还能改。
    不带这几个参数时，行为和普通新建一模一样。 */
-var PRE = { prefill: qParam('prefill'), from: qParam('from'), src: qParam('src') };
+var PRE = { prefill: qParam('prefill'), from: qParam('from'), src: qParam('src'), host: qParam('host') };
 
 /* ===================== 朗读（/static/voice.js） =====================
    声音只有一种：服务端的火山引擎（豆包）。没引到 voice.js，整块朗读自动消失。 */
@@ -661,9 +662,12 @@ function renderStart(){
   var el = $('start');
   if(!el){ return; }
   if(S.sid){ el.innerHTML = ''; return; }
+  var fromName = PRE.from === 'kb' ? '知识库节点'
+    : (PRE.from === 'five_why' ? '5Why 分析法' : '苏格拉底提问');
   var srcTip = (PRE.from && PRE.from !== 'first_principles')
-    ? '<div class="warnbox">这一条是从「' + esc(PRE.from === 'five_why' ? '5Why 分析法' : '苏格拉底提问')
-      + '」递过来的' + (PRE.src ? ('（记录 #' + esc(PRE.src) + '）') : '') + '，已经填在下面，你可以改。</div>'
+    ? '<div class="warnbox">这一条是从「' + esc(fromName) + '」'
+      + (PRE.from === 'kb' ? '带过来的' : '递过来的')
+      + (PRE.src ? ('（记录 #' + esc(PRE.src) + '）') : '') + '，已经填在下面，你可以改。</div>'
     : '';
   el.innerHTML = '<div class="card">' +
     '<div class="prog" id="prog"></div>' +
@@ -950,16 +954,30 @@ function bindPanel(){
   if(cr){ cr.onclick = function(){ copyText(S.sess.report || '', function(ok){ toast(ok ? '对照表已复制' : '复制失败'); }); }; }
 }
 
+/* 送去别的工具：在知识库弹层里时交给外层切 tab，独立打开时还是新窗口。 */
+function hubHandoff(tab, from, src, prefill){
+  var body = { tab: tab, from: from || '', src: src || '', prefill: prefill || '' };
+  if(PRE.host === 'kb' && window.parent && window.parent !== window){
+    try{
+      window.parent.postMessage({
+        type: 'kb-askhub-handoff', tab: body.tab, from: body.from,
+        src: body.src, prefill: body.prefill
+      }, location.origin);
+      return;
+    }catch(e){}
+  }
+  window.open('/ask-hub?tab=' + body.tab + '&from=' + encodeURIComponent(body.from) +
+    '&src=' + encodeURIComponent(body.src) +
+    '&prefill=' + encodeURIComponent(body.prefill), '_blank', 'noopener');
+}
+
 /* 送去 5Why / 苏格拉底：只带上那句话和来源标记，接收端预填、不自动提交。
    这样过去之后他还改得了，也省掉一次模型调用。 */
 function sendTo(which, id){
   var it = null;
   (S.sess.items || []).forEach(function(x){ if(String(x.id) === String(id)){ it = x; } });
   if(!it){ return; }
-  var url = '/ask-hub?tab=' + (which === 'why' ? 'why' : 'soc') +
-    '&from=first_principles&src=' + encodeURIComponent(S.sid) +
-    '&prefill=' + encodeURIComponent(it.text);
-  window.open(url, '_blank', 'noopener');
+  hubHandoff(which === 'why' ? 'why' : 'soc', 'first_principles', S.sid, it.text);
 }
 
 /* ===================== 对话 ===================== */
@@ -1442,7 +1460,41 @@ function syncStick(){
   document.documentElement.style.setProperty('--stick', (shown ? bar.offsetHeight : 0) + 'px');
 }
 
+/* 知识库弹层里：接收外层递来的节点预填 / Esc 关闭，不覆盖已有对话或用户自己写的草稿。 */
+function bindHostBridge(){
+  if(PRE.host !== 'kb'){ return; }
+  window.addEventListener('message', function(e){
+    if(!e || e.origin !== location.origin){ return; }
+    var d = e.data || {};
+    if(d.type !== 'kb-askhub-prefill'){ return; }
+    var txt = String(d.prefill || '');
+    if(!txt){ return; }
+    if(S.sid || S.busy){ toast('当前已有进行中的内容，没有覆盖输入框'); return; }
+    if(S.draft.trim() && S.draft !== S.kbInjected){ toast('输入框里已有你写的内容，没有覆盖'); return; }
+    S.draft = txt;
+    S.kbInjected = txt;
+    PRE.from = d.from || 'kb';
+    PRE.src = d.src || '';
+    PRE.prefill = txt;
+    renderAll();
+    var ta = $('goal');
+    if(ta){ try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e2){} }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape' || e.defaultPrevented){ return; }
+    try{
+      if(window.parent && window.parent !== window){
+        window.parent.postMessage({ type: 'kb-askhub-close' }, location.origin);
+      }
+    }catch(err){}
+  });
+}
+
 function init(){
+  if(PRE.prefill){
+    S.draft = PRE.prefill;
+    if(PRE.from === 'kb'){ S.kbInjected = PRE.prefill; }
+  }
   initVoice();
   TBHistory.init(HIST_OPTS);   /* 右侧历史面板：列表 / 搜索 / 翻页 / 收起（共用组件） */
   var deepId = wantRecId();
@@ -1455,6 +1507,7 @@ function init(){
     if(!S.ai){ S.err = '服务端没配模型 Key（DEEPSEEK_API_KEY），新建拆不了 —— 历史记录还能打开和导出。'; }
     renderAll();
   });
+  bindHostBridge();
 }
 init();
 

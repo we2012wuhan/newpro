@@ -1665,3 +1665,49 @@ body.mic-loud .doubao-orb{animation:doubaoBob .9s ease-in-out infinite}
   .doubao-pill{left:10px;bottom:12px}
 }
 
+/* ---------------- 提问三件套：页面内全屏弹层 ---------------- */
+body.kb-askhub-open{overflow:hidden}
+.askhub-mask{z-index:140;padding:12px}
+.askhub-modal{
+  width:100%;max-width:1400px;height:min(94vh,960px);min-height:0;
+  display:flex;flex-direction:column;overflow:hidden;border-radius:17px;
+  border:1px solid var(--kb-line-2);background:var(--kb-card);
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.65);
+}
+.askhub-head{
+  flex:0 0 auto;border-bottom:1px solid var(--kb-line);
+  padding:10px 14px 9px;display:flex;flex-direction:column;gap:6px;
+}
+.askhub-head-row{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:nowrap}
+.askhub-title{margin:0;font-size:15px;font-weight:700;color:var(--kb-ink);white-space:nowrap;flex:0 0 auto}
+.askhub-tabs{
+  display:flex;align-items:center;gap:4px;min-width:0;flex:1 1 auto;overflow-x:auto;
+  scrollbar-width:none;
+}
+.askhub-tabs::-webkit-scrollbar{display:none}
+.askhub-tab{
+  height:30px;padding:0 12px;border-radius:9px;border:1px solid transparent;background:transparent;
+  color:var(--kb-muted);font-family:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;
+  cursor:pointer;transition:color .15s,border-color .15s,background .15s;
+}
+.askhub-tab:hover{color:var(--kb-ink);background:var(--kb-hover)}
+.askhub-tab.on{color:var(--kb-acc1);border-color:var(--kb-acc1);background:var(--kb-hover)}
+.askhub-close{
+  flex:0 0 auto;width:30px;height:30px;border-radius:9px;border:1px solid var(--kb-line);
+  background:var(--kb-card-2);color:var(--kb-muted);font-family:inherit;font-size:18px;line-height:1;
+  cursor:pointer;transition:color .15s,border-color .15s;
+}
+.askhub-close:hover{color:var(--kb-ink);border-color:var(--kb-acc1)}
+.askhub-hint{font-size:11.5px;color:var(--kb-muted);line-height:1.5;word-break:break-word}
+.askhub-frames{position:relative;flex:1 1 auto;min-height:0;background:var(--kb-card-2)}
+.askhub-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:transparent}
+.askhub-frame[hidden]{display:none}
+@media (max-width:640px){
+  .askhub-mask{padding:0;align-items:stretch}
+  .askhub-modal{max-width:none;height:100%;border-radius:0;border:0}
+  .askhub-head{padding:9px 10px 8px}
+  .askhub-title{font-size:14px}
+  .askhub-hint{display:none}
+  .askhub-tab{padding:0 9px;font-size:12px}
+}
+

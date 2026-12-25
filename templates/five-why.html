@@ -280,7 +280,7 @@ function qs(name){
   }catch(e){ return ''; }
 }
 /* 互送：别的工具递过来的那句话，只预填、不自动提交 —— 你还能改。 */
-var PRE = { prefill: qs('prefill'), from: qs('from'), src: qs('src') };
+var PRE = { prefill: qs('prefill'), from: qs('from'), src: qs('src'), host: qs('host') };
 
 var STAGES = ['确认问题', '一层层问', '根因验证', '配对策', '收尾'];
 var AV_HUES = [22, 32, 12, 40, 200, 268, 152, 340];
@@ -290,7 +290,8 @@ var S = {
   sid: null, sess: null, draft: '', cand: -1,
   /* 右侧历史的状态（列表 / 页码 / 搜索词）归共用组件 TBHistory 管，这里不再留 */
   act: { what:'', who:'', when:'', how:'' },
-  focusNewest: false
+  focusNewest: false,
+  kbInjected: ''             // 从知识库节点带进来的预填内容（再来新节点时允许替换）
 };
 
 function $(id){ return document.getElementById(id); }
@@ -361,9 +362,12 @@ function avatarSVG(seed){
 function renderStart(){
   var el = $('start');
   if(S.sid){ el.innerHTML = ''; return; }
+  var fromName = PRE.from === 'kb' ? '知识库节点'
+    : (PRE.from === 'first_principles' ? '第一性原理' : '苏格拉底提问');
   var srcTip = (PRE.from && PRE.from !== 'five_why')
-    ? '<div class="warnbox">这一条是从「' + esc(PRE.from === 'first_principles' ? '第一性原理' : '苏格拉底提问')
-      + '」递过来的' + (PRE.src ? ('（记录 #' + esc(PRE.src) + '）') : '') + '，已经填在下面，你可以改。</div>'
+    ? '<div class="warnbox">这一条是从「' + esc(fromName) + '」'
+      + (PRE.from === 'kb' ? '带过来的' : '递过来的')
+      + (PRE.src ? ('（记录 #' + esc(PRE.src) + '）') : '') + '，已经填在下面，你可以改。</div>'
     : '';
   var h = '<div class="card">' +
     '<div class="card-h">你现在要追的是哪个问题？</div>' +
@@ -647,14 +651,30 @@ function bindChat(s){
   refreshSend();
 }
 
+/* 送去别的工具：在知识库弹层里时交给外层切 tab，独立打开时还是新窗口。 */
+function hubHandoff(tab, from, src, prefill){
+  var body = { tab: tab, from: from || '', src: src || '', prefill: prefill || '' };
+  if(PRE.host === 'kb' && window.parent && window.parent !== window){
+    try{
+      window.parent.postMessage({
+        type: 'kb-askhub-handoff', tab: body.tab, from: body.from,
+        src: body.src, prefill: body.prefill
+      }, location.origin);
+      return;
+    }catch(e){}
+  }
+  window.open('/ask-hub?tab=' + body.tab + '&from=' + encodeURIComponent(body.from) +
+    '&src=' + encodeURIComponent(body.src) +
+    '&prefill=' + encodeURIComponent(body.prefill), '_blank', 'noopener');
+}
+
 /* 送去第一性原理：把追出来的根因（没有就用原问题）当目标递过去。
    只带参数、只预填，接收端不会自动提交。 */
 function sendFp(){
   var roots = ((S.sess && S.sess.chain) || []).filter(function(n){ return n.root; });
   var text = roots.length ? roots[0].text : ((S.sess && S.sess.problem) || '');
   if(!text){ toast('还没有能递过去的东西'); return; }
-  window.open('/ask-hub?tab=fp&from=five_why&src=' + encodeURIComponent(S.sid || '') +
-    '&prefill=' + encodeURIComponent(text), '_blank', 'noopener');
+  hubHandoff('fp', 'five_why', S.sid || '', text);
 }
 
 /* ===================== 动作 ===================== */
@@ -1050,8 +1070,41 @@ function syncStick(){
   document.documentElement.style.setProperty('--stick', (shown ? bar.offsetHeight : 0) + 'px');
 }
 
+/* 知识库弹层里：接收外层递来的节点预填 / Esc 关闭，不覆盖已有对话或用户自己写的草稿。 */
+function bindHostBridge(){
+  if(PRE.host !== 'kb'){ return; }
+  window.addEventListener('message', function(e){
+    if(!e || e.origin !== location.origin){ return; }
+    var d = e.data || {};
+    if(d.type !== 'kb-askhub-prefill'){ return; }
+    var txt = String(d.prefill || '');
+    if(!txt){ return; }
+    if(S.sid || S.busy){ toast('当前已有进行中的内容，没有覆盖输入框'); return; }
+    if(S.draft.trim() && S.draft !== S.kbInjected){ toast('输入框里已有你写的内容，没有覆盖'); return; }
+    S.draft = txt;
+    S.kbInjected = txt;
+    PRE.from = d.from || 'kb';
+    PRE.src = d.src || '';
+    PRE.prefill = txt;
+    renderAll();
+    var ta = $('ask');
+    if(ta){ try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e2){} }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape' || e.defaultPrevented){ return; }
+    try{
+      if(window.parent && window.parent !== window){
+        window.parent.postMessage({ type: 'kb-askhub-close' }, location.origin);
+      }
+    }catch(err){}
+  });
+}
+
 function init(){
-  if(PRE.prefill){ S.draft = PRE.prefill; }
+  if(PRE.prefill){
+    S.draft = PRE.prefill;
+    if(PRE.from === 'kb'){ S.kbInjected = PRE.prefill; }
+  }
   renderAll();
   syncStick();
   window.addEventListener('resize', syncStick);
@@ -1072,6 +1125,7 @@ function init(){
     }
   });
   initVoice();
+  bindHostBridge();
 }
 init();
 

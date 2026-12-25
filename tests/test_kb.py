@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=48', 'kb.js?v=50', 'voice.js?v=2',
+                       'kb.css?v=49', 'kb.js?v=51', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1046,6 +1046,11 @@ class DocsApiTest(_ApiCase):
                        'id="kbSourceBackBtn"', 'id="kbFullSourceCloseBtn"',
                        'id="kbAskHelperBtn"', 'id="kbAskPane"', 'id="kbAskBody"',
                        'id="kbAskBackBtn"', 'id="kbFullAskCloseBtn"',
+                       'id="kbAskHubBtn"', 'id="kbAskHubMask"', 'id="kbAskHubCard"',
+                       'id="kbAskHubClose"', 'data-askhub-tab="why"',
+                       'data-askhub-tab="soc"', 'data-askhub-tab="fp"',
+                       'id="kbAskHubFrameWhy"', 'id="kbAskHubFrameSoc"',
+                       'id="kbAskHubFrameFp"', 'allow="microphone"',
                        'id="kbNotesBtn"', 'id="kbNotePane"', 'id="kbNoteMeta"',
                        'id="kbNoteBody"', 'id="kbNoteNewInput"', 'id="kbNoteNewState"',
                        'id="kbNoteAddBtn"', 'id="kbNoteBackBtn"', 'id="kbFullNoteCloseBtn"',
@@ -1093,7 +1098,8 @@ class DocsApiTest(_ApiCase):
         self.assertLess(html.index('id="kbSideShow"'), html.index('id="kbDocHead"'))
         # 导图工具栏：全屏按钮常显在左侧（原「存到我的导图」位置），
         # 「存到我的导图」放到工具栏末尾，空间不足时优先收进「⋯」下拉
-        self.assertLess(html.index('id="kbAskHelperBtn"'), html.index('id="kbMapFullBtn"'))
+        self.assertLess(html.index('id="kbAskHelperBtn"'), html.index('id="kbAskHubBtn"'))
+        self.assertLess(html.index('id="kbAskHubBtn"'), html.index('id="kbMapFullBtn"'))
         self.assertLess(html.index('id="kbMapFullBtn"'), html.index('id="kbMapBarTools"'))
         self.assertLess(html.index('id="kbFullChatBtn"'), html.index('id="kbSaveMapBtn"'))
         self.assertLess(html.index('id="kbSaveMapBtn"'), html.index('id="kbSavedLink"'))
@@ -1285,6 +1291,21 @@ class DocsApiTest(_ApiCase):
         self.assertIn('kbAskPane', js)
         self.assertIn('kbAskBody', js)
         self.assertIn('kbAskHelperBtn', js)
+        self.assertIn('function askHubNodePrefill', js)
+        self.assertIn('function askHubUrl', js)
+        self.assertIn('function showAskHubTab', js)
+        self.assertIn('function openAskHub', js)
+        self.assertIn('function closeAskHub', js)
+        self.assertIn('kbAskHubBtn', js)
+        self.assertIn('kbAskHubMask', js)
+        self.assertIn('kbAskHubFrameWhy', js)
+        self.assertIn('kbAskHubFrameSoc', js)
+        self.assertIn('kbAskHubFrameFp', js)
+        self.assertIn('kb-askhub-handoff', js)
+        self.assertIn('kb-askhub-prefill', js)
+        self.assertIn('kb-askhub-close', js)
+        self.assertIn('embed=1&host=kb', js)
+        self.assertIn("from: 'kb'", js)
         self.assertIn('function initDoubao', js)
         self.assertIn('function bindDoubao', js)
         self.assertIn('function doubaoMinimize', js)
@@ -1346,6 +1367,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.np-mark-btn{', css)
         self.assertIn('.source-pane > .chat-head{', css)
         self.assertIn('.source-markbar{', css)
+        self.assertIn('.askhub-mask{', css)
+        self.assertIn('.askhub-modal{', css)
+        self.assertIn('.askhub-tabs{', css)
+        self.assertIn('.askhub-tab{', css)
+        self.assertIn('.askhub-frame{', css)
         self.assertIn('.nm-mark{', css)
         self.assertIn('.nm-swatch{', css)
         self.assertIn('.nm-mark-btn{', css)
@@ -3820,6 +3846,31 @@ class AskHelperApiTest(_ApiCase):
         self.assertEqual(delete.status_code, 200, delete.text)
         self.assertEqual(self._count('kb_ask_items', doc_id), 0)
         self.assertEqual(self._count('kb_ask_packs', doc_id), 0)
+
+
+class AskHubEmbedTest(unittest.TestCase):
+    def test_children_support_kb_host_bridge(self):
+        cases = {
+            'five-why.html': ["host: qs('host')", "PRE.host === 'kb'", 'kb-askhub-handoff',
+                              'kb-askhub-prefill', 'kb-askhub-close', 'bindHostBridge()',
+                              "fromName = PRE.from === 'kb'", "hubHandoff('fp', 'five_why'"],
+            'socratic.html': ["host: qs('host')", "PRE.host === 'kb'", 'kb-askhub-handoff',
+                              'kb-askhub-prefill', 'kb-askhub-close', 'bindHostBridge()',
+                              "fromName = PRE.from === 'kb'", "hubHandoff('fp', 'socratic'"],
+            'first-principles.html': ["host: qParam('host')", "PRE.host === 'kb'",
+                                      'kb-askhub-handoff', 'kb-askhub-prefill',
+                                      'kb-askhub-close', 'bindHostBridge()',
+                                      "fromName = PRE.from === 'kb'",
+                                      "hubHandoff(which === 'why' ? 'why' : 'soc'"],
+        }
+        for name, needles in cases.items():
+            with open(os.path.join(_BASE, 'templates', name), encoding='utf-8') as f:
+                page = f.read()
+            for needle in needles:
+                self.assertIn(needle, page, '%s missing %s' % (name, needle))
+            self.assertIn("window.open('/ask-hub?tab=", page, name)
+            self.assertIn("if(PRE.prefill)", page, name)
+            self.assertIn('kbInjected', page, name)
 
 
 class RealtimeChatAssetsTest(unittest.TestCase):

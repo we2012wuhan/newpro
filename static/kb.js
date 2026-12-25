@@ -134,6 +134,10 @@
       open: false, active: false, minimized: false, loadingOptions: false,
       loadedOptions: false, startedAt: 0, timer: null, ctl: null,
       scenes: [], voices: []
+    },
+    /* 提问三件套：页面内全屏弹层（三个子工具 iframe 懒加载、切换不重载） */
+    askHub: {
+      open: false, tab: 'why', loaded: {}, injected: {}
     }
   };
 
@@ -10013,6 +10017,114 @@
     });
   }
 
+  /* ---------------- 提问三件套弹层 ---------------- */
+  var ASK_HUB_TABS = {
+    why: { frameId: 'kbAskHubFrameWhy', base: '/five-why' },
+    soc: { frameId: 'kbAskHubFrameSoc', base: '/socratic' },
+    fp: { frameId: 'kbAskHubFrameFp', base: '/first-principles' }
+  };
+  var ASK_HUB_ORDER = ['why', 'soc', 'fp'];
+
+  function askHubNodePrefill() {
+    if (!S.focus || !S.focus.text) { return ''; }
+    var path = S.focus.path && S.focus.path.length ? S.focus.path.slice() : [];
+    path.push(S.focus.text);
+    return path.join(' > ');
+  }
+
+  function askHubUrl(key, params) {
+    var meta = ASK_HUB_TABS[key] || ASK_HUB_TABS.why;
+    var url = meta.base + '?embed=1&host=kb';
+    if (params) {
+      if (params.from) { url += '&from=' + encodeURIComponent(params.from); }
+      if (params.src) { url += '&src=' + encodeURIComponent(params.src); }
+      if (params.prefill) { url += '&prefill=' + encodeURIComponent(params.prefill); }
+    }
+    return url;
+  }
+
+  function syncAskHubTabs() {
+    var mask = $('kbAskHubMask');
+    if (!mask) { return; }
+    var btns = mask.querySelectorAll('[data-askhub-tab]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-askhub-tab') === S.askHub.tab;
+      btns[i].classList.toggle('on', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    for (var j = 0; j < ASK_HUB_ORDER.length; j++) {
+      var k = ASK_HUB_ORDER[j];
+      var frame = $(ASK_HUB_TABS[k].frameId);
+      if (frame) { frame.hidden = k !== S.askHub.tab; }
+    }
+  }
+
+  function postAskHubPrefill(key, text) {
+    var meta = ASK_HUB_TABS[key];
+    if (!meta || !text) { return; }
+    var frame = $(meta.frameId);
+    if (!frame || !S.askHub.loaded[key]) { return; }
+    try {
+      if (frame.contentWindow) {
+        frame.contentWindow.postMessage(
+          { type: 'kb-askhub-prefill', prefill: text, from: 'kb', src: '' },
+          window.location.origin
+        );
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function showAskHubTab(key, opts) {
+    var t = ASK_HUB_TABS[key] ? key : 'why';
+    if (!S.askHub.loaded) { S.askHub.loaded = {}; }
+    if (!S.askHub.injected) { S.askHub.injected = {}; }
+    S.askHub.tab = t;
+    syncAskHubTabs();
+    var meta = ASK_HUB_TABS[t];
+    var frame = $(meta.frameId);
+    if (!frame) { return; }
+    if (opts && opts.handoff) {
+      var hp = { from: opts.from || '', src: opts.src || '', prefill: opts.prefill || '' };
+      frame.setAttribute('src', askHubUrl(t, hp));
+      S.askHub.loaded[t] = true;
+      S.askHub.injected[t] = hp.prefill || '';
+      return;
+    }
+    var pre = askHubNodePrefill();
+    if (!S.askHub.loaded[t]) {
+      var p = pre ? { from: 'kb', prefill: pre } : null;
+      frame.setAttribute('src', askHubUrl(t, p));
+      S.askHub.loaded[t] = true;
+      S.askHub.injected[t] = pre;
+      return;
+    }
+    if (pre && pre !== S.askHub.injected[t]) {
+      S.askHub.injected[t] = pre;
+      postAskHubPrefill(t, pre);
+    }
+  }
+
+  function openAskHub() {
+    var mask = $('kbAskHubMask');
+    if (!mask || S.askHub.open) { return; }
+    S.askHub.open = true;
+    mask.classList.remove('hide');
+    document.body.classList.add('kb-askhub-open');
+    var btn = $('kbAskHubBtn');
+    if (btn) { btn.setAttribute('aria-expanded', 'true'); }
+    showAskHubTab(S.askHub.tab || 'why');
+  }
+
+  function closeAskHub() {
+    var mask = $('kbAskHubMask');
+    if (!mask) { return; }
+    S.askHub.open = false;
+    mask.classList.add('hide');
+    document.body.classList.remove('kb-askhub-open');
+    var btn = $('kbAskHubBtn');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); }
+  }
+
   function bindEvents() {
     var sideTabUpload = $('kbSideTabUpload');
     var sideTabFiles = $('kbSideTabFiles');
@@ -10588,6 +10700,45 @@
     if (fullAskCloseBtn) {
       fullAskCloseBtn.addEventListener('click', function () { setFullChat(true); });
     }
+    var askHubBtn = $('kbAskHubBtn');
+    if (askHubBtn) {
+      askHubBtn.addEventListener('click', function () { openAskHub(); });
+    }
+    var askHubClose = $('kbAskHubClose');
+    if (askHubClose) {
+      askHubClose.addEventListener('click', function () { closeAskHub(); });
+    }
+    var askHubMask = $('kbAskHubMask');
+    if (askHubMask) {
+      askHubMask.addEventListener('click', function (e) {
+        if (e && e.target === askHubMask) { closeAskHub(); }
+      });
+      var askHubTabBtns = askHubMask.querySelectorAll('[data-askhub-tab]');
+      for (var ahi = 0; ahi < askHubTabBtns.length; ahi++) {
+        (function (btn) {
+          btn.addEventListener('click', function () {
+            showAskHubTab(btn.getAttribute('data-askhub-tab'));
+          });
+        })(askHubTabBtns[ahi]);
+      }
+    }
+    window.addEventListener('message', function (e) {
+      if (!e || e.origin !== window.location.origin) { return; }
+      var data = e.data || {};
+      if (data.type === 'kb-askhub-handoff') {
+        if (!ASK_HUB_TABS[data.tab]) { return; }
+        showAskHubTab(data.tab, {
+          handoff: true,
+          from: data.from || '',
+          src: data.src || '',
+          prefill: data.prefill || ''
+        });
+        return;
+      }
+      if (data.type === 'kb-askhub-close' && S.askHub && S.askHub.open) {
+        closeAskHub();
+      }
+    });
     $('kbTabMap').addEventListener('click', function () { switchView('map'); });
     $('kbTabGraph').addEventListener('click', function () { switchView('graph'); });
     $('kbTabChat').addEventListener('click', function () { setRightMode('chat'); switchView('chat'); });
@@ -10630,6 +10781,11 @@
     if (entityClose) { entityClose.addEventListener('click', clearGraphSelection); }
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') { return; }
+      if (S.askHub && S.askHub.open) {
+        e.preventDefault();
+        closeAskHub();
+        return;
+      }
       if (mapMoreOpen) {
         e.preventDefault();
         closeMapMore();
