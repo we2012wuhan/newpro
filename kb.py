@@ -12,8 +12,8 @@
 #   GET    /kb/api/docs/{id}                  文档详情（含导图）
 #   PATCH  /kb/api/docs/{id}                  重命名文档（JSON title，最多 120 字）
 #   GET    /kb/api/docs/{id}/source           读取文档原文（右侧原文预览）
-#   GET    /kb/api/docs/{id}/annotations      读取文档的原文高亮 / 下划线标记
-#   POST   /kb/api/docs/{id}/annotations      新建或更新一处原文标记（颜色 / 下划线）
+#   GET    /kb/api/docs/{id}/annotations      读取文档的原文高亮 / 加粗 / 下划线标记
+#   POST   /kb/api/docs/{id}/annotations      新建或更新一处原文标记（颜色 / 加粗 / 下划线）
 #   PATCH  /kb/api/annotations/{id}           修改一处原文标记的样式
 #   DELETE /kb/api/annotations/{id}           删除一处原文标记
 #   DELETE /kb/api/docs/{id}                  删除文档
@@ -1507,6 +1507,7 @@ def _annotation_row(row: dict) -> dict:
         'suffix': row.get('suffix') or '',
         'color': row.get('color') or '',
         'underline': bool(row.get('underline')),
+        'bold': bool(row.get('bold')),
         'createdAt': row.get('created_at') or '',
         'updatedAt': row.get('updated_at') or '',
     }
@@ -1516,7 +1517,7 @@ def _annotations_load(user: str, doc_id: str) -> list:
     conn = storage.connect()
     try:
         rows = conn.execute(
-            'SELECT id, doc_id, quote, prefix, suffix, color, underline, created_at, updated_at '
+            'SELECT id, doc_id, quote, prefix, suffix, color, underline, bold, created_at, updated_at '
             'FROM kb_annotations WHERE doc_id=? AND user=? ORDER BY created_at ASC, id ASC',
             (doc_id, user)).fetchall()
     except sqlite3.Error as exc:
@@ -1530,7 +1531,7 @@ def _annotation_get(user: str, annotation_id: str):
     conn = storage.connect()
     try:
         row = conn.execute(
-            'SELECT id, doc_id, quote, prefix, suffix, color, underline, created_at, updated_at '
+            'SELECT id, doc_id, quote, prefix, suffix, color, underline, bold, created_at, updated_at '
             'FROM kb_annotations WHERE id=? AND user=?',
             (annotation_id, user)).fetchone()
     except sqlite3.Error as exc:
@@ -1540,19 +1541,20 @@ def _annotation_get(user: str, annotation_id: str):
     return _annotation_row(dict(row)) if row else None
 
 
-def _annotation_validate_style(color, underline) -> tuple:
+def _annotation_validate_style(color, underline, bold=False) -> tuple:
     clean_color = str(color or '').strip().lower()
     if clean_color and clean_color not in ANNOTATION_COLORS:
         raise KbError('标记颜色无效。')
     use_underline = bool(underline)
-    if not clean_color and not use_underline:
+    use_bold = bool(bold)
+    if not clean_color and not use_underline and not use_bold:
         raise KbError('没有选择标记样式。')
-    return clean_color, 1 if use_underline else 0
+    return clean_color, 1 if use_underline else 0, 1 if use_bold else 0
 
 
 def _annotation_save(user: str, doc_id: str, quote: str, prefix: str,
-                    suffix: str, color, underline) -> dict:
-    clean_color, use_underline = _annotation_validate_style(color, underline)
+                    suffix: str, color, underline, bold=False) -> dict:
+    clean_color, use_underline, use_bold = _annotation_validate_style(color, underline, bold)
     now = storage.now_str()
     conn = storage.connect()
     try:
@@ -1563,8 +1565,9 @@ def _annotation_save(user: str, doc_id: str, quote: str, prefix: str,
         if row:
             ann_id = row['id']
             conn.execute(
-                'UPDATE kb_annotations SET color=?, underline=?, updated_at=? WHERE id=? AND user=?',
-                (clean_color, use_underline, now, ann_id, user))
+                'UPDATE kb_annotations SET color=?, underline=?, bold=?, updated_at=? '
+                'WHERE id=? AND user=?',
+                (clean_color, use_underline, use_bold, now, ann_id, user))
         else:
             count = conn.execute(
                 'SELECT COUNT(*) AS n FROM kb_annotations WHERE doc_id=? AND user=?',
@@ -1574,9 +1577,9 @@ def _annotation_save(user: str, doc_id: str, quote: str, prefix: str,
             ann_id = uuid.uuid4().hex
             conn.execute(
                 'INSERT INTO kb_annotations(id, doc_id, user, quote, prefix, suffix, '
-                'color, underline, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'color, underline, bold, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 (ann_id, doc_id, user, quote, prefix, suffix, clean_color,
-                 use_underline, now, now))
+                 use_underline, use_bold, now, now))
         conn.commit()
     except KbError:
         _safe_rollback(conn)
@@ -1592,13 +1595,14 @@ def _annotation_save(user: str, doc_id: str, quote: str, prefix: str,
     return ann
 
 
-def _annotation_update(user: str, annotation_id: str, color, underline):
-    clean_color, use_underline = _annotation_validate_style(color, underline)
+def _annotation_update(user: str, annotation_id: str, color, underline, bold=False):
+    clean_color, use_underline, use_bold = _annotation_validate_style(color, underline, bold)
     conn = storage.connect()
     try:
         cur = conn.execute(
-            'UPDATE kb_annotations SET color=?, underline=?, updated_at=? WHERE id=? AND user=?',
-            (clean_color, use_underline, storage.now_str(), annotation_id, user))
+            'UPDATE kb_annotations SET color=?, underline=?, bold=?, updated_at=? '
+            'WHERE id=? AND user=?',
+            (clean_color, use_underline, use_bold, storage.now_str(), annotation_id, user))
         conn.commit()
         if cur.rowcount <= 0:
             return None
@@ -1633,7 +1637,8 @@ def _validation_annotation_payload(payload: dict) -> dict:
     prefix = str(payload.get('prefix') or '')[:ANNOTATION_CONTEXT_MAX]
     suffix = str(payload.get('suffix') or '')[:ANNOTATION_CONTEXT_MAX]
     return {'quote': quote, 'prefix': prefix, 'suffix': suffix,
-            'color': payload.get('color'), 'underline': payload.get('underline')}
+            'color': payload.get('color'), 'underline': payload.get('underline'),
+            'bold': payload.get('bold')}
 
 
 def _mastery_load(user: str, doc_id: str) -> dict:
@@ -4561,7 +4566,7 @@ async def kb_doc_annotation_add(doc_id: str, request: Request) -> JSONResponse:
             return _error('找不到这份文档。', 404)
         annotation = _annotation_save(
             user, doc_id, fields['quote'], fields['prefix'], fields['suffix'],
-            fields['color'], fields['underline'])
+            fields['color'], fields['underline'], fields['bold'])
     except KbError as exc:
         return _error(str(exc), exc.status)
     except storage.StorageUnavailable as exc:
@@ -4579,7 +4584,8 @@ async def kb_annotation_update(annotation_id: str, request: Request) -> JSONResp
             return _error('找不到这处标记。', 404)
         color = payload.get('color', existing['color'])
         underline = payload.get('underline', existing['underline'])
-        annotation = _annotation_update(user, annotation_id, color, underline)
+        bold = payload.get('bold', existing['bold'])
+        annotation = _annotation_update(user, annotation_id, color, underline, bold)
     except KbError as exc:
         return _error(str(exc), exc.status)
     except storage.StorageUnavailable as exc:

@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=46', 'kb.js?v=48', 'voice.js?v=2',
+                       'kb.css?v=47', 'kb.js?v=49', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1032,7 +1032,7 @@ class DocsApiTest(_ApiCase):
                        'id="kbSelMarkRow"', 'data-ann-color="yellow"',
                        'data-ann-color="green"', 'data-ann-color="blue"',
                        'data-ann-color="pink"',
-                       'id="kbSelUnderline"', 'id="kbSelClearMark"',
+                       'id="kbSelUnderline"', 'id="kbSelClearMark"', 'id="kbSelBold"',
                        'id="kbNodeMenuPath"', 'id="kbMenuFeynman"', 'id="kbMenuAnim"',
                        'id="kbAnimMask"', 'id="kbAnimClose"', 'id="kbAnimTitle"',
                        'id="kbAnimPath"', 'id="kbAnimBody"', 'id="kbMenuNote"',
@@ -1061,6 +1061,11 @@ class DocsApiTest(_ApiCase):
                        'id="kbNodePanel"', 'id="kbNodeBody"', 'id="kbNodeClose"',
                        'id="kbNodeFontBar"', 'data-node-font="normal"',
                        'data-node-font="large"', 'data-node-font="xlarge"',
+                       'class="np-topbar"', 'id="kbNodeMarkBar"',
+                       'data-node-ann-color="yellow"', 'data-node-ann-color="green"',
+                       'data-node-ann-color="blue"', 'data-node-ann-color="pink"',
+                       'id="kbNodeAnnBold"', 'id="kbNodeAnnUnderline"',
+                       'id="kbNodeAnnClear"',
                        'id="kbMapBox"', 'id="kbMapScroll"',
                        'id="kbMapBar"', 'id="kbMapBarLeft"', 'id="kbMapBarTools"',
                        'id="kbMapMoreBtn"', 'id="kbMapMore"',
@@ -1140,7 +1145,19 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function buildSelAnchor', js)
         self.assertIn('function applyAnnotationColor', js)
         self.assertIn('function applyAnnotationUnderline', js)
+        self.assertIn('function applyAnnotationBold', js)
         self.assertIn('function clearSelectionMarks', js)
+        self.assertIn('function captureNodeSelection', js)
+        self.assertIn('function syncNodeMarkBar', js)
+        self.assertIn('function clearNodeSelection', js)
+        self.assertIn('nodeSelAnchor', js)
+        self.assertIn('kbNodeMarkBar', js)
+        self.assertIn('kbNodeAnnBold', js)
+        self.assertIn('kbNodeAnnUnderline', js)
+        self.assertIn('kbNodeAnnClear', js)
+        self.assertIn('data-node-ann-color', js)
+        self.assertIn('kbSelBold', js)
+        self.assertIn('ann-bold', js)
         self.assertIn('kb-ann', js)
         self.assertIn('data-ann', js)
         self.assertIn('/annotations', js)
@@ -1306,6 +1323,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.kb-ann{', css)
         self.assertIn('.kb-ann.ann-yellow{', css)
         self.assertIn('.kb-ann.ann-underline{', css)
+        self.assertIn('.kb-ann.ann-bold{', css)
+        self.assertIn('.np-topbar{', css)
+        self.assertIn('.np-markbar{', css)
+        self.assertIn('.np-swatch{', css)
+        self.assertIn('.np-mark-btn{', css)
         self.assertIn('.nm-mark{', css)
         self.assertIn('.nm-swatch{', css)
         self.assertIn('.nm-mark-btn{', css)
@@ -1589,7 +1611,7 @@ class AnnotationsApiTest(_ApiCase):
 
     def _add(self, doc_id, **payload):
         body = {'quote': '关于甲的内容', 'prefix': '前文', 'suffix': '后文',
-                'color': 'yellow', 'underline': False}
+                'color': 'yellow', 'underline': False, 'bold': False}
         body.update(payload)
         return self.client.post('/kb/api/docs/%s/annotations' % doc_id, json=body)
 
@@ -1609,6 +1631,7 @@ class AnnotationsApiTest(_ApiCase):
         self.assertEqual(ann['suffix'], '后文')
         self.assertEqual(ann['color'], 'yellow')
         self.assertFalse(ann['underline'])
+        self.assertFalse(ann['bold'])
         self.assertTrue(ann['id'])
         listed = self._list(doc_id)
         self.assertEqual([a['id'] for a in listed], [ann['id']])
@@ -1622,22 +1645,31 @@ class AnnotationsApiTest(_ApiCase):
         self.assertTrue(again['underline'])
         self.assertEqual(len(self._list(doc_id)), 1)
 
-        # PATCH：只改下划线时保留颜色；颜色可为空只留下划线
+        # PATCH：只加粗时保留颜色与下划线；只改下划线时保留颜色与加粗
+        resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
+                                 json={'bold': True})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        patched = resp.json()['annotation']
+        self.assertEqual(patched['color'], 'green')
+        self.assertTrue(patched['underline'])
+        self.assertTrue(patched['bold'])
         resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
                                  json={'underline': False})
         self.assertEqual(resp.status_code, 200, resp.text)
         patched = resp.json()['annotation']
         self.assertEqual(patched['color'], 'green')
         self.assertFalse(patched['underline'])
+        self.assertTrue(patched['bold'])
         resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
                                  json={'color': '', 'underline': True})
         self.assertEqual(resp.status_code, 200, resp.text)
         patched = resp.json()['annotation']
         self.assertEqual(patched['color'], '')
         self.assertTrue(patched['underline'])
-        # 既没有颜色也没有下划线 -> 400
+        self.assertTrue(patched['bold'])
+        # 颜色、下划线、加粗全空 -> 400
         resp = self.client.patch('/kb/api/annotations/%s' % ann['id'],
-                                 json={'color': '', 'underline': False})
+                                 json={'color': '', 'underline': False, 'bold': False})
         self.assertEqual(resp.status_code, 400, resp.text)
 
         resp = self.client.delete('/kb/api/annotations/%s' % ann['id'])
@@ -1658,6 +1690,16 @@ class AnnotationsApiTest(_ApiCase):
         self.assertTrue(ann['underline'])
         self.assertEqual(len(ann['prefix']), kb.ANNOTATION_CONTEXT_MAX)
         self.assertEqual(len(ann['suffix']), kb.ANNOTATION_CONTEXT_MAX)
+
+    def test_bold_only(self):
+        doc_id = self._upload(self.SAMPLE)['doc']['id']
+        resp = self._add(doc_id, color='', underline=False, bold=True)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        ann = resp.json()['annotation']
+        self.assertEqual(ann['color'], '')
+        self.assertFalse(ann['underline'])
+        self.assertTrue(ann['bold'])
+        self.assertEqual(len(self._list(doc_id)), 1)
 
     def test_validation(self):
         doc_id = self._upload(self.SAMPLE)['doc']['id']

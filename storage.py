@@ -855,6 +855,7 @@ SCHEMA = (
         suffix     TEXT NOT NULL DEFAULT '',
         color      TEXT NOT NULL DEFAULT '',
         underline  INTEGER NOT NULL DEFAULT 0,
+        bold       INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )
@@ -890,6 +891,9 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE kb_docs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
     if 'folder_id' not in kb_cols:
         conn.execute("ALTER TABLE kb_docs ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''")
+    kb_ann_cols = {row[1] for row in conn.execute('PRAGMA table_info(kb_annotations)')}
+    if kb_ann_cols and 'bold' not in kb_ann_cols:
+        conn.execute('ALTER TABLE kb_annotations ADD COLUMN bold INTEGER NOT NULL DEFAULT 0')
     # 索引放在补列之后，老库先补 folder_id 再建索引才不会报 no such column。
     conn.execute('CREATE INDEX IF NOT EXISTS idx_kb_docs_folder ON kb_docs(user, folder_id)')
 
