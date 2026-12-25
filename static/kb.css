@@ -47,7 +47,7 @@ body{
 .logo-sub{font-size:12px;color:var(--kb-muted);margin-top:2px}
 .top .logo{flex:0 0 auto}
 .top .doc-head{
-  flex:1 1 520px;min-width:0;padding:8px 12px;gap:8px 10px;border-radius:14px;
+  flex:1 1 520px;min-width:0;height:36px;padding:0 12px;gap:8px 10px;border-radius:14px;
 }
 .top .doc-head-main{flex:1 1 220px}
 .top .doc-head-right{gap:8px;min-width:0}
@@ -699,7 +699,7 @@ body.kb-full .map-hint{display:none}
 /* ---------------- 窄屏：上下堆叠 + 手机端「导图 / 对话」标签 ---------------- */
 @media (max-width:1024px){
   .wrap{height:auto;min-height:0;padding:16px 12px 84px}
-  .top .doc-head{flex-basis:100%;order:3}
+  .top .doc-head{flex-basis:100%;order:3;height:auto;padding:8px 12px}
   .layout{grid-template-columns:minmax(0,1fr)}
   .layout.side-off .side{display:flex}
   .side-collapse{display:none}

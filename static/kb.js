@@ -3131,6 +3131,8 @@
   function wrapLabelText(text, max, maxLines) {
     text = String(text || '');
     if (!text) { return ' '; }
+    /* 10 个字以内保持单行，超过 10 个字才允许自动折行。 */
+    if (text.length <= LABEL_FULL_MAX) { return text; }
     var budget = Math.max(48, max || 200);
     if (labelTextWidth(text) <= budget) { return text; }
     var limit = Math.max(1, maxLines || 3);
@@ -3326,12 +3328,102 @@
     return S.chartTall;
   }
 
-  /* 导图层级多时按最小列距撑宽画布；超出容器就靠 #kbMapScroll 横向滚动。 */
-  function applyChartWidth(el, boxWidth, depth) {
+  var FORK_POS = 0.88;      // 折线竖向分叉点默认位置（占列间距的比例）
+  var FORK_POS_MAX = 0.94;  // 单行节点较宽时最多把分叉点右移到这里
+  var FORK_CLEAR = 14;      // 标签框右边缘与分叉竖线之间至少留出的空隙
+
+  /* 当前样式下标签胶囊的左右内边距。 */
+  function chartPadX() {
+    return (S.style === 'blueprint' || S.style === 'neon') ? 10 : 9;
+  }
+
+  /* 统计当前可见节点的标签尺寸，用来保证节点框不会压到折线上：
+     - suffixMax：掌握度 / 笔记角标占用的最大宽度；
+     - shortBox：全屏时不超过 10 字、保持单行的节点里最宽的标签框；
+     - shortLeaf：最右列保持单行的短标签文字宽度。 */
+  function chartLabelMetrics(maxDepth) {
+    var pad = chartPadX();
+    var metrics = { pad: pad, suffixMax: 0, shortBox: 0, shortLeaf: 0 };
+    var full = isFull();
+    var roots = chartTreeRoots();
+    var rootDepth = roots.length === 1 ? 0 : 1;
+    function visit(node, depth) {
+      var kids = visibleChildren(node);
+      var masked = isNodeMasked(node.id);
+      var text = masked ? '？ 点击回忆' : String(node.text || '');
+      var suffix = '';
+      if (!masked) {
+        var mastery = masteryOf(node.id);
+        if (mastery && MASTERY_MARK[mastery]) { suffix += ' ' + MASTERY_MARK[mastery]; }
+        var notes = countOfNode(node.id);
+        if (notes) { suffix += ' 📝' + (notes > 1 ? String(notes) : ''); }
+      }
+      var suffixW = labelTextWidth(suffix);
+      if (suffixW > metrics.suffixMax) { metrics.suffixMax = suffixW; }
+      /* 10 字以内的节点保持单行；超过 10 字的会按列宽折行 / 截断。 */
+      var unwrapped = masked || text.length <= LABEL_FULL_MAX;
+      var textW = unwrapped ? labelTextWidth(text) : 0;
+      if (depth >= maxDepth) {
+        if (unwrapped && textW + suffixW > metrics.shortLeaf) {
+          metrics.shortLeaf = textW + suffixW;
+        }
+      } else if (unwrapped && (full || masked)) {
+        var box = textW + suffixW + pad * 2 + 2;
+        if (box > metrics.shortBox) { metrics.shortBox = box; }
+      }
+      for (var i = 0; i < kids.length; i++) { visit(kids[i], depth + 1); }
+    }
+    for (var i = 0; i < roots.length; i++) { visit(roots[i], rootDepth); }
+    return metrics;
+  }
+
+  /* 全屏单行列距需求：分叉点最远移到 FORK_POS_MAX，仍要留出空隙。 */
+  function chartGapNeed(metrics) {
+    if (!metrics || !metrics.shortBox) { return 0; }
+    return Math.ceil((metrics.shortBox + FORK_CLEAR) / FORK_POS_MAX);
+  }
+
+  /* 最右列留白需求：短标签不折行也要能完整放下，长标签截断后和角标一起放得下。 */
+  function chartRightNeed(metrics) {
+    if (!metrics) { return 0; }
+    var pad = metrics.pad || 9;
+    var suffix = metrics.suffixMax || 0;
+    var base = pad * 2 + 2 + FORK_CLEAR;
+    return Math.max((metrics.shortLeaf || 0) + base, 34 + suffix + base);
+  }
+
+  /* 分叉竖线位置：节点标签较宽时在允许范围内右移，避免和节点框叠在一起。 */
+  function chartForkPos(gap, metrics) {
+    if (!gap || !metrics || !metrics.shortBox) { return FORK_POS; }
+    var need = (metrics.shortBox + FORK_CLEAR) / gap;
+    return Math.max(FORK_POS, Math.min(FORK_POS_MAX, need));
+  }
+
+  /* 导图层级多时按最小列距撑宽画布；超出容器就靠 #kbMapScroll 横向滚动。
+     全屏单行标签较宽时继续撑宽，直到标签框能完整留在分叉线左侧。 */
+  function applyChartWidth(el, boxWidth, depth, metrics) {
+    metrics = metrics || { pad: 9, suffixMax: 0, shortBox: 0, shortLeaf: 0 };
     var base = Math.max(360, boxWidth || 0);
     var need = depth >= 3 ? Math.ceil(depth * CHART_MIN_GAP / 0.8) : 0;
     var width = Math.max(base, need);
-    if (width > (boxWidth || 0) + 1) {
+    var gapNeed = chartGapNeed(metrics);
+    var rightNeed = chartRightNeed(metrics);
+    var geo = chartGeometry(width, depth, metrics);
+    var guard = 0;
+    while (guard < 6) {
+      var extra = 0;
+      if (depth > 0 && gapNeed && geo.gap < gapNeed - 0.5) {
+        extra = Math.max(extra, Math.ceil((gapNeed - geo.gap) * depth / 0.8) + 4);
+      }
+      if (geo.right < rightNeed - 0.5) {
+        extra = Math.max(extra, Math.ceil((rightNeed - geo.right) / 0.17) + 4);
+      }
+      if (!extra) { break; }
+      width += extra;
+      geo = chartGeometry(width, depth, metrics);
+      guard += 1;
+    }
+    if (width > base + 1) {
       el.style.width = width + 'px';
     } else {
       el.style.width = '';
@@ -3340,33 +3432,49 @@
     return Math.max(width, el.clientWidth || 0);
   }
 
-  function chartGeometry(width, depth) {
+  function chartGeometry(width, depth, metrics) {
+    metrics = metrics || { pad: 9, suffixMax: 0, shortBox: 0, shortLeaf: 0 };
     var w = Math.max(360, width || 900);
     var left = Math.max(24, Math.round(w * 0.03));
     var rightFloor = Math.max(60, Math.round(w * 0.17));
     var room = Math.max(0, w - left - rightFloor);
     var shortRoom = depth > 0 ? Math.min(156, room / depth) : 156;
     var spacing = Math.round(Math.min(168, Math.max(w * 0.2, shortRoom)));
+    spacing = Math.max(spacing, chartGapNeed(metrics));
     var right = Math.max(rightFloor, w - left - depth * spacing - 24);
     var gap = depth > 0 ? (w - left - right) / depth : 0;
-    var maxLabel = labelMaxForGap(gap);
+    var maxLabel = labelMaxForGap(gap, metrics);
     if (depth > 0) {
-      var need = maxLabel + 34;
+      var need = maxLabel + 34 + metrics.suffixMax;
       if (need > right) {
         right = need;
         gap = (w - left - right) / depth;
-        maxLabel = labelMaxForGap(gap);
+        maxLabel = labelMaxForGap(gap, metrics);
       }
     }
-    var leafMax = Math.max(34, Math.min(200, Math.round(right) - 34));
+    var rightNeed = chartRightNeed(metrics);
+    if (rightNeed > right) {
+      right = rightNeed;
+      if (depth > 0) {
+        gap = (w - left - right) / depth;
+        maxLabel = labelMaxForGap(gap, metrics);
+      }
+    }
+    var leafMax = Math.max(34, Math.min(200,
+      Math.round(right) - metrics.pad * 2 - 2 - metrics.suffixMax - FORK_CLEAR));
     return { width: w, left: left, right: right, gap: gap,
-             maxLabel: maxLabel, leafMax: leafMax };
+             maxLabel: maxLabel, leafMax: leafMax,
+             fork: chartForkPos(gap, metrics) };
   }
 
-  /* 内部节点的标签胶囊最长不超过分叉点，避免框压在折线上。 */
-  function labelMaxForGap(gap) {
+  /* 内部节点的标签胶囊最长不超过分叉点，避免框压在折线上；
+     角标（掌握度、笔记数）也计入预算，折行后仍和分叉线保持空隙。 */
+  function labelMaxForGap(gap, metrics) {
     if (!gap) { return 200; }
-    return Math.max(48, Math.min(200, Math.round(gap * 0.88) - 50));
+    var pad = metrics ? (metrics.pad || 9) : 9;
+    var suffix = metrics ? (metrics.suffixMax || 0) : 0;
+    var room = Math.round(gap * FORK_POS) - pad * 2 - 2 - suffix - FORK_CLEAR;
+    return Math.max(48, Math.min(200, room));
   }
 
   function treeOption(root, cfg, geo) {
@@ -3402,9 +3510,10 @@
         expandAndCollapse: false,
         initialTreeDepth: -1,
         selectedMode: false,
-        /* 幕布式直角折线：先出横线，再竖线分叉，最后横线接到子节点。 */
+        /* 幕布式直角折线：先出横线，再竖线分叉，最后横线接到子节点。
+           分叉竖线位置随标签宽度在 88%~94% 之间自适应，避免压到父节点框。 */
         edgeShape: 'polyline',
-        edgeForkPosition: '88%',
+        edgeForkPosition: (Math.round((geo.fork || FORK_POS) * 1000) / 10) + '%',
         symbol: 'none',
         symbolSize: 0,
         label: {
@@ -3627,8 +3736,9 @@
     if (!box || !box.clientWidth) { return false; }
     var cfg = styleConfig();
     var depth = forestChartDepth();
-    var viewW = applyChartWidth(el, box.clientWidth, depth);
-    var geo = chartGeometry(viewW, depth);
+    var metrics = chartLabelMetrics(depth);
+    var viewW = applyChartWidth(el, box.clientWidth, depth, metrics);
+    var geo = chartGeometry(viewW, depth, metrics);
     var maxLines = chartMaxLabelLines(geo.maxLabel, geo.leafMax, depth);
     var rowHeight = Math.max(CHART_ROW, maxLines * CHART_LINE_HEIGHT + 24);
     applyChartHeight(el, rowHeight);

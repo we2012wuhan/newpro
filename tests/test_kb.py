@@ -992,7 +992,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=45', 'kb.js?v=46', 'voice.js?v=2',
+                       'kb.css?v=46', 'kb.js?v=48', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1190,7 +1190,12 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function applyChartWidth', js)
         self.assertIn('CHART_MIN_GAP', js)
         self.assertIn('function wrapLabelText', js)
+        self.assertIn('if (text.length <= LABEL_FULL_MAX) { return text; }', js)
         self.assertIn('function chartMaxLabelLines', js)
+        self.assertIn('function chartLabelMetrics', js)
+        self.assertIn('function chartGapNeed', js)
+        self.assertIn('function chartForkPos', js)
+        self.assertIn('FORK_POS_MAX', js)
         self.assertIn('function showLabelPop', js)
         self.assertIn('function closeLabelPop', js)
         self.assertIn('chartTrunc', js)
@@ -1274,6 +1279,8 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.doc-item-input{', css)
         self.assertIn('.doc-head-main{min-width:0;flex:1 1 260px;display:flex;align-items:center;gap:8px}', css)
         self.assertIn('.top .doc-meta{margin-top:0}', css)
+        self.assertIn('height:36px;padding:0 12px', css)
+        self.assertIn('.top .doc-head{flex-basis:100%;order:3;height:auto;padding:8px 12px}', css)
         self.assertIn('.map-scroll{', css)
         self.assertIn('.map-bar{', css)
         self.assertIn('flex-wrap:nowrap', css)
