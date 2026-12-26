@@ -5721,38 +5721,260 @@
     window.TBVoice.on(syncSpeakButtons);
   }
 
+  /* ---------------- 回答 Markdown 渲染（只用 DOM API，不拼 HTML 字符串） ---------------- */
+  function mdSafeUrl(url) {
+    url = String(url || '').trim();
+    return /^https?:\/\/[^\s)]+$/i.test(url) ? url : '';
+  }
+
+  function mdCitationBtn(n) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cite-btn';
+    btn.setAttribute('data-n', n);
+    btn.setAttribute('aria-expanded', 'false');
+    btn.title = '查看原文出处';
+    btn.textContent = '[' + n + ']';
+    return btn;
+  }
+
+  /* 行内 Markdown：加粗 / 斜体 / 删除线 / 行内代码 / 链接 / 图片占位 / [n] 引用按钮。
+     不支持或未闭合的标记按原文显示，不会吞字。 */
+  function mdInline(parent, text, known) {
+    var i = 0;
+    var len = text.length;
+    var buf = '';
+    function flush() {
+      if (buf) {
+        parent.appendChild(document.createTextNode(buf));
+        buf = '';
+      }
+    }
+    function findPairClose(from, marker) {
+      var search = from;
+      while (search < len) {
+        var idx = text.indexOf(marker, search);
+        if (idx < 0) { return -1; }
+        var inner = text.slice(from, idx);
+        if (inner && inner.indexOf('\n') < 0 &&
+            !/\s/.test(inner.charAt(inner.length - 1)) &&
+            (marker.length > 1 || (text.charAt(idx + 1) !== marker && text.charAt(idx - 1) !== marker))) {
+          return idx;
+        }
+        search = idx + marker.length;
+      }
+      return -1;
+    }
+    while (i < len) {
+      var ch = text.charAt(i);
+      if (ch === '\n') {
+        flush();
+        parent.appendChild(document.createElement('br'));
+        i += 1;
+        continue;
+      }
+      if (ch === '\\' && i + 1 < len && /[\\`*_{}\[\]()#+\-.!~>]/.test(text.charAt(i + 1))) {
+        buf += text.charAt(i + 1);
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        var codeEnd = text.indexOf('`', i + 1);
+        if (codeEnd > i + 1 && text.slice(i + 1, codeEnd).indexOf('\n') < 0) {
+          flush();
+          parent.appendChild(el('code', 'md-code', text.slice(i + 1, codeEnd)));
+          i = codeEnd + 1;
+          continue;
+        }
+      }
+      var two = text.substr(i, 2);
+      if (two === '**' || two === '__' || two === '~~') {
+        var strongEnd = -1;
+        if (i + 2 < len && !/\s/.test(text.charAt(i + 2))) {
+          strongEnd = findPairClose(i + 2, two);
+        }
+        if (strongEnd > i + 2) {
+          flush();
+          var strong = document.createElement(two === '~~' ? 'del' : 'strong');
+          mdInline(strong, text.slice(i + 2, strongEnd), known);
+          parent.appendChild(strong);
+          i = strongEnd + 2;
+          continue;
+        }
+      }
+      if (ch === '*' || ch === '_') {
+        var italicNext = i + 1 < len ? text.charAt(i + 1) : '';
+        var italicPrev = i > 0 ? text.charAt(i - 1) : '';
+        if (italicNext && !/\s/.test(italicNext) && two !== '**' && two !== '__' &&
+            !(ch === '_' && /[A-Za-z0-9]/.test(italicPrev))) {
+          var italicEnd = findPairClose(i + 1, ch);
+          if (italicEnd > i + 1) {
+            flush();
+            var em = document.createElement('em');
+            mdInline(em, text.slice(i + 1, italicEnd), known);
+            parent.appendChild(em);
+            i = italicEnd + 1;
+            continue;
+          }
+        }
+      }
+      if (two === '![') {
+        var imgM = /^!\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/.exec(text.slice(i));
+        if (imgM) {
+          flush();
+          parent.appendChild(el('span', 'md-image-ref',
+            '[图片' + (imgM[1] ? '：' + imgM[1] : '') + ']'));
+          i += imgM[0].length;
+          continue;
+        }
+      }
+      if (ch === '[') {
+        var linkM = /^\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/.exec(text.slice(i));
+        if (linkM && mdSafeUrl(linkM[2])) {
+          flush();
+          var a = document.createElement('a');
+          a.className = 'md-link';
+          a.href = linkM[2];
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          mdInline(a, linkM[1], known);
+          parent.appendChild(a);
+          i += linkM[0].length;
+          continue;
+        }
+        var citeM = /^\[(\d{1,3})\]/.exec(text.slice(i));
+        if (citeM && known && known[citeM[1]]) {
+          flush();
+          parent.appendChild(mdCitationBtn(citeM[1]));
+          i += citeM[0].length;
+          continue;
+        }
+      }
+      buf += ch;
+      i += 1;
+    }
+    flush();
+  }
+
+  function mdIsHr(line) {
+    return /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line);
+  }
+
+  function mdListMatch(line) {
+    if (mdIsHr(line)) { return null; }
+    var m = /^(\s{0,4})([-*+])\s+(.*)$/.exec(line);
+    if (m) { return { ordered: false, text: m[3] }; }
+    m = /^(\s{0,4})(\d{1,3})[.)]\s+(.*)$/.exec(line);
+    if (m) { return { ordered: true, text: m[3], num: parseInt(m[2], 10) }; }
+    return null;
+  }
+
+  function mdBlockStart(line) {
+    if (!line.trim()) { return true; }
+    if (mdIsHr(line)) { return true; }
+    if (/^\s{0,3}(```|~~~)/.test(line)) { return true; }
+    if (/^\s{0,3}#{1,6}\s+/.test(line)) { return true; }
+    if (/^\s{0,3}>\s?/.test(line)) { return true; }
+    if (mdListMatch(line)) { return true; }
+    return false;
+  }
+
+  /* 块级 Markdown：标题 / 列表 / 引用 / 代码块 / 分隔线 / 段落。 */
+  function mdBlocks(container, text, known) {
+    var src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    var lines = src.split('\n');
+    var total = lines.length;
+    var i = 0;
+    while (i < total) {
+      var line = lines[i];
+      if (!line.trim()) { i += 1; continue; }
+      var fence = /^\s{0,3}(```+|~~~+)/.exec(line);
+      if (fence) {
+        var fch = fence[1].charAt(0);
+        var closeRe = new RegExp('^\\s{0,3}' + (fch === '`' ? '`' : '~') + '{3,}\\s*$');
+        var codeLines = [];
+        i += 1;
+        while (i < total) {
+          if (closeRe.test(lines[i])) { i += 1; break; }
+          codeLines.push(lines[i]);
+          i += 1;
+        }
+        var pre = el('pre', 'md-pre');
+        pre.appendChild(el('code', 'md-pre-code', codeLines.join('\n')));
+        container.appendChild(pre);
+        continue;
+      }
+      var hm = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (hm) {
+        var lvl = Math.min(6, hm[1].length);
+        var tag = lvl <= 2 ? 'h3' : (lvl === 3 ? 'h4' : 'h5');
+        var h = el(tag, 'md-h md-h' + lvl);
+        mdInline(h, hm[2], known);
+        container.appendChild(h);
+        i += 1;
+        continue;
+      }
+      if (mdIsHr(line)) {
+        container.appendChild(el('hr', 'md-hr'));
+        i += 1;
+        continue;
+      }
+      if (/^\s{0,3}>\s?/.test(line)) {
+        var quoteLines = [];
+        while (i < total && /^\s{0,3}>\s?/.test(lines[i])) {
+          quoteLines.push(lines[i].replace(/^\s{0,3}>\s?/, ''));
+          i += 1;
+        }
+        var bq = el('blockquote', 'md-quote');
+        mdBlocks(bq, quoteLines.join('\n'), known);
+        container.appendChild(bq);
+        continue;
+      }
+      var item0 = mdListMatch(line);
+      if (item0) {
+        var ordered = item0.ordered;
+        var list = document.createElement(ordered ? 'ol' : 'ul');
+        list.className = 'md-list' + (ordered ? ' md-ol' : ' md-ul');
+        if (ordered && item0.num && item0.num !== 1) {
+          list.setAttribute('start', String(item0.num));
+        }
+        while (i < total) {
+          var item = mdListMatch(lines[i]);
+          if (!item || item.ordered !== ordered) { break; }
+          var itemText = item.text;
+          i += 1;
+          while (i < total && lines[i].trim() && /^\s{2,}/.test(lines[i]) && !mdListMatch(lines[i])) {
+            itemText += '\n' + lines[i].trim();
+            i += 1;
+          }
+          var li = document.createElement('li');
+          mdInline(li, itemText, known);
+          list.appendChild(li);
+        }
+        container.appendChild(list);
+        continue;
+      }
+      var paraLines = [line];
+      i += 1;
+      while (i < total && !mdBlockStart(lines[i])) {
+        paraLines.push(lines[i]);
+        i += 1;
+      }
+      var p = el('p', 'md-p');
+      mdInline(p, paraLines.join('\n'), known);
+      container.appendChild(p);
+    }
+  }
+
   function renderAnswer(container, text, citations) {
     var known = {};
     (citations || []).forEach(function (src) { known[String(src.n)] = true; });
     var str = String(text || '');
-    var re = /\[(\d{1,3})\]/g;
-    var last = 0;
-    var m;
-    while ((m = re.exec(str)) !== null) {
-      if (m.index > last) {
-        container.appendChild(document.createTextNode(str.slice(last, m.index)));
-      }
-      var n = m[1];
-      if (known[n]) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'cite-btn';
-        btn.setAttribute('data-n', n);
-        btn.setAttribute('aria-expanded', 'false');
-        btn.title = '查看原文出处';
-        btn.textContent = '[' + n + ']';
-        container.appendChild(btn);
-      } else {
-        container.appendChild(document.createTextNode(m[0]));
-      }
-      last = m.index + m[0].length;
-    }
-    if (last < str.length) {
-      container.appendChild(document.createTextNode(str.slice(last)));
-    }
     if (!str.trim()) {
       container.appendChild(document.createTextNode('（没有回答内容）'));
+      return;
     }
+    mdBlocks(container, str, known);
   }
 
   function renderMessage(msg) {

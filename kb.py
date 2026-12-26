@@ -196,7 +196,7 @@ def kb_upload_mb() -> int:
 
 
 def kb_text_max() -> int:
-    return _env_int('KB_TEXT_MAX', 200000)
+    return _env_int('KB_TEXT_MAX', 500000)
 
 
 def kb_map_input_chars() -> int:

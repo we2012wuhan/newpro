@@ -62,7 +62,7 @@ root@123.57.222.118
 
 内容实验室需要新增 `REDFOX_API_KEY`（RedFox 控制台按次计费，覆盖小红书 / 抖音 / 快手 / 视频号 / B站 / 公众号 / 今日头条 / 微博 / 知乎 / 百家号 / TikTok / YouTube / Instagram / X 共 14 个平台的搜索，单次约 ¥0.04–0.06；按链接拆解支持其中 10 个平台，单次约 ¥0.04–0.06），并可选配置 `REDFOX_BASE_URL`、`CONTENT_LAB_DAILY_BUDGET`（默认 3 元）、`CONTENT_LAB_CACHE_HOURS`（默认 6 小时）和 `CONTENT_LAB_DOWNLOAD_MAX_MB`（视频下载单文件上限，默认 2048 MB）。Key 只在服务端环境变量里，不进入页面、日志和构建产物；没有 Key 时页面提示未配置，选题库仍可用。预算和缓存只减少重复调用，实际账单以 RedFox 控制台为准。
 
-知识库 `/kb` 复用全站文本模型 Key 生成导图与回答，向量走 OpenAI 兼容 `/embeddings`：需要 `EMBED_API_KEY`（以及可选的 `EMBED_BASE_URL`、`EMBED_MODEL` 默认 SiliconFlow `BAAI/bge-m3`、`EMBED_DIM` 默认 1024）。可选变量：`KB_DIR`（默认 `data/kb/`）、`KB_UPLOAD_MB`（默认 30）、`KB_TEXT_MAX`（默认 200000）、`KB_EMBED_BATCH`（默认 16）、`KB_MAP_INPUT_CHARS`（默认 12000）、`KB_VECTOR_BACKEND`（`auto` / `milvus` / `sqlite`，默认 `auto`）。Linux 服务器上由 `pymilvus` 提供 Milvus Lite 索引，落在 `data/kb/kb_milvus.db`，它只是从 SQLite 回填的可重建索引，删掉后下次检索会自动重建；Windows 或无 `pymilvus` 时自动回退 SQLite 暴力检索，不影响功能。没有 `EMBED_API_KEY` 时退化为纯关键词检索。
+知识库 `/kb` 复用全站文本模型 Key 生成导图与回答，向量走 OpenAI 兼容 `/embeddings`：需要 `EMBED_API_KEY`（以及可选的 `EMBED_BASE_URL`、`EMBED_MODEL` 默认 SiliconFlow `BAAI/bge-m3`、`EMBED_DIM` 默认 1024）。可选变量：`KB_DIR`（默认 `data/kb/`）、`KB_UPLOAD_MB`（默认 30）、`KB_TEXT_MAX`（默认 500000）、`KB_EMBED_BATCH`（默认 16）、`KB_MAP_INPUT_CHARS`（默认 12000）、`KB_VECTOR_BACKEND`（`auto` / `milvus` / `sqlite`，默认 `auto`）。Linux 服务器上由 `pymilvus` 提供 Milvus Lite 索引，落在 `data/kb/kb_milvus.db`，它只是从 SQLite 回填的可重建索引，删掉后下次检索会自动重建；Windows 或无 `pymilvus` 时自动回退 SQLite 暴力检索，不影响功能。没有 `EMBED_API_KEY` 时退化为纯关键词检索。
 
 具体变量名以 `.env.example` 为准。本文档不记录任何真实 Key。
 

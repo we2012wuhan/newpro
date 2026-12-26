@@ -384,7 +384,7 @@ body.kb-side-off #kbSideShow{display:inline-flex}
 .chat-card{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
 .chat-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:0 0 auto}
 .chat-head h3{margin:0;font-size:14px;color:var(--kb-ink)}
-.chat-head-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.chat-head-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 .full-chat-btn{display:none}
 .full-chat-close{display:none}
 .msgs{
@@ -415,6 +415,43 @@ body.kb-side-off #kbSideShow{display:inline-flex}
 .msg-speak.on{color:var(--kb-acc1);border-color:var(--kb-acc1);background:var(--kb-hover);font-weight:600}
 .msg-speak:focus-visible{outline:2px solid var(--kb-acc1);outline-offset:2px}
 .msg.pending .bubble{color:var(--kb-muted)}
+/* AI 回答的 Markdown 排版（kb.js 用 DOM API 渲染，不含 innerHTML） */
+.msg.bot .bubble .md-p{margin:0}
+.msg.bot .bubble .md-p + .md-p,
+.msg.bot .bubble .md-p + .md-list,
+.msg.bot .bubble .md-list + .md-p,
+.msg.bot .bubble .md-p + .md-quote,
+.msg.bot .bubble .md-quote + .md-p,
+.msg.bot .bubble .md-p + .md-pre,
+.msg.bot .bubble .md-pre + .md-p{margin-top:6px}
+.msg.bot .bubble strong{font-weight:700;color:var(--kb-text)}
+.msg.bot .bubble em{font-style:italic}
+.msg.bot .bubble del{opacity:.7}
+.msg.bot .bubble .md-h{margin:8px 0 4px;font-weight:700;line-height:1.45;color:var(--kb-text)}
+.msg.bot .bubble > .md-h:first-child{margin-top:0}
+.msg.bot .bubble .md-h1{font-size:15.5px}
+.msg.bot .bubble .md-h2{font-size:14.5px}
+.msg.bot .bubble .md-h3{font-size:14px}
+.msg.bot .bubble .md-h4,
+.msg.bot .bubble .md-h5,
+.msg.bot .bubble .md-h6{font-size:13.5px}
+.msg.bot .bubble .md-list{margin:4px 0;padding-left:20px}
+.msg.bot .bubble .md-list li{margin:2px 0}
+.msg.bot .bubble .md-quote{margin:5px 0;padding:2px 0 2px 9px;border-left:3px solid var(--kb-line);color:var(--kb-muted)}
+.msg.bot .bubble .md-code{
+  padding:1px 4px;border-radius:4px;background:rgba(127,127,127,.14);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;
+}
+.msg.bot .bubble .md-pre{
+  margin:5px 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);
+  overflow:auto;max-width:100%;white-space:pre;
+}
+.msg.bot .bubble .md-pre-code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:pre;
+}
+.msg.bot .bubble .md-hr{border:none;border-top:1px solid var(--kb-line);margin:7px 0}
+.msg.bot .bubble .md-link{color:var(--kb-acc1);text-decoration:underline;word-break:break-all}
+.msg.bot .bubble .md-image-ref{color:var(--kb-muted)}
 .cite-btn{
   display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:19px;padding:0 5px;margin:0 2px;
   border-radius:6px;border:1px solid var(--kb-acc1);background:var(--kb-hover);color:var(--kb-acc1);

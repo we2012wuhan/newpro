@@ -112,6 +112,12 @@ class ExtractTest(_EnvCase):
         self.assertTrue(truncated)
         self.assertEqual(len(text), 10)
 
+    def test_default_text_max(self):
+        self.assertEqual(kb.kb_text_max(), 500000)
+        text, truncated = kb.extract_text('a.txt', ('字' * 500001).encode('utf-8'))
+        self.assertTrue(truncated)
+        self.assertEqual(len(text), 500000)
+
     def test_pdf_blank_page_rejected(self):
         try:
             from pypdf import PdfWriter
@@ -1095,8 +1101,9 @@ class DocsApiTest(_ApiCase):
         page = self.client.get('/kb')
         self.assertEqual(page.status_code, 200)
         html = page.text
+        self.assertNotIn('<h3>基于导图提问</h3>', html)
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=55', 'kb.js?v=61', 'voice.js?v=2',
+                       'kb.css?v=57', 'kb.js?v=62', 'voice.js?v=2',
                        'focus-widget.js?v=4', 'id="kbFocusDock"',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
@@ -1444,6 +1451,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn('sourcefull-toc-toggle', js)
         self.assertIn('sourcefull-toc-kids', js)
         self.assertIn('function initKbModelSwitch', js)
+        self.assertIn('function mdBlocks(container, text, known)', js)
+        self.assertIn('function mdInline(parent, text, known)', js)
+        self.assertIn('function renderAnswer(container, text, citations)', js)
+        self.assertIn("mdCitationBtn(citeM[1])", js)
+        self.assertIn('md-pre-code', js)
         self.assertIn('function syncChartFocus(id)', js)
         self.assertIn("if (opts.redraw || needRedraw) { drawChart(); } else { syncChartFocus(id); }", js)
         self.assertIn('function chartLayoutSig()', js)
@@ -1457,6 +1469,11 @@ class DocsApiTest(_ApiCase):
         self.assertIn("S.branchOnlyId = id;", js)
         self.assertIn("if (S.onlyWeak || S.branchOnlyId) { return (S.filterTree && S.filterTree.roots) || []; }", js)
         self.assertIn("branchOnlyBtn.addEventListener('click', toggleBranchOnly)", js)
+        with open(os.path.join(_BASE, 'static', 'kb.css'), encoding='utf-8') as f:
+            kbcss = f.read()
+        self.assertIn('.msg.bot .bubble .md-list{', kbcss)
+        self.assertIn('.chat-head-acts{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}', kbcss)
+        self.assertIn('.msg.bot .bubble .md-code{', kbcss)
         with open(os.path.join(_BASE, 'static', 'focus-widget.js'), encoding='utf-8') as f:
             fw = f.read()
         self.assertNotIn('var HIDDEN = true', fw)
