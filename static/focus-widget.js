@@ -33,6 +33,7 @@
   var ACTIVE_KEY = 'tb_focus_active_v1';
   var BREAK_KEY = 'tb_focus_break_v1';
   var PREFS_KEY = 'tb_focus_prefs_v1';
+  var KB_POS_KEY = 'tb_kb_focus_pos_v1';
   var RING_LEN = 182.21;
   var MIN_PRESETS = [15, 25, 45, 60];
   var BREAK_PRESETS = [0, 3, 5, 10];
@@ -57,6 +58,9 @@
   var host = null;
   var shadow = null;
   var el = {};          // 常用节点缓存
+  var dockPos = null;   // 内嵌红圈在导图卡片里的相对位置 {x, y}（0~1）
+  var dockDrag = null;  // 拖动中的指针状态
+  var suppressDockClick = false;
 
   /* ---------------- 小工具 ---------------- */
   function $(id) { return shadow ? shadow.getElementById(id) : null; }
@@ -556,6 +560,7 @@
     } else {
       el.srcHint.hidden = true;
     }
+    if (EMBED && S.open) { place(); }
   }
 
   function chooseSource(key) {
@@ -830,6 +835,7 @@
     }
     updateHeader();
     renderKnob();
+    if (S.open) { place(); }
   }
 
   function setOpen(open) {
@@ -876,6 +882,7 @@
       }
     }
     renderKnob();
+    if (open) { place(); }
     try {
       document.dispatchEvent(new CustomEvent('tb-focus-panel', { detail: { open: open } }));
     } catch (e) { /* 老浏览器 */ }
@@ -899,6 +906,7 @@
     el.knob.classList.toggle('idle', !run && !S.break && !S.breakOver);
     el.knob.classList.toggle('paused', !!(run && run.status === 'paused'));
     el.knob.classList.toggle('done', !!(run && (run.status === 'done' || run.status === 'abandoned')));
+    el.knob.classList.toggle('brk', !!(S.break || S.breakOver));
 
     el.knobIco.hidden = false;
     el.knobIco.className = 'knob-ico';
@@ -944,7 +952,7 @@
     }
 
     el.knob.setAttribute('aria-label', label);
-    el.knob.title = label;
+    el.knob.title = EMBED ? (label + '（可拖动）') : label;
     renderBubble();
     updatePiP();
   }
@@ -1354,8 +1362,135 @@
   }
 
   /* ---------------- 位置 ---------------- */
+  function dockCard() {
+    if (!EMBED || !embedMount) { return null; }
+    var card = embedMount.parentElement;
+    if (!card) { return null; }
+    var w = card.clientWidth;
+    var h = card.clientHeight;
+    if (w < 20 || h < 20) { return null; }
+    var size = (el.knob && el.knob.offsetWidth) ? el.knob.offsetWidth : 56;
+    return { card: card, w: w, h: h, size: size, margin: 8 };
+  }
+
+  function dockMax(b) {
+    return {
+      l: Math.max(0, b.w - b.size - b.margin * 2),
+      t: Math.max(0, b.h - b.size - b.margin * 2)
+    };
+  }
+
+  function setDockXY(left, top) {
+    if (!embedMount) { return; }
+    embedMount.style.left = left + 'px';
+    embedMount.style.top = top + 'px';
+    embedMount.style.bottom = 'auto';
+  }
+
+  function applyDockPos() {
+    if (!EMBED || !dockPos) { return; }
+    var b = dockCard();
+    if (!b) { return; }
+    var m = dockMax(b);
+    setDockXY(
+      b.margin + clamp(Number(dockPos.x) || 0, 0, 1) * m.l,
+      b.margin + clamp(Number(dockPos.y) || 0, 0, 1) * m.t
+    );
+  }
+
+  function saveDockXY(left, top) {
+    var b = dockCard();
+    if (!b) { return; }
+    var m = dockMax(b);
+    dockPos = {
+      x: m.l > 0 ? clamp((left - b.margin) / m.l, 0, 1) : 0,
+      y: m.t > 0 ? clamp((top - b.margin) / m.t, 0, 1) : 0
+    };
+    writeJSON(KB_POS_KEY, dockPos);
+  }
+
+  function loadDockPos() {
+    var p = readJSON(KB_POS_KEY);
+    if (p && typeof p === 'object' && isFinite(p.x) && isFinite(p.y)) {
+      dockPos = { x: clamp(Number(p.x), 0, 1), y: clamp(Number(p.y), 0, 1) };
+    } else {
+      dockPos = null;
+    }
+  }
+
+  function placeEmbedPanel() {
+    if (!el.panel || !el.knob) { return; }
+    var wrap = el.knob.parentElement;
+    if (!wrap) { return; }
+    wrap.classList.remove('align-right', 'below');
+    var card = embedMount && embedMount.parentElement;
+    if (!card || el.panel.hidden) { return; }
+    var cr = card.getBoundingClientRect();
+    var kr = el.knob.getBoundingClientRect();
+    if (!cr.width || !kr.width) { return; }
+    var pw = el.panel.offsetWidth || 320;
+    var ph = el.panel.offsetHeight || 300;
+    if (kr.left + pw > cr.right - 4) { wrap.classList.add('align-right'); }
+    if (kr.top - ph - 9 < cr.top + 4) { wrap.classList.add('below'); }
+  }
+
+  function onDockDown(e) {
+    if (!EMBED || !e || !el.knob || dockDrag) { return; }
+    if (e.button != null && e.button !== 0) { return; }
+    var b = dockCard();
+    if (!b) { return; }
+    var mr = embedMount.getBoundingClientRect();
+    var cr = b.card.getBoundingClientRect();
+    var m = dockMax(b);
+    var left = mr.left - cr.left - (b.card.clientLeft || 0);
+    var top = mr.top - cr.top - (b.card.clientTop || 0);
+    dockDrag = {
+      id: e.pointerId, sx: e.clientX, sy: e.clientY,
+      left: left, top: top, lastLeft: left, lastTop: top,
+      maxL: m.l, maxT: m.t, margin: b.margin, moved: false
+    };
+    try { el.knob.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+
+  function onDockMove(e) {
+    if (!dockDrag || e.pointerId !== dockDrag.id) { return; }
+    var dx = e.clientX - dockDrag.sx;
+    var dy = e.clientY - dockDrag.sy;
+    if (!dockDrag.moved && Math.abs(dx) + Math.abs(dy) < 5) { return; }
+    if (!dockDrag.moved) {
+      dockDrag.moved = true;
+      if (S.open) { setOpen(false); }
+      el.knob.classList.add('dragging');
+    }
+    var left = clamp(dockDrag.left + dx, dockDrag.margin, dockDrag.margin + dockDrag.maxL);
+    var top = clamp(dockDrag.top + dy, dockDrag.margin, dockDrag.margin + dockDrag.maxT);
+    dockDrag.lastLeft = left;
+    dockDrag.lastTop = top;
+    setDockXY(left, top);
+    if (e.cancelable) { e.preventDefault(); }
+  }
+
+  function onDockUp(e) {
+    if (!dockDrag || (e && e.pointerId != null && e.pointerId !== dockDrag.id)) { return; }
+    var d = dockDrag;
+    dockDrag = null;
+    try { el.knob.releasePointerCapture(d.id); } catch (err) {}
+    el.knob.classList.remove('dragging');
+    if (d.moved) {
+      suppressDockClick = true;
+      setDockXY(d.lastLeft, d.lastTop);
+      saveDockXY(d.lastLeft, d.lastTop);
+      setTimeout(function () { suppressDockClick = false; }, 80);
+    }
+  }
+
   function place() {
-    if (!host || EMBED) { return; }
+    if (!host) { return; }
+    if (EMBED) {
+      applyDockPos();
+      placeEmbedPanel();
+      return;
+    }
     var narrow = false;
     try { narrow = W.matchMedia('(max-width:640px)').matches; } catch (e) {}
     var gap = narrow ? 12 : 18;
@@ -1636,9 +1771,16 @@
 
   function bind() {
     el.knob.onclick = function () {
+      if (suppressDockClick) { suppressDockClick = false; return; }
       unlockAudio();
       setOpen(!S.open);
     };
+    if (EMBED) {
+      el.knob.addEventListener('pointerdown', onDockDown);
+      document.addEventListener('pointermove', onDockMove);
+      document.addEventListener('pointerup', onDockUp);
+      document.addEventListener('pointercancel', onDockUp);
+    }
     el.bubble.onclick = function () { setOpen(true); };
     el.closeBtn.onclick = function () { setOpen(false); };
     el.pipBtn.onclick = function () { openPiP(); };
@@ -1792,6 +1934,15 @@
       el.setupTip.textContent = '计时按时间戳算，切页、刷新都不会少走。开始后点右上角「浮窗」，浏览器最小化也能看到。保存后实际分钟会写回目标动作。';
     }
     applyAccent();
+    if (EMBED) {
+      loadDockPos();
+      var dockHostCard = embedMount.parentElement;
+      if (dockHostCard && typeof W.ResizeObserver === 'function') {
+        try {
+          new W.ResizeObserver(function () { place(); }).observe(dockHostCard);
+        } catch (e) { /* 老浏览器：靠 resize / 打开时重算 */ }
+      }
+    }
     place();
     loadPrefs();
     syncFromStorage();

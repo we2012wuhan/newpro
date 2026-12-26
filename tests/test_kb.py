@@ -1097,7 +1097,7 @@ class DocsApiTest(_ApiCase):
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
                        'kb.css?v=55', 'kb.js?v=59', 'voice.js?v=2',
-                       'focus-widget.js?v=3', 'id="kbFocusDock"',
+                       'focus-widget.js?v=4', 'id="kbFocusDock"',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1446,7 +1446,15 @@ class DocsApiTest(_ApiCase):
             fw = f.read()
         self.assertNotIn('var HIDDEN = true', fw)
         self.assertIn("document.getElementById('kbFocusDock')", fw)
-        self.assertIn('.fw-wrap.embed .knob{width:52px;height:52px}', fw)
+        self.assertIn('.fw-wrap.embed{position:relative;width:56px;height:56px;display:block;line-height:0}', fw)
+        self.assertIn('.fw-wrap.embed .knob{position:absolute;inset:0;width:56px;height:56px;cursor:grab;touch-action:none;', fw)
+        self.assertIn('radial-gradient(circle at 32% 25%,#ff8f80 0%,#f25448 45%,#d6382c 100%)', fw)
+        self.assertIn('function onDockDown(e)', fw)
+        self.assertIn('function onDockMove(e)', fw)
+        self.assertIn("var KB_POS_KEY = 'tb_kb_focus_pos_v1'", fw)
+        self.assertIn("el.knob.addEventListener('pointerdown', onDockDown)", fw)
+        self.assertIn('function placeEmbedPanel()', fw)
+        self.assertIn("wrap.classList.add('align-right')", fw)
         self.assertIn("host.id = EMBED ? 'kb-focus-widget' : 'tb-focus-widget'", fw)
         self.assertIn('/api/model/state', js)
         self.assertIn('/api/model/select', js)
