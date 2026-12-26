@@ -1096,7 +1096,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=55', 'kb.js?v=59', 'voice.js?v=2',
+                       'kb.css?v=55', 'kb.js?v=61', 'voice.js?v=2',
                        'focus-widget.js?v=4', 'id="kbFocusDock"',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
@@ -1179,6 +1179,8 @@ class DocsApiTest(_ApiCase):
                        'id="kbGraphScopeBtn"', 'id="kbGraphBackBtn"',
                        'id="kbEntityCard"', 'id="kbTabGraph"',
                        'id="kbMasteryCount"', 'id="kbOnlyWeakBtn"',
+                       'id="kbBranchOnlyBtn"', 'aria-pressed="false">单分支</button>',
+                       'class="tool-btn map-only hide" id="kbMapCollapseBtn"',
                        'id="kbRecallBtn"', 'id="kbRecallResetBtn"',
                        'id="kbNodePanel"', 'id="kbNodeBody"', 'id="kbNodeClose"',
                        'id="kbNodeFontBar"', 'data-node-font="normal"',
@@ -1442,6 +1444,19 @@ class DocsApiTest(_ApiCase):
         self.assertIn('sourcefull-toc-toggle', js)
         self.assertIn('sourcefull-toc-kids', js)
         self.assertIn('function initKbModelSwitch', js)
+        self.assertIn('function syncChartFocus(id)', js)
+        self.assertIn("if (opts.redraw || needRedraw) { drawChart(); } else { syncChartFocus(id); }", js)
+        self.assertIn('function chartLayoutSig()', js)
+        self.assertIn('var keepView = null;', js)
+        self.assertIn('restoreScroll();', js)
+        self.assertIn("setFocus(id, { force: true, redraw: true })", js)
+        self.assertIn('function toggleBranchOnly()', js)
+        self.assertIn('function inBranchOnly(id)', js)
+        self.assertIn('function updateBranchOnlyUI()', js)
+        self.assertIn('function expandBranchSubtree(id)', js)
+        self.assertIn("S.branchOnlyId = id;", js)
+        self.assertIn("if (S.onlyWeak || S.branchOnlyId) { return (S.filterTree && S.filterTree.roots) || []; }", js)
+        self.assertIn("branchOnlyBtn.addEventListener('click', toggleBranchOnly)", js)
         with open(os.path.join(_BASE, 'static', 'focus-widget.js'), encoding='utf-8') as f:
             fw = f.read()
         self.assertNotIn('var HIDDEN = true', fw)

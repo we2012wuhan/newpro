@@ -40,6 +40,7 @@
     chart: null,
     chartTall: false,
     chartWide: false,
+    chartSig: '',           // 当前画布对应的可见节点结构签名，重绘时用来决定是否保留平移/缩放
     chartTrunc: {},         // nodeId -> true（标签被省略号截断，点击可看完整文字）
     style: 'candy',
     selHighlight: -1,
@@ -79,7 +80,8 @@
     mastery: {},            // nodeId -> known | fuzzy | unknown
     masterySeq: {},         // nodeId -> 最近一次保存请求序号（防旧响应覆盖）
     onlyWeak: false,
-    filterTree: null,       // 只看没掌握时的裁剪树 {roots, byId, parent, count}
+    branchOnlyId: '',       // 单分支：只显示这个节点所在的分支（祖先链 + 子树）
+    filterTree: null,       // 只看没掌握 / 单分支时的裁剪树 {roots, byId, parent, count}
     recallMode: false,
     revealed: {},           // nodeId -> true（遮盖自测里已揭晓）
     sourceCache: {},        // nodeId -> {nodeId, loading, error, items}
@@ -1195,6 +1197,10 @@
     S.tree = { roots: roots, byId: byId, parent: parent, count: seq };
     S.filterTree = null;
     if (S.focus && !byId[S.focus.id]) { S.focus = null; }
+    if (S.branchOnlyId && !byId[S.branchOnlyId]) {
+      S.branchOnlyId = '';
+      updateBranchOnlyUI();
+    }
   }
 
   function nodePath(id) {
@@ -1222,13 +1228,21 @@
   function setFocus(id, opts) {
     opts = opts || {};
     if (!S.tree || !S.tree.byId[id]) { return; }
+    var needRedraw = false;
+    if (S.branchOnlyId && !inBranchOnly(id)) {
+      /* 选到了当前单分支之外的节点（例如从笔记跳转过来）：自动恢复全部分支 */
+      S.branchOnlyId = '';
+      S.filterTree = null;
+      updateBranchOnlyUI();
+      needRedraw = true;
+    }
     if (S.onlyWeak) {
       buildFilterTree();
       if (S.filterTree && !S.filterTree.byId[id]) { return; }
     }
     if (S.focus && S.focus.id === id && !opts.force) {
       clearFocusState();
-      drawChart();
+      if (needRedraw) { drawChart(); } else { syncChartFocus(''); }
       return;
     }
     var full = nodePath(id);
@@ -1243,7 +1257,9 @@
     updateFocusUI();
     syncSourceFocus();
     if (opts.openPanel) { openNodePanel(id); }
-    drawChart();
+    /* 普通选中只更新高亮，不重绘整棵树：重绘会清掉用户拖拽/缩放后的视图，看起来像页面跳动。
+       只有真正改变了树结构或节点显示内容的操作（折叠/展开、揭开遮盖、单分支自动恢复）才重绘。 */
+    if (opts.redraw || needRedraw) { drawChart(); } else { syncChartFocus(id); }
   }
 
   function updateFocusUI() {
@@ -1296,29 +1312,77 @@
     return counts;
   }
 
-  /* 只看没掌握：把树裁剪成只保留 weak 节点及其祖先路径，节点 id 不变。 */
+  /* 单分支：id 是否在当前选中分支的祖先链或子树里。 */
+  function inBranchOnly(id) {
+    var tr = S.tree;
+    var rootId = S.branchOnlyId;
+    if (!rootId || !tr || !tr.byId[rootId] || !tr.byId[id]) { return true; }
+    var cur = id;
+    var guard = 0;
+    while (cur && guard < 64) {
+      if (cur === rootId) { return true; }
+      cur = tr.parent[cur] || '';
+      guard += 1;
+    }
+    cur = rootId;
+    guard = 0;
+    while (cur && guard < 64) {
+      if (cur === id) { return true; }
+      cur = tr.parent[cur] || '';
+      guard += 1;
+    }
+    return false;
+  }
+
+  /* 只看没掌握 / 单分支：把树裁剪成只保留需要的节点，节点 id 不变。
+     单分支保留选中节点的祖先链 + 整棵子树；两个开关可以叠加。 */
   function buildFilterTree() {
-    if (!S.onlyWeak || !S.tree) {
+    if (!S.tree || (!S.onlyWeak && !S.branchOnlyId)) {
       S.filterTree = null;
       return;
     }
+    if (S.branchOnlyId && !S.tree.byId[S.branchOnlyId]) {
+      S.branchOnlyId = '';
+      updateBranchOnlyUI();
+      if (!S.onlyWeak) { S.filterTree = null; return; }
+    }
+    var keep = null;
+    if (S.branchOnlyId) {
+      keep = {};
+      var tr = S.tree;
+      var cur = S.branchOnlyId;
+      var guard = 0;
+      while (cur && tr.byId[cur] && guard < 64) {
+        keep[cur] = true;
+        cur = tr.parent[cur] || '';
+        guard += 1;
+      }
+      (function mark(n) {
+        keep[n.id] = true;
+        (n.children || []).forEach(mark);
+      })(tr.byId[S.branchOnlyId]);
+    }
+    var weakOnly = !!S.onlyWeak;
     var byId = {};
     var parent = {};
     function prune(node, pid) {
+      if (keep && !keep[node.id]) { return null; }
       var kids = [];
       (node.children || []).forEach(function (child) {
         var kept = prune(child, node.id);
         if (kept) { kids.push(kept); }
       });
-      var weak = isWeak(node.id);
-      if (!weak && !kids.length) { return null; }
+      if (weakOnly) {
+        var weak = isWeak(node.id);
+        if (!weak && !kids.length) { return null; }
+      }
       var copy = {
         id: node.id,
         text: node.text,
         collapsed: node.collapsed,
-        children: kids,
-        context: !weak
+        children: kids
       };
+      if (weakOnly) { copy.context = !isWeak(node.id); }
       byId[copy.id] = copy;
       if (pid) { parent[copy.id] = pid; }
       return copy;
@@ -1332,7 +1396,7 @@
   }
 
   function chartTreeRoots() {
-    if (S.onlyWeak) { return (S.filterTree && S.filterTree.roots) || []; }
+    if (S.onlyWeak || S.branchOnlyId) { return (S.filterTree && S.filterTree.roots) || []; }
     return (S.tree && S.tree.roots) || [];
   }
 
@@ -1369,6 +1433,17 @@
     }
     var resetBtn = $('kbRecallResetBtn');
     if (resetBtn) { resetBtn.classList.toggle('hide', !S.recallMode); }
+    updateBranchOnlyUI();
+    scheduleMapBar();
+  }
+
+  function updateBranchOnlyUI() {
+    var btn = $('kbBranchOnlyBtn');
+    if (!btn) { return; }
+    var on = !!S.branchOnlyId;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? '恢复显示全部分支' : '只显示选中节点的分支，其他分支遮盖起来';
     scheduleMapBar();
   }
 
@@ -1430,6 +1505,7 @@
     S.mastery = mastery || {};
     S.masterySeq = {};
     S.onlyWeak = false;
+    S.branchOnlyId = '';
     S.filterTree = null;
     S.recallMode = false;
     S.revealed = {};
@@ -3491,9 +3567,55 @@
     return Math.max(48, Math.min(200, room));
   }
 
-  function treeOption(root, cfg, geo) {
+  function treeOption(root, cfg, geo, view) {
     var leftPx = geo.left;
     var rightPx = geo.right;
+    var series = {
+      type: 'tree',
+      data: [root],
+      top: '8%',
+      left: leftPx,
+      bottom: '6%',
+      right: rightPx,
+      orient: 'LR',
+      roam: true,
+      expandAndCollapse: false,
+      initialTreeDepth: -1,
+      selectedMode: false,
+      /* 幕布式直角折线：先出横线，再竖线分叉，最后横线接到子节点。
+         分叉竖线位置随标签宽度在 88%~94% 之间自适应，避免压到父节点框。 */
+      edgeShape: 'polyline',
+      edgeForkPosition: (Math.round((geo.fork || FORK_POS) * 1000) / 10) + '%',
+      symbol: 'none',
+      symbolSize: 0,
+      label: {
+        show: true,
+        fontSize: 12.5,
+        color: cfg.tooltipInk
+      },
+      leaves: {
+        label: { position: 'right', align: 'left' }
+      },
+      lineStyle: { color: cfg.branch(0), width: 1.6, curveness: cfg.curveness },
+      itemStyle: { color: cfg.branch(0) },
+      emphasis: {
+        focus: 'none',
+        label: { color: cfg.emphasisInk, fontWeight: 700 }
+      },
+      animationDuration: 500,
+      animationDurationUpdate: 0,
+      animationEasingUpdate: 'cubicOut'
+    };
+    /* 重绘前如果结构没变，把用户当前的缩放/平移位置写回配置，避免每次重绘弹回默认视图。 */
+    if (view) {
+      if (typeof view.zoom === 'number' && isFinite(view.zoom) && view.zoom > 0) {
+        series.zoom = view.zoom;
+      }
+      if (view.center && view.center.length === 2 &&
+          isFinite(view.center[0]) && isFinite(view.center[1])) {
+        series.center = [view.center[0], view.center[1]];
+      }
+    }
     return {
       backgroundColor: 'transparent',
       tooltip: {
@@ -3512,43 +3634,22 @@
           return m ? (base + '\n掌握度：' + MASTERY_LABEL[m]) : base;
         }
       },
-      series: [{
-        type: 'tree',
-        data: [root],
-        top: '8%',
-        left: leftPx,
-        bottom: '6%',
-        right: rightPx,
-        orient: 'LR',
-        roam: true,
-        expandAndCollapse: false,
-        initialTreeDepth: -1,
-        selectedMode: false,
-        /* 幕布式直角折线：先出横线，再竖线分叉，最后横线接到子节点。
-           分叉竖线位置随标签宽度在 88%~94% 之间自适应，避免压到父节点框。 */
-        edgeShape: 'polyline',
-        edgeForkPosition: (Math.round((geo.fork || FORK_POS) * 1000) / 10) + '%',
-        symbol: 'none',
-        symbolSize: 0,
-        label: {
-          show: true,
-          fontSize: 12.5,
-          color: cfg.tooltipInk
-        },
-        leaves: {
-          label: { position: 'right', align: 'left' }
-        },
-        lineStyle: { color: cfg.branch(0), width: 1.6, curveness: cfg.curveness },
-        itemStyle: { color: cfg.branch(0) },
-        emphasis: {
-          focus: 'none',
-          label: { color: cfg.emphasisInk, fontWeight: 700 }
-        },
-        animationDuration: 500,
-        animationDurationUpdate: 0,
-        animationEasingUpdate: 'cubicOut'
-      }]
+      series: [series]
     };
+  }
+
+  /* 当前可见树（含折叠/筛选后）的节点顺序签名：结构不变时才保留平移/缩放视图。 */
+  function chartLayoutSig() {
+    var parts = [];
+    var roots = chartTreeRoots();
+    function walk(node) {
+      parts.push(node.id);
+      var kids = visibleChildren(node);
+      parts.push('(' + kids.length + ')');
+      for (var i = 0; i < kids.length; i++) { walk(kids[i]); }
+    }
+    for (var i = 0; i < roots.length; i++) { walk(roots[i]); }
+    return parts.join(',');
   }
 
   function chartDataIndex(id) {
@@ -3584,11 +3685,63 @@
     S.selHighlight = idx;
   }
 
+  /* 只刷新节点高亮，不重绘导图，保留当前平移/缩放/滚动位置。 */
+  function syncChartFocus(id) {
+    if (!S.chart) { return; }
+    chartClearSelect();
+    if (!id || !S.tree || !S.tree.byId[id]) { return; }
+    if ((S.onlyWeak || S.branchOnlyId) && S.filterTree && !S.filterTree.byId[id]) { return; }
+    chartSelect(id);
+  }
+
   function expandAllBranches() {
     if (!S.tree) { return; }
     Object.keys(S.tree.byId).forEach(function (id) { S.tree.byId[id].collapsed = false; });
     updateFocusUI();
     drawChart();
+  }
+
+  function expandBranchSubtree(id) {
+    if (!S.tree || !S.tree.byId[id]) { return; }
+    var tr = S.tree;
+    var cur = id;
+    var guard = 0;
+    while (cur && tr.byId[cur] && guard < 64) {
+      tr.byId[cur].collapsed = false;
+      cur = tr.parent[cur] || '';
+      guard += 1;
+    }
+    (function walk(n) {
+      n.collapsed = false;
+      (n.children || []).forEach(walk);
+    })(tr.byId[id]);
+  }
+
+  function toggleBranchOnly() {
+    if (!S.tree) { return; }
+    if (S.branchOnlyId) {
+      S.branchOnlyId = '';
+      S.filterTree = null;
+      updateBranchOnlyUI();
+      drawChart();
+      toast('已恢复全部分支');
+      return;
+    }
+    if (!S.focus || !S.tree.byId[S.focus.id]) {
+      toast('先单击选中导图里的一个节点，再点「单分支」');
+      return;
+    }
+    var id = S.focus.id;
+    if (!S.tree.parent[id]) {
+      toast('根节点就是整张导图，请选中具体分支节点');
+      return;
+    }
+    S.branchOnlyId = id;
+    S.filterTree = null;
+    expandBranchSubtree(id);
+    updateBranchOnlyUI();
+    drawChart();
+    toast('只显示选中的分支，再点「单分支」恢复全部分支');
   }
 
   function collapseBranches() {
@@ -3610,11 +3763,17 @@
     }
     S.chartTall = false;
     S.chartWide = false;
+    S.chartSig = '';
     S.selHighlight = -1;
     var el = $('kbMap');
     if (el) {
       el.style.height = '100%';
       el.style.width = '';
+    }
+    var scrollEl = $('kbMapScroll');
+    if (scrollEl) {
+      scrollEl.scrollLeft = 0;
+      scrollEl.scrollTop = 0;
     }
   }
 
@@ -3625,6 +3784,7 @@
     }
     S.chartTall = false;
     S.chartWide = false;
+    S.chartSig = '';
     S.selHighlight = -1;
     var el = $('kbMap');
     if (el) {
@@ -3679,7 +3839,9 @@
     buildFilterTree();
     if (S.onlyWeak && !chartTreeRoots().length) {
       clearChart();
-      showMaskMsg('还没有标记为「模糊」或「不会」的节点。先单击节点标记掌握度，再回来看没掌握的。', '');
+      showMaskMsg(S.branchOnlyId
+        ? '这个分支里没有标记为「模糊」或「不会」的节点。可以换个分支，或关掉「只看没掌握」。'
+        : '还没有标记为「模糊」或「不会」的节点。先单击节点标记掌握度，再回来看没掌握的。', '');
       return false;
     }
     if (!window.echarts) {
@@ -3688,6 +3850,14 @@
     }
     var el = $('kbMap');
     if (!el) { return false; }
+    var scrollEl = $('kbMapScroll');
+    var keepScroll = scrollEl ? { left: scrollEl.scrollLeft, top: scrollEl.scrollTop } : null;
+    function restoreScroll() {
+      if (scrollEl && keepScroll) {
+        scrollEl.scrollLeft = keepScroll.left;
+        scrollEl.scrollTop = keepScroll.top;
+      }
+    }
     S.style = readMapStyle();
     syncStyleUI();
     var box = $('kbMapBox');
@@ -3703,7 +3873,7 @@
         var id = String(p.data.rawId);
         if (isNodeMasked(id)) {
           S.revealed[id] = true;
-          setFocus(id, { force: true });
+          setFocus(id, { force: true, redraw: true });
           return;
         }
         var truncated = !!(S.chartTrunc && S.chartTrunc[id]);
@@ -3720,11 +3890,11 @@
         if (!node) { return; }
         if (isNodeMasked(id)) {
           S.revealed[id] = true;
-          setFocus(id, { force: true });
+          setFocus(id, { force: true, redraw: true });
           return;
         }
         if (node.children.length) { node.collapsed = !node.collapsed; }
-        setFocus(id, { force: true });
+        setFocus(id, { force: true, redraw: true });
       });
       S.chart.on('contextmenu', function (p) {
         var ev = p && p.event;
@@ -3756,20 +3926,44 @@
     var maxLines = chartMaxLabelLines(geo.maxLabel, geo.leafMax, depth);
     var rowHeight = Math.max(CHART_ROW, maxLines * CHART_LINE_HEIGHT + 24);
     applyChartHeight(el, rowHeight);
+    /* 结构没变（缩放窗口、切换全屏、改样式、掌握度/笔记角标等）时记录当前平移/缩放，重绘后还原；
+       结构变了（折叠/展开、单分支、只看没掌握）则回到默认适配视图。 */
+    var sig = chartLayoutSig();
+    var keepView = null;
+    if (S.chart && S.chartSig && S.chartSig === sig) {
+      try {
+        var oldSeries = S.chart.getModel().getSeriesByIndex(0);
+        var oldZoom = oldSeries ? oldSeries.get('zoom') : null;
+        var oldCenter = oldSeries ? oldSeries.get('center') : null;
+        if (oldZoom || oldCenter) {
+          keepView = {};
+          if (typeof oldZoom === 'number' && isFinite(oldZoom) && oldZoom > 0) {
+            keepView.zoom = oldZoom;
+          }
+          if (oldCenter && oldCenter.length === 2 &&
+              isFinite(oldCenter[0]) && isFinite(oldCenter[1])) {
+            keepView.center = [oldCenter[0], oldCenter[1]];
+          }
+        }
+      } catch (e) { keepView = null; }
+    }
     try { S.chart.clear(); } catch (e) { /* 忽略 */ }
     S.selHighlight = -1;
-    S.chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth), cfg, geo), true);
+    S.chart.setOption(treeOption(buildChartRoot(cfg, geo.maxLabel, geo.leafMax, depth), cfg, geo, keepView), true);
     widenChartRoam(S.chart);
     S.chart.resize();
     widenChartRoam(S.chart);
+    restoreScroll();
+    S.chartSig = sig;
     var focusVisible = S.focus && S.tree.byId[S.focus.id] &&
-      (!S.onlyWeak || (S.filterTree && S.filterTree.byId[S.focus.id]));
+      ((!S.onlyWeak && !S.branchOnlyId) || (S.filterTree && S.filterTree.byId[S.focus.id]));
     if (focusVisible) {
       var focusId = S.focus.id;
       setTimeout(function () {
         if (!S.chart) { return; }
         chartClearSelect();
         chartSelect(focusId);
+        restoreScroll();
       }, 20);
     }
     return true;
@@ -11095,7 +11289,10 @@
       });
     }
     $('kbMapExpandBtn').addEventListener('click', expandAllBranches);
-    $('kbMapCollapseBtn').addEventListener('click', collapseBranches);
+    var branchOnlyBtn = $('kbBranchOnlyBtn');
+    if (branchOnlyBtn) { branchOnlyBtn.addEventListener('click', toggleBranchOnly); }
+    var collapseBtn = $('kbMapCollapseBtn');
+    if (collapseBtn) { collapseBtn.addEventListener('click', collapseBranches); }
     $('kbMapFullBtn').addEventListener('click', function () { setFull(!isFull()); });
     var fullChatBtn = $('kbFullChatBtn');
     if (fullChatBtn) {
