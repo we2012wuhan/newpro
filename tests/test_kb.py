@@ -1096,7 +1096,8 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=54', 'kb.js?v=59', 'voice.js?v=2',
+                       'kb.css?v=55', 'kb.js?v=59', 'voice.js?v=2',
+                       'focus-widget.js?v=3', 'id="kbFocusDock"',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1441,6 +1442,12 @@ class DocsApiTest(_ApiCase):
         self.assertIn('sourcefull-toc-toggle', js)
         self.assertIn('sourcefull-toc-kids', js)
         self.assertIn('function initKbModelSwitch', js)
+        with open(os.path.join(_BASE, 'static', 'focus-widget.js'), encoding='utf-8') as f:
+            fw = f.read()
+        self.assertNotIn('var HIDDEN = true', fw)
+        self.assertIn("document.getElementById('kbFocusDock')", fw)
+        self.assertIn('.fw-wrap.embed .knob{width:52px;height:52px}', fw)
+        self.assertIn("host.id = EMBED ? 'kb-focus-widget' : 'tb-focus-widget'", fw)
         self.assertIn('/api/model/state', js)
         self.assertIn('/api/model/select', js)
         self.assertIn('/api/model/test', js)
@@ -1475,6 +1482,8 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.kb-anim-warn{', css)
         self.assertIn('.kb-anim-textarea{', css)
         self.assertIn('.ask-mode-select select{', css)
+        self.assertIn('.map-card{position:relative;padding:10px 12px 9px;', css)
+        self.assertIn('.kb-focus-dock{position:absolute;left:12px;bottom:12px;z-index:8;line-height:0}', css)
         self.assertIn('position:absolute;left:0;right:auto;bottom:calc(100% + 8px);top:auto;z-index:150;', css)
         self.assertIn('.composer-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:nowrap}', css)
         self.assertIn('.kb-sel-menu{', css)

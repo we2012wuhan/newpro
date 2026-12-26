@@ -16,10 +16,11 @@
   var W = window;
   if (W.TBFocusWidget) { return; }
 
-  // 暂时隐藏右下角番茄钟；改回 false 就恢复。
-  // 专注台 /focus、目标拆解的回写和本地计时都不受影响。
-  var HIDDEN = true;
-  if (HIDDEN) { return; }
+  // 只在阅读助手页面的导图卡片里启用（页面提供 #kbFocusDock 挂载点）。
+  // 其他页面暂时不显示右下角番茄钟；专注台 /focus、目标拆解的回写和本地计时都不受影响。
+  var embedMount = document.getElementById('kbFocusDock');
+  if (!embedMount) { return; }
+  var EMBED = true;
 
   // 登录页没有意义；专注台自己就是完整页面，不再叠一个；iframe 里的工具页也跳过
   var path = location.pathname;
@@ -938,7 +939,7 @@
       label = '休息结束，打开专注台';
     } else {
       el.knobIco.textContent = '🍅';
-      el.knobRing.style.strokeDashoffset = String(RING_LEN);
+      el.knobRing.style.strokeDashoffset = EMBED ? '0' : String(RING_LEN);
       label = '打开专注台';
     }
 
@@ -1354,7 +1355,7 @@
 
   /* ---------------- 位置 ---------------- */
   function place() {
-    if (!host) { return; }
+    if (!host || EMBED) { return; }
     var narrow = false;
     try { narrow = W.matchMedia('(max-width:640px)').matches; } catch (e) {}
     var gap = narrow ? 12 : 18;
@@ -1376,7 +1377,7 @@
   }
 
   function getAnchor() {
-    if (!host) { return null; }
+    if (!host || EMBED) { return null; }
     var target = el && el.knob ? el.knob : host;
     var r = target.getBoundingClientRect();
     if (!r.width || !r.height) { return null; }
@@ -1393,7 +1394,7 @@
     ':host{all:initial}',
     '*{box-sizing:border-box}',
     '[hidden]{display:none!important}',
-    '.fw-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:9px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.5;color:var(--tb-text,#42506a)}',
+    '.fw-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:9px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.5;color:var(--tb-text,#42506a)}',
     '.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
     /* 旋钮 */
     '.knob{position:relative;width:60px;height:60px;padding:0;border:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}',
@@ -1413,6 +1414,45 @@
     '.knob-time{font-size:11.5px;font-weight:720;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--tb-ink,#152033)}',
     '.knob-time.small{font-size:10px}',
     '.knob-badge{position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--fw-ok,#2f7d5b);box-shadow:0 0 0 2px var(--tb-bg,#f4f6fb)}',
+    /* 阅读助手内嵌模式：可拖动的小红圈 + 锚定在圆圈旁边的弹层 */
+    '.fw-wrap.embed{position:relative;width:56px;height:56px;display:block;line-height:0}',
+    '.fw-wrap.embed .knob{position:absolute;inset:0;width:56px;height:56px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}',
+    '.fw-wrap.embed .knob.dragging{cursor:grabbing}',
+    '.fw-wrap.embed .knob.dragging .knob-face{transform:scale(1.04)}',
+    '.fw-wrap.embed .kr-bg{stroke:rgba(226,68,58,.18);stroke-width:3}',
+    '.fw-wrap.embed .kr-fg{stroke-width:4;stroke:var(--fw-acc,#e2564a);filter:drop-shadow(0 2px 6px rgba(226,68,58,.35))}',
+    '.fw-wrap.embed .knob-face{inset:5px;background:radial-gradient(circle at 32% 25%,#fffaf9 0%,#fff0ed 45%,#ffe0da 100%);border:1px solid rgba(226,86,74,.25);box-shadow:0 8px 20px -8px rgba(226,68,58,.55),inset 0 1px 0 rgba(255,255,255,.6);color:#c9382d}',
+    '.fw-wrap.embed .knob-ico{font-size:21px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}',
+    '.fw-wrap.embed .knob-time{font-size:11.5px;font-weight:760;letter-spacing:-.03em;color:#c9382d;line-height:1;text-shadow:none}',
+    '.fw-wrap.embed .knob-time.small{font-size:10px}',
+    '.fw-wrap.embed .knob-badge{top:5px;right:5px;box-shadow:0 0 0 2px #fff}',
+    '.fw-wrap.embed .knob.idle .kr-fg{opacity:.5;filter:none;animation:none}',
+    /* 专注中：红色渐变实心圆 + 白色时间 */
+    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-face{background:radial-gradient(circle at 32% 25%,#ff8f80 0%,#f25448 45%,#d6382c 100%);border-color:rgba(255,255,255,.35);color:#fff;box-shadow:0 10px 24px -6px rgba(226,68,58,.72),inset 0 1px 0 rgba(255,255,255,.38),inset 0 -5px 10px rgba(130,20,14,.25)}',
+    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.22)}',
+    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:fwPulse 2.2s ease-in-out infinite}',
+    '@keyframes fwPulse{0%,100%{filter:drop-shadow(0 2px 6px rgba(226,68,58,.35))}50%{filter:drop-shadow(0 3px 12px rgba(226,68,58,.75))}}',
+    /* 暂停：琥珀色 */
+    '.fw-wrap.embed .knob.paused .knob-face{background:radial-gradient(circle at 32% 25%,#ffd58a,#f0a430 50%,#d28018);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(217,150,46,.65),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap.embed .knob.paused .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap.embed .knob.paused .kr-fg{stroke:#e09a25;filter:none;animation:none}',
+    /* 到点 / 待保存：绿色 */
+    '.fw-wrap.embed .knob.done .knob-face{background:radial-gradient(circle at 32% 25%,#8fe0b6,#34b377 55%,#21855a);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(40,160,110,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap.embed .knob.done .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap.embed .knob.done .kr-fg{stroke:#34b377;filter:none;animation:none}',
+    /* 休息：蓝色 */
+    '.fw-wrap.embed .knob.brk .knob-face{background:radial-gradient(circle at 32% 25%,#8fc4ff,#3f86e0 55%,#2766bd);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(50,120,210,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap.embed .knob.brk .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap.embed .knob.brk .knob-ico{font-size:19px}',
+    '.fw-wrap.embed .knob.brk .kr-fg{stroke:#3f86e0;filter:none;animation:none}',
+    /* 弹层 / 提示气泡锚定在红圈上方（空间不够时翻到下方、靠右时右边对齐） */
+    '.fw-wrap.embed .panel{position:absolute;left:0;right:auto;bottom:calc(100% + 9px);top:auto;z-index:3;width:min(344px,calc(100vw - 24px));max-height:min(62vh,540px)}',
+    '.fw-wrap.embed.align-right .panel{left:auto;right:0}',
+    '.fw-wrap.embed.below .panel{bottom:auto;top:calc(100% + 9px)}',
+    '.fw-wrap.embed .bubble{position:absolute;left:0;bottom:calc(100% + 9px);z-index:2}',
+    '.fw-wrap.embed.align-right .bubble{left:auto;right:0}',
+    '.fw-wrap.embed.below .bubble{bottom:auto;top:calc(100% + 9px)}',
+    '@media (prefers-reduced-motion:reduce){.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:none}}',
     '.bubble{max-width:190px;padding:6px 10px;border-radius:10px;border:0;background:#23262f;color:#fff;font-family:inherit;font-size:11px;line-height:1.45;box-shadow:0 12px 30px -14px rgba(0,0,0,.7);cursor:pointer;animation:fwIn .16s ease-out}',
     /* 面板 */
     '.panel{width:344px;max-height:min(74vh,660px);display:flex;flex-direction:column;background:var(--tb-menu-bg,#fff);border:1px solid var(--tb-line,#e4e9f1);border-radius:18px;box-shadow:0 26px 68px -30px rgba(15,23,42,.55);overflow:hidden;animation:fwIn .16s ease-out}',
@@ -1501,7 +1541,7 @@
   ].join('');
 
   var HTML = [
-    '<div class="fw-wrap">',
+    '<div class="fw-wrap embed">',
     '<div class="panel" id="panel" role="dialog" aria-modal="false" aria-labelledby="pTitle" hidden>',
     '<div class="p-head"><div class="p-title"><b id="pTitle">专注台</b><span id="pSub">选一段时间，坐下就是赢一半。</span></div>',
     '<button class="pip-btn" id="pipBtn" type="button" title="置顶小窗：浏览器最小化后仍可见" aria-pressed="false" hidden>浮窗</button>',
@@ -1722,21 +1762,27 @@
   }
 
   function boot() {
-    if (document.getElementById('tb-focus-widget')) { return; }
+    if (document.getElementById('kb-focus-widget') || document.getElementById('tb-focus-widget')) { return; }
     host = document.createElement('div');
-    host.id = 'tb-focus-widget';
+    // 内嵌在导图卡片角落：用独立 id，避免全站 AI 助手的 focusAnchor 把它的圆球挪到这里来
+    host.id = EMBED ? 'kb-focus-widget' : 'tb-focus-widget';
+    host.setAttribute('data-embed', EMBED ? '1' : '0');
     host.style.cssText = [
       'all:initial',
-      'position:fixed',
-      'right:18px',
-      'bottom:calc(18px + env(safe-area-inset-bottom))',
-      'z-index:45',
+      EMBED ? 'position:static' : 'position:fixed',
       'display:block',
       'font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif',
       'line-height:1.5',
       'color:var(--tb-text,#42506a)'
     ].join(';') + ';';
-    (document.body || document.documentElement).appendChild(host);
+    if (EMBED) {
+      embedMount.appendChild(host);
+    } else {
+      host.style.right = '18px';
+      host.style.bottom = 'calc(18px + env(safe-area-inset-bottom))';
+      host.style.zIndex = '45';
+      (document.body || document.documentElement).appendChild(host);
+    }
     shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = '<style>' + CSS + '</style>' + HTML;
 
