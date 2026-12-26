@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4c5aa8">
-<title>知识库</title>
+<title>阅读助手</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script src="/static/echarts.min.js"></script>
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
@@ -12,7 +12,7 @@
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
-<link rel="stylesheet" href="/static/kb.css?v=49">
+<link rel="stylesheet" href="/static/kb.css?v=54">
 <script src="/static/quick-ai.js?v=2" defer></script>
 <!-- 知识库页面暂时隐藏大肥鱼；以后需要展示时去掉下面这一行的注释即可 -->
 <!-- <script src="/static/fish-mascot.js?v=3" defer></script> -->
@@ -25,7 +25,7 @@
     <div class="logo">
       <div class="mark">📚</div>
       <div>
-        <h1>知识库</h1>
+        <h1>阅读助手</h1>
       </div>
     </div>
     <button type="button" class="btn kb-side-show" id="kbSideShow" title="展开文档栏" aria-label="展开文档栏" aria-controls="kbSide" aria-expanded="false">☰ 展开文档栏</button>
@@ -81,7 +81,7 @@
         </div>
         <div class="url-import" id="kbUrlImport">
           <input id="kbUrlInput" class="url-input" type="text" inputmode="url" placeholder="或粘贴网页链接，如 https://…" maxlength="1000" autocomplete="off" aria-label="网页链接">
-          <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入知识库">导入网页</button>
+          <button type="button" class="url-btn" id="kbUrlBtn" title="抓取网页正文并导入阅读助手">导入网页</button>
         </div>
         <div class="upload-msg hide" id="kbUploadMsg" role="status"></div>
       </div>
@@ -225,21 +225,46 @@
               <div class="focus-row hide" id="kbFocusRow"></div>
               <textarea id="kbAskInput" rows="2" maxlength="2000" placeholder="就这份文档提问，例如：第二章的核心观点是什么？"></textarea>
               <div class="composer-bar">
-                <div class="composer-acts">
-                  <div class="ask-mode-seg" id="kbAskMode" role="group" aria-label="回答模式">
-                    <button type="button" class="seg-btn on" id="kbAskModeDoc" data-ask-mode="doc" aria-pressed="true" title="只依据当前文档和导图回答">当前材料</button>
-                    <button type="button" class="seg-btn" id="kbAskModeWeb" data-ask-mode="web" aria-pressed="false" title="联网搜索整个互联网，发散回答">自由发挥</button>
+                <div class="model-switch kb-model-switch" id="kbModelSwitch">
+                  <button type="button" class="model-btn" id="kbModelBtn" aria-haspopup="true" aria-expanded="false" title="切换全站文本模型">
+                    <span class="model-dot" id="kbModelDot"></span>
+                    <span class="model-cur" id="kbModelCur">模型加载中…</span>
+                    <svg class="model-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"></path></svg>
+                  </button>
+                  <div class="model-pop" id="kbModelPop" hidden>
+                    <div class="model-pop-head">
+                      <b>全站文本模型</b>
+                      <button type="button" class="model-test" id="kbModelTest">测试连接</button>
+                    </div>
+                    <div class="model-list" id="kbModelList"></div>
+                    <div class="model-custom">
+                      <input id="kbModelCustom" type="text" name="kb-model-id" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="给当前服务商手动输入模型 ID">
+                      <button type="button" id="kbModelApply">应用</button>
+                    </div>
+                    <p class="model-scope">切换后，所有调用 model_config 的文本工具（对话、分析、复盘等）一起生效；文生图（ARK_*）、朗读与语音识别（VOLC_*）、OCR、联网搜索（IQS）是各自独立的配置，不受影响。</p>
+                    <div class="model-msg" id="kbModelMsg"></div>
                   </div>
+                </div>
+                <div class="composer-acts">
+                  <span class="ask-mode-select" title="选择回答模式：当前材料只依据文档回答，联网搜索会联网发散回答">
+                    <select id="kbAskMode" aria-label="回答模式">
+                      <option value="doc">当前材料</option>
+                      <option value="web">联网搜索</option>
+                    </select>
+                  </span>
                   <button type="button" id="kbMicBtn" class="mic" aria-label="语音输入" title="语音输入（点一下开始，再点一下结束）">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>
                   </button>
-                  <button type="button" id="kbAskBtn" class="btn btn-main">提问</button>
+                  <button type="button" id="kbAskBtn" class="btn btn-main ask-send-btn" aria-label="提问" title="提问">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3 3 10.5l7.5 3L13.5 21 21 3z"/><path d="M10.5 13.5 21 3"/></svg>
+                  </button>
                 </div>
               </div>
             </div>
             <div class="source-pane hide" id="kbSourcePane" aria-label="文档原文预览">
               <div class="chat-head">
                 <h3>原文预览</h3>
+                <button type="button" class="link-btn source-full-btn" id="kbSourceFullBtn" title="全屏阅读原文（左侧正文 + 右侧大纲）" aria-label="全屏阅读原文" aria-controls="kbSourceFullMask" aria-haspopup="dialog" aria-expanded="false">全屏</button>
                 <div class="np-markbar source-markbar" id="kbSourceMarkBar" role="group" aria-label="标记原文选中文字">
                   <div class="np-swatches" role="group" aria-label="高亮颜色">
                     <button type="button" class="np-swatch sw-yellow" data-source-ann-color="yellow" title="给选中的原文加黄色高亮" aria-label="黄色高亮" aria-pressed="false" disabled></button>
@@ -452,6 +477,28 @@
   </div>
 </div>
 
+<!-- 原文全屏阅读：左大纲 + 右正文 -->
+<div class="feyn-mask sourcefull-mask hide" id="kbSourceFullMask" role="dialog" aria-modal="true" aria-labelledby="kbSourceFullTitle">
+  <div class="sourcefull-modal" id="kbSourceFullCard">
+    <header class="sourcefull-head">
+      <div class="sourcefull-head-main">
+        <h3 class="sourcefull-title" id="kbSourceFullTitle">原文阅读</h3>
+        <div class="sourcefull-meta" id="kbSourceFullMeta"></div>
+      </div>
+      <button type="button" class="sourcefull-close" id="kbSourceFullClose" aria-label="退出全屏阅读" title="退出全屏（Esc）">退出全屏</button>
+    </header>
+    <div class="sourcefull-body">
+      <aside class="sourcefull-toc" aria-label="文档大纲">
+        <div class="sourcefull-toc-head">大纲</div>
+        <nav class="sourcefull-toc-list" id="kbSourceFullToc"></nav>
+      </aside>
+      <main class="sourcefull-main" id="kbSourceFullMain" tabindex="0">
+        <div class="source-rendered sourcefull-content" id="kbSourceFullBody"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
 <div class="toast hide" id="kbToast" role="status"></div>
 
 <!-- 豆包聊天：知识库内嵌实时语音通话弹窗 + 收起后的小悬浮条 -->
@@ -503,7 +550,7 @@
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice.js?v=2" defer></script>
 <script src="/static/realtime-call.js?v=1" defer></script>
-<script src="/static/kb.js?v=51" defer></script>
+<script src="/static/kb.js?v=59" defer></script>
 <script src="/static/focus-widget.js" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

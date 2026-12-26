@@ -931,9 +931,9 @@ body.is-dragging .tool:not(.dragging){transition:none}
     <a class="tool" data-cat="learn" href="/kb">
       <div class="t-icon">📚</div>
       <div class="t-info">
-        <h3>知识库</h3>
+        <h3>阅读助手</h3>
         <p class="desc">上传文档自动生成思维导图，点击导图节点聚焦提问，回答带原文引用，可追到具体段落。</p>
-        <span class="go">打开知识库</span>
+        <span class="go">打开阅读助手</span>
       </div>
     </a>
   </div>
@@ -1949,7 +1949,8 @@ function choose(provider, model){
       state = d;
       paint();
       render();
-      setMsg('已切换：' + d.model, 'ok');
+      setMsg('');
+      close();
     })
     .catch(function(e){ setMsg(e.message || '切换失败', 'err'); })
     .then(function(){ setBusy(false); });

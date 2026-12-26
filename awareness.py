@@ -36,7 +36,7 @@ HISTORY_NAMES = {
     'watch-judge': '观看判断',
     'quiz': '出题小工具', 'kanban': '任务看板',
     'study-map': '学习导图',
-    'kb': '知识库',
+    'kb': '阅读助手',
     'trip': '出行攻略（旧）',
 }
 

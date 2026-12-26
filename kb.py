@@ -390,14 +390,162 @@ def _xlsx_to_text(data: bytes, limit: int, ext: str = '.xlsx') -> str:
     return '\n'.join(parts)
 
 
-def extract_text(filename: str, data: bytes):
-    """从上传文件里抽纯文本，返回 (text, truncated)。失败抛 KbError(400)。"""
+PDF_TOC_MAX_ITEMS = 400
+PDF_TOC_TITLE_MAX = 120
+
+
+def _pdf_outline_items(reader) -> list:
+    """读取 PDF 书签目录，返回 [{level, title, page}]（page 从 1 开始）。失败返回 []。"""
+    try:
+        outline = reader.outline or []
+    except Exception:
+        return []
+    if not isinstance(outline, list):
+        return []
+    out = []
+    seen = set()
+
+    def walk(items, level):
+        if level > 6 or len(out) >= PDF_TOC_MAX_ITEMS:
+            return
+        for item in items:
+            if len(out) >= PDF_TOC_MAX_ITEMS:
+                return
+            if isinstance(item, list):
+                walk(item, level + 1)
+                continue
+            try:
+                title = ' '.join(str(getattr(item, 'title', '') or '').split()).strip()
+            except Exception:
+                title = ''
+            if not title:
+                continue
+            try:
+                page = reader.get_destination_page_number(item)
+            except Exception:
+                page = -1
+            if not isinstance(page, int) or isinstance(page, bool):
+                page = -1
+            # 页码解析失败的条目仍保留（page=0），后续在正文里按标题搜索定位
+            page_out = page + 1 if page >= 0 else 0
+            title = title[:PDF_TOC_TITLE_MAX]
+            key = (title, page_out)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({'level': max(1, min(6, level)), 'title': title,
+                        'page': page_out})
+
+    try:
+        walk(outline, 1)
+    except Exception:
+        return []
+    return out
+
+
+def _compact_text_map(text: str):
+    chars = []
+    index = []
+    for pos, ch in enumerate(text or ''):
+        if ch.isspace():
+            continue
+        chars.append(ch.lower())
+        index.append(pos)
+    return ''.join(chars), index
+
+
+def _finalize_pdf_toc(text: str, toc: list, page_count: int,
+                      raw_starts: list, raw_total: int) -> list:
+    """把 PDF 书签目录落到抽取后的正文 offset（按书签所在页附近找标题，找不到按页比例）。
+
+    页码未知（page<=0）的条目在正文里从上一项之后开始搜索标题；最后按 offset 排序，
+    避免书签在原文件里顺序错乱（如子章节都排在末尾）导致大纲父子分离。
+    """
+    if not toc or not text:
+        return []
+    compact, index = _compact_text_map(text)
+    total = len(text)
+    scale = (total / float(raw_total)) if raw_total else 1.0
+    out = []
+    last_offset = 0
+    for item in toc:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get('title') or '').strip()
+        if not title:
+            continue
+        try:
+            level = int(item.get('level') or 1)
+            page = int(item.get('page') or 0)
+        except (TypeError, ValueError):
+            continue
+        compact_title = ''.join(ch.lower() for ch in title if not ch.isspace())
+        offset = None
+        if 1 <= page <= page_count:
+            raw_start = raw_starts[page - 1] if page - 1 < len(raw_starts) else 0
+            approx = int(raw_start * scale)
+            if approx >= total:
+                approx = max(0, total - 1)
+            offset = approx
+            if compact_title and compact:
+                best = -1
+                best_dist = None
+                pos = compact.find(compact_title)
+                while pos >= 0:
+                    dist = abs(index[pos] - approx)
+                    if best_dist is None or dist < best_dist:
+                        best_dist = dist
+                        best = pos
+                    pos = compact.find(compact_title, pos + 1)
+                if best >= 0:
+                    offset = index[best]
+        else:
+            # 页码不可用：在正文中查找标题，优先取上一项之后的第一次出现
+            if not compact_title or not compact:
+                continue
+            pos = compact.find(compact_title)
+            chosen = None
+            fallback = None
+            fallback_dist = None
+            while pos >= 0:
+                at = index[pos]
+                if at > last_offset:
+                    chosen = at
+                    break
+                dist = abs(at - last_offset)
+                if fallback_dist is None or dist < fallback_dist:
+                    fallback_dist = dist
+                    fallback = at
+                pos = compact.find(compact_title, pos + 1)
+            offset = chosen if chosen is not None else fallback
+            if offset is None:
+                continue
+            page = 0
+        out.append({
+            'level': max(1, min(6, level)),
+            'title': title[:PDF_TOC_TITLE_MAX],
+            'page': page,
+            'offset': offset,
+        })
+        last_offset = offset
+        if len(out) >= PDF_TOC_MAX_ITEMS:
+            break
+    out.sort(key=lambda row: row['offset'])
+    return out
+
+
+def extract_text_ex(filename: str, data: bytes):
+    """从上传文件里抽纯文本，返回 (text, truncated, toc)；toc 仅 PDF 书签目录有值。"""
     ext = Path(filename).suffix.lower()
     if ext not in UPLOAD_ALLOWED:
         raise KbError('暂不支持这种文件格式，请上传 %s。' % UPLOAD_HINT)
     if not data:
         raise KbError('文件是空的。')
     limit = kb_text_max()
+    pdf_toc_raw = []
+    pdf_pages = 0
+    pdf_raw_starts = []
+    pdf_raw_total = 0
     if ext == '.pdf':
         try:
             from pypdf import PdfReader
@@ -414,6 +562,13 @@ def extract_text(filename: str, data: bytes):
                 pages.append(chunk)
                 total += len(chunk)
             text = '\n'.join(pages)
+            pdf_pages = len(pages)
+            pos = 0
+            for chunk in pages:
+                pdf_raw_starts.append(pos)
+                pos += len(chunk) + 1
+            pdf_raw_total = max(1, pos)
+            pdf_toc_raw = _pdf_outline_items(reader)
         except Exception as exc:
             raise KbError('这个 PDF 解析失败：%s' % str(exc)[:120]) from exc
         if len(text.strip()) < 2:
@@ -463,7 +618,52 @@ def extract_text(filename: str, data: bytes):
     truncated = len(text) > limit
     if truncated:
         text = text[:limit].rstrip()
+    toc = []
+    if ext == '.pdf' and pdf_toc_raw:
+        toc = _finalize_pdf_toc(text, pdf_toc_raw, pdf_pages,
+                                pdf_raw_starts, pdf_raw_total)
+    return text, truncated, toc
+
+
+def extract_text(filename: str, data: bytes):
+    """从上传文件里抽纯文本，返回 (text, truncated)。失败抛 KbError(400)。"""
+    text, truncated, _toc = extract_text_ex(filename, data)
     return text, truncated
+
+
+def _toc_load(raw) -> list:
+    """解析 kb_docs.toc_json，返回清洗后的 [{level, title, page, offset}]。"""
+    if isinstance(raw, list):
+        items = raw
+    else:
+        try:
+            items = json.loads(raw or '[]')
+        except (TypeError, ValueError):
+            return []
+    if not isinstance(items, list):
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = ' '.join(str(item.get('title') or '').split()).strip()
+        if not title:
+            continue
+        try:
+            level = int(item.get('level') or 1)
+            page = int(item.get('page') or 0)
+            offset = int(item.get('offset') or 0)
+        except (TypeError, ValueError):
+            continue
+        out.append({
+            'level': max(1, min(6, level)),
+            'title': title[:PDF_TOC_TITLE_MAX],
+            'page': max(0, page),
+            'offset': max(0, offset),
+        })
+        if len(out) >= PDF_TOC_MAX_ITEMS:
+            break
+    return out
 
 
 def _doc_title(text: str, filename: str) -> str:
@@ -1178,12 +1378,13 @@ def _doc_insert(user: str, doc: dict, chunks: list, emb: dict) -> list:
     conn = storage.connect()
     try:
         conn.execute(
-            'INSERT INTO kb_docs(id, user, title, filename, ext, source_url, folder_id, size, text, '
+            'INSERT INTO kb_docs(id, user, title, filename, ext, source_url, folder_id, toc_json, size, text, '
             'truncated, char_count, chunk_count, embed_status, embed_error, embed_model, embed_dim, '
             'map_status, created_at, updated_at) '
-            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (doc_id, user, doc['title'], doc['filename'], doc['ext'],
-             doc.get('source_url') or '', doc.get('folder_id') or '', doc['size'],
+             doc.get('source_url') or '', doc.get('folder_id') or '',
+             json.dumps(doc.get('toc') or [], ensure_ascii=False), doc['size'],
              doc['text'], 1 if doc['truncated'] else 0, len(doc['text']), len(chunks),
              emb.get('status') or 'skipped', emb.get('error') or '',
              embed_model, embed_dim, 'pending', now, now))
@@ -3697,14 +3898,14 @@ def _do_upload(user: str, filename: str, data: bytes, folder_id='') -> dict:
     folder_id = _folder_resolve(user, folder_id)
     if _doc_count(user) >= DOC_MAX:
         raise KbError('最多保存 %d 份文档，先删掉一些再上传。' % DOC_MAX, 409)
-    text, truncated = extract_text(filename, data)
+    text, truncated, toc = extract_text_ex(filename, data)
     chunks = chunk_document(text)
     if not chunks:
         raise KbError('文件里没有可用的文字。')
     title = _doc_title(text, filename)
     doc = {'id': uuid.uuid4().hex[:12], 'title': title, 'filename': filename,
            'ext': ext, 'size': len(data), 'text': text, 'truncated': truncated,
-           'folder_id': folder_id}
+           'folder_id': folder_id, 'toc': toc}
     return _save_doc(user, doc, chunks)
 
 
@@ -4539,6 +4740,7 @@ def kb_doc_source(doc_id: str, request: Request) -> JSONResponse:
         'charCount': int(row.get('char_count') or 0),
         'truncated': bool(row.get('truncated')),
         'text': str(row.get('text') or ''),
+        'toc': _toc_load(row.get('toc_json')),
     }})
 
 

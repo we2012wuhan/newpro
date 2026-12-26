@@ -210,6 +210,90 @@ class ExtractTest(_EnvCase):
         self.assertEqual(kb._doc_title('# 第一章 开始\n正文', 'x.md'), '第一章 开始')
         self.assertEqual(kb._doc_title('没有标题的正文', '我的笔记.txt'), '我的笔记')
 
+    def test_pdf_toc_finalize_offsets(self):
+        p1 = '目录\n第一章 开始\n第二章 继续'
+        p2 = '第一章 开始\n正文内容'
+        p3 = '第二章 继续\n更多内容'
+        raw = '\n'.join([p1, p2, p3])
+        starts = [0, len(p1) + 1, len(p1) + 1 + len(p2) + 1]
+        toc = [
+            {'level': 1, 'title': '第一章 开始', 'page': 2},
+            {'level': 1, 'title': '第二章 继续', 'page': 3},
+            {'level': 1, 'title': '不存在的章节', 'page': 10},
+        ]
+        out = kb._finalize_pdf_toc(raw, toc, 3, starts, len(raw))
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0]['offset'], raw.find('第一章 开始', 10))
+        self.assertEqual(out[0]['page'], 2)
+        self.assertEqual(out[1]['offset'], raw.find('第二章 继续', 17))
+        self.assertEqual(out[1]['level'], 1)
+        # 空白不敏感匹配：标题里有空格，正文没有
+        text = '前言\n第一章开始\n内容'
+        out2 = kb._finalize_pdf_toc(
+            text, [{'level': 1, 'title': '第一章  开始', 'page': 1}], 1,
+            [0], len(text))
+        self.assertEqual(len(out2), 1)
+        self.assertEqual(out2[0]['offset'], text.find('第一章开始'))
+
+    def test_pdf_toc_load_cleans(self):
+        self.assertEqual(kb._toc_load(''), [])
+        self.assertEqual(kb._toc_load('not json'), [])
+        self.assertEqual(kb._toc_load('{"a":1}'), [])
+        raw = json.dumps([
+            {'level': 9, 'title': '  第一章  开始 ', 'page': 2, 'offset': 30},
+            {'level': 0, 'title': '第二章', 'page': -1, 'offset': -5},
+            {'level': 1, 'title': '   ', 'page': 1, 'offset': 0},
+            'bad',
+            {'level': 'x', 'title': '坏', 'page': 1, 'offset': 0},
+        ], ensure_ascii=False)
+        out = kb._toc_load(raw)
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0], {'level': 6, 'title': '第一章 开始', 'page': 2, 'offset': 30})
+        self.assertEqual(out[1], {'level': 1, 'title': '第二章', 'page': 0, 'offset': 0})
+
+    def test_pdf_outline_items(self):
+        class Dest:
+            def __init__(self, title):
+                self.title = title
+
+        class FakeReader:
+            def __init__(self, outline, pages):
+                self.outline = outline
+                self._pages = pages
+
+            def get_destination_page_number(self, item):
+                return self._pages.get(id(item), -1)
+
+        d1, d2, d3, d4 = Dest(' 第一章 '), Dest('1.1 小节'), Dest('第一章'), Dest('无页码')
+        reader = FakeReader([d1, [d2, d4], d3], {id(d1): 0, id(d2): 1, id(d3): 0})
+        items = kb._pdf_outline_items(reader)
+        self.assertEqual(items, [
+            {'level': 1, 'title': '第一章', 'page': 1},
+            {'level': 2, 'title': '1.1 小节', 'page': 2},
+            {'level': 2, 'title': '无页码', 'page': 0},
+        ])
+        self.assertEqual(kb._pdf_outline_items(FakeReader(None, {})), [])
+
+    def test_pdf_toc_sorted_by_offset_and_unknown_page(self):
+        p1 = '第一章 开始\n正文一\n1.1 小节甲\n内容'
+        p2 = '第二章 继续\n正文二\n2.1 小节乙\n内容'
+        raw = p1 + '\n' + p2
+        starts = [0, len(p1) + 1]
+        # 书签顺序错乱：所有章节在前面，子章节堆在后面
+        toc = [
+            {'level': 1, 'title': '第一章 开始', 'page': 1},
+            {'level': 1, 'title': '第二章 继续', 'page': 2},
+            {'level': 2, 'title': '1.1 小节甲', 'page': 1},
+            {'level': 2, 'title': '2.1 小节乙', 'page': 0},  # 页码未知，靠正文搜索
+        ]
+        out = kb._finalize_pdf_toc(raw, toc, 2, starts, len(raw))
+        self.assertEqual([row['title'] for row in out],
+                         ['第一章 开始', '1.1 小节甲', '第二章 继续', '2.1 小节乙'])
+        self.assertEqual([row['offset'] for row in out],
+                         sorted(row['offset'] for row in out))
+        self.assertEqual(out[3]['page'], 0)
+        self.assertEqual(out[3]['offset'], raw.find('2.1 小节乙'))
+
 
 class _WebResp:
     def __init__(self, status_code=200, body=b'', headers=None, chunks=None):
@@ -888,8 +972,28 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(src['filename'], 'doc.md')
         self.assertEqual(src['charCount'], doc['charCount'])
         self.assertFalse(src['truncated'])
+        self.assertEqual(src['toc'], [])
         self.assertIn('机器学习是人工智能的一个分支。', src['text'])
         self.assertIn('深度学习使用多层神经网络。', src['text'])
+
+    def test_upload_stores_pdf_toc(self):
+        toc = [
+            {'level': 1, 'title': '第一章 开始', 'page': 1, 'offset': 0},
+            {'level': 2, 'title': '1.1 小节', 'page': 1, 'offset': 5},
+        ]
+        with mock.patch.object(kb, 'extract_text_ex',
+                               return_value=('# 第一章 开始\n正文内容', False, toc)):
+            doc = self._upload(b'%PDF-fake', 'book.pdf')['doc']
+        self.assertEqual(doc['ext'], '.pdf')
+        src = self.client.get('/kb/api/docs/%s/source' % doc['id']).json()['source']
+        self.assertEqual(src['toc'], toc)
+        conn = storage.connect()
+        try:
+            row = conn.execute('SELECT toc_json FROM kb_docs WHERE id=?',
+                               (doc['id'],)).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual(json.loads(row['toc_json']), toc)
 
     def test_rename_document(self):
         doc = self._upload(self.SAMPLE, 'doc.md')['doc']
@@ -992,7 +1096,7 @@ class DocsApiTest(_ApiCase):
         self.assertEqual(page.status_code, 200)
         html = page.text
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
-                       'kb.css?v=49', 'kb.js?v=51', 'voice.js?v=2',
+                       'kb.css?v=54', 'kb.js?v=59', 'voice.js?v=2',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',
@@ -1024,7 +1128,14 @@ class DocsApiTest(_ApiCase):
                        'id="kbRegenBtn"', 'id="kbDeleteBtn"',
                        'id="kbDrop"', 'id="kbUrlInput"', 'id="kbUrlBtn"',
                        'id="kbMap"', 'id="kbAskInput"',
-                       'id="kbAskMode"', 'id="kbAskModeDoc"', 'id="kbAskModeWeb"',
+                       'id="kbAskMode"', '<select id="kbAskMode"',
+                       '<option value="doc">当前材料</option>',
+                       '<option value="web">联网搜索</option>',
+                       'id="kbAskBtn"', 'class="btn btn-main ask-send-btn"',
+                       'id="kbModelSwitch"', 'id="kbModelBtn"', 'id="kbModelDot"',
+                       'id="kbModelCur"', 'id="kbModelPop"', 'id="kbModelTest"',
+                       'id="kbModelList"', 'id="kbModelCustom"', 'id="kbModelApply"',
+                       'id="kbModelMsg"',
                        'id="kbSaveMapBtn"', 'id="kbMicBtn"',
                        'id="kbFocusMenuBtn"', 'id="kbNodeMenu"', 'id="kbNodeMenuTitle"',
                        'id="kbSelMenu"', 'id="kbSelMenuText"', 'id="kbSelMenuSub"',
@@ -1044,6 +1155,11 @@ class DocsApiTest(_ApiCase):
                        'id="kbSourceBtn"', 'id="kbSourcePane"',
                        'id="kbSourceMeta"', 'id="kbSourceBody"',
                        'id="kbSourceBackBtn"', 'id="kbFullSourceCloseBtn"',
+                       'id="kbSourceFullBtn"', 'id="kbSourceFullMask"',
+                       'id="kbSourceFullCard"', 'id="kbSourceFullTitle"',
+                       'id="kbSourceFullMeta"', 'id="kbSourceFullMain"',
+                       'id="kbSourceFullBody"', 'id="kbSourceFullToc"',
+                       'id="kbSourceFullClose"',
                        'id="kbAskHelperBtn"', 'id="kbAskPane"', 'id="kbAskBody"',
                        'id="kbAskBackBtn"', 'id="kbFullAskCloseBtn"',
                        'id="kbAskHubBtn"', 'id="kbAskHubMask"', 'id="kbAskHubCard"',
@@ -1099,6 +1215,9 @@ class DocsApiTest(_ApiCase):
         # 导图工具栏：全屏按钮常显在左侧（原「存到我的导图」位置），
         # 「存到我的导图」放到工具栏末尾，空间不足时优先收进「⋯」下拉
         self.assertLess(html.index('id="kbAskHelperBtn"'), html.index('id="kbAskHubBtn"'))
+        # 原文全屏阅读：大纲在左侧，正文在右侧
+        self.assertLess(html.index('id="kbSourceFullToc"'), html.index('id="kbSourceFullMain"'))
+        self.assertLess(html.index('id="kbSourceFullBtn"'), html.index('id="kbSourceMarkBar"'))
         self.assertLess(html.index('id="kbAskHubBtn"'), html.index('id="kbMapFullBtn"'))
         self.assertLess(html.index('id="kbMapFullBtn"'), html.index('id="kbMapBarTools"'))
         self.assertLess(html.index('id="kbFullChatBtn"'), html.index('id="kbSaveMapBtn"'))
@@ -1298,6 +1417,37 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function closeAskHub', js)
         self.assertIn('kbAskHubBtn', js)
         self.assertIn('kbAskHubMask', js)
+        self.assertIn('function renderSourceFull', js)
+        self.assertIn('function openSourceFull', js)
+        self.assertIn('function closeSourceFull', js)
+        self.assertIn('function buildSourceFullToc', js)
+        self.assertIn('function syncSourceFullActive', js)
+        self.assertIn('function sourceFullTocClick', js)
+        self.assertIn('kbSourceFullBtn', js)
+        self.assertIn('kbSourceFullMask', js)
+        self.assertIn('kbSourceFullBody', js)
+        self.assertIn('kbSourceFullMain', js)
+        self.assertIn('kbSourceFullToc', js)
+        self.assertIn('sourcefull-toc-item', js)
+        self.assertIn('kbSourceFullH', js)
+        self.assertIn('function buildAutoSourceToc', js)
+        self.assertIn('function sourceTocSnippet', js)
+        self.assertIn('kbSourceAutoH', js)
+        self.assertIn('sourcefull-toc-note', js)
+        self.assertIn('function buildStoredSourceToc', js)
+        self.assertIn('function findSourceBlockByOffset', js)
+        self.assertIn('function buildSourceTocTree', js)
+        self.assertIn('function sourceFullTocNode', js)
+        self.assertIn('sourcefull-toc-toggle', js)
+        self.assertIn('sourcefull-toc-kids', js)
+        self.assertIn('function initKbModelSwitch', js)
+        self.assertIn('/api/model/state', js)
+        self.assertIn('/api/model/select', js)
+        self.assertIn('/api/model/test', js)
+        self.assertIn('data-src-start', js)
+        self.assertIn('data.toc', js)
+        self.assertIn('来自 PDF 书签目录', js)
+        self.assertIn('chapter|part|book|section', js)
         self.assertIn('kbAskHubFrameWhy', js)
         self.assertIn('kbAskHubFrameSoc', js)
         self.assertIn('kbAskHubFrameFp', js)
@@ -1324,7 +1474,9 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.kb-anim-meta{', css)
         self.assertIn('.kb-anim-warn{', css)
         self.assertIn('.kb-anim-textarea{', css)
-        self.assertIn('.ask-mode-seg{', css)
+        self.assertIn('.ask-mode-select select{', css)
+        self.assertIn('position:absolute;left:0;right:auto;bottom:calc(100% + 8px);top:auto;z-index:150;', css)
+        self.assertIn('.composer-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:nowrap}', css)
         self.assertIn('.kb-sel-menu{', css)
         self.assertIn('.cite-link{', css)
         self.assertIn('body.kb-side-off #kbSideShow{display:inline-flex}', css)
@@ -1372,6 +1524,20 @@ class DocsApiTest(_ApiCase):
         self.assertIn('.askhub-tabs{', css)
         self.assertIn('.askhub-tab{', css)
         self.assertIn('.askhub-frame{', css)
+        self.assertIn('.source-full-btn{', css)
+        self.assertIn('.sourcefull-mask{', css)
+        self.assertIn('.sourcefull-modal{', css)
+        self.assertIn('.sourcefull-body{', css)
+        self.assertIn('.sourcefull-toc{', css)
+        self.assertIn('grid-template-columns:260px minmax(0,1fr)', css)
+        self.assertIn('.sourcefull-toc-note{', css)
+        self.assertIn('.sourcefull-toc-toggle{', css)
+        self.assertIn('.sourcefull-toc-kids{', css)
+        self.assertIn('.kb-model-switch .model-btn{', css)
+        self.assertIn('.kb-model-switch .model-pop{', css)
+        self.assertIn('.ask-send-btn{', css)
+        self.assertIn('.sourcefull-toc-item{', css)
+        self.assertIn('.source-rendered.sourcefull-content{', css)
         self.assertIn('.nm-mark{', css)
         self.assertIn('.nm-swatch{', css)
         self.assertIn('.nm-mark-btn{', css)

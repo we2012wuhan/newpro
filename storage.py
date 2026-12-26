@@ -675,6 +675,7 @@ SCHEMA = (
         ext              TEXT NOT NULL,
         source_url       TEXT NOT NULL DEFAULT '',
         folder_id        TEXT NOT NULL DEFAULT '',
+        toc_json         TEXT NOT NULL DEFAULT '[]',
         size             INTEGER NOT NULL DEFAULT 0,
         text             TEXT NOT NULL,
         truncated        INTEGER NOT NULL DEFAULT 0,
@@ -891,6 +892,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE kb_docs ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
     if 'folder_id' not in kb_cols:
         conn.execute("ALTER TABLE kb_docs ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''")
+    if 'toc_json' not in kb_cols:
+        conn.execute("ALTER TABLE kb_docs ADD COLUMN toc_json TEXT NOT NULL DEFAULT '[]'")
     kb_ann_cols = {row[1] for row in conn.execute('PRAGMA table_info(kb_annotations)')}
     if kb_ann_cols and 'bold' not in kb_ann_cols:
         conn.execute('ALTER TABLE kb_annotations ADD COLUMN bold INTEGER NOT NULL DEFAULT 0')

@@ -25,6 +25,8 @@
     sourceSeq: 0,
     sourceFocus: null,      // { docId, nodeId } 原文预览当前定位到的节点
     sourceRenderedDocId: '',
+    /* 原文全屏阅读：{ open, renderedDocId, toc, activeId, spyLock, scrollTimer } */
+    sourceFull: { open: false, renderedDocId: '', toc: [], activeId: '', spyLock: 0, scrollTimer: 0 },
     /* 提问助手：文档速览 + 分层问题 + 回答/状态自动保存 */
     askHelper: {
       docId: '', loading: false, loaded: false, error: '',
@@ -5696,11 +5698,12 @@
     var btn = $('kbAskBtn');
     if (!btn) { return; }
     btn.disabled = busy || !S.doc;
-    btn.textContent = busy ? '思考中…' : '提问';
-    var docBtn = $('kbAskModeDoc');
-    var webBtn = $('kbAskModeWeb');
-    if (docBtn) { docBtn.disabled = !!busy; }
-    if (webBtn) { webBtn.disabled = !!busy; }
+    if (busy) { btn.classList.add('busy'); }
+    else { btn.classList.remove('busy'); }
+    btn.title = busy ? '正在思考…' : '提问';
+    btn.setAttribute('aria-label', busy ? '正在思考' : '提问');
+    var modeSel = $('kbAskMode');
+    if (modeSel) { modeSel.disabled = !!busy; }
   }
 
   /* ---------------- 节点笔记：右侧笔记面板 / 全局「我的笔记」 ---------------- */
@@ -7028,15 +7031,9 @@
 
   function syncAskModeUI() {
     var isWeb = S.askMode === 'web';
-    var docBtn = $('kbAskModeDoc');
-    var webBtn = $('kbAskModeWeb');
-    if (docBtn) {
-      docBtn.classList.toggle('on', !isWeb);
-      docBtn.setAttribute('aria-pressed', isWeb ? 'false' : 'true');
-    }
-    if (webBtn) {
-      webBtn.classList.toggle('on', isWeb);
-      webBtn.setAttribute('aria-pressed', isWeb ? 'true' : 'false');
+    var modeSel = $('kbAskMode');
+    if (modeSel && modeSel.value !== (isWeb ? 'web' : 'doc')) {
+      modeSel.value = isWeb ? 'web' : 'doc';
     }
     var input = $('kbAskInput');
     if (input) {
@@ -7289,7 +7286,7 @@
       },
       sceneName: doubaoSceneName,
       mediaTitle: '豆包聊天',
-      mediaArtist: '知识库',
+      mediaArtist: '阅读助手',
       texts: {
         live: '在听你说…',
         speaking: '豆包正在说…',
@@ -7659,17 +7656,33 @@
     }
     var t = raw.trim();
     if (!t || t.length > 56) { return null; }
-    if (/[。！？；，、：!?;,:]$/.test(t)) { return null; }
     var idx = raw.indexOf(t);
     var start = line.start + (idx >= 0 ? idx : 0);
-    if (/^第[一二三四五六七八九十百千万零〇0-9]+[章节篇部分回讲]\s*.*$/.test(t)) {
+    /* 英文 Chapter / Part 标题（可在内部带逗号）单独识别 */
+    if (/^(chapter|part|book|section)\s+(?:[0-9]+|[ivxlcdm]+)\b/i.test(t) &&
+        /^[A-Za-z0-9][A-Za-z0-9\s:.,'’()\-—–&]+$/.test(t)) {
       return { level: 2, text: t, start: start };
     }
-    if (/^[一二三四五六七八九十]+[、.．]\s*.*$/.test(t)) {
+    if (/[。！？；，、：!?;,:.]$/.test(t)) { return null; }
+    /* 一行里带句读的多半是正文（PDF 按行折断的句子），不能当成章节标题 */
+    if (/[。！？；，!?;,]/.test(t)) { return null; }
+    var cm = /^第\s*[０-９0-9一二三四五六七八九十百千万零〇两]+\s*[章节篇部分回讲卷集]\s*(.*)$/.exec(t);
+    if (cm) {
+      var rest = cm[1] || '';
+      /* 「第13章中我们将证明…」这类是正文引用，不是章节标题 */
+      if (!rest || !/^[中里的了是将可要会能也就都则而并与和及或向对在把被所还又才它他她我你您这那其之]/.test(rest)) {
+        return { level: 2, text: t, start: start };
+      }
+      return null;
+    }
+    if (/^[一二三四五六七八九十百]+[、.．]\s*.+$/.test(t)) {
       return { level: 3, text: t, start: start };
     }
-    if (/^[（(][一二三四五六七八九十0-9]+[）)]\s*.*$/.test(t)) {
+    if (/^[（(][一二三四五六七八九十0-9０-９]+[）)]\s*.+$/.test(t) && t.length <= 34) {
       return { level: 4, text: t, start: start };
+    }
+    if (/^(序言|前言|序章|引言|导言|导论|绪论|结语|结论|尾声|后记|致谢|目录|参考文献|术语表|索引|附录(?:[一二三四五六七八九十0-9A-Za-z]+)?)$/.test(t)) {
+      return { level: 2, text: t, start: start };
     }
     var nm = /^(\d+(?:\.\d+)+)(?:[.、．]|\s)\s*\S.*$/.exec(t);
     if (nm) {
@@ -7759,6 +7772,12 @@
   function sourceRenderContent(container, text, range) {
     var lines = sourceLineList(text);
     var markState = { placed: false };
+    function appendBlock(node, start) {
+      if (start !== undefined && start !== null) {
+        node.setAttribute('data-src-start', String(start));
+      }
+      container.appendChild(node);
+    }
     var i = 0;
     while (i < lines.length) {
       var line = lines[i];
@@ -7788,12 +7807,12 @@
             range, markState);
         }
         pre.appendChild(code);
-        container.appendChild(pre);
+        appendBlock(pre, line.start);
         continue;
       }
 
       if (sourceIsHr(trimmed)) {
-        container.appendChild(el('hr', 'source-hr'));
+        appendBlock(el('hr', 'source-hr'), line.start);
         i++;
         continue;
       }
@@ -7803,12 +7822,13 @@
         var htag = 'h' + Math.min(6, Math.max(1, heading.level));
         var hEl = el(htag, 'source-heading');
         sourceInline(hEl, heading.text, heading.start, range, markState);
-        container.appendChild(hEl);
+        appendBlock(hEl, line.start);
         i++;
         continue;
       }
 
       if (/^\s*>/.test(line.raw)) {
+        var quoteStart = line.start;
         var quoteRuns = [];
         while (i < lines.length) {
           var qm = /^(\s*>)\s?(.*)$/.exec(lines[i].raw);
@@ -7825,13 +7845,14 @@
           var qp = el('p', 'source-p');
           sourceAppendRuns(qp, quoteRuns, range, markState);
           bq.appendChild(qp);
-          container.appendChild(bq);
+          appendBlock(bq, quoteStart);
         }
         continue;
       }
 
       var listItem = sourceListOf(line);
       if (listItem) {
+        var listStart = line.start;
         var ordered = listItem.ordered;
         var listEl = document.createElement(ordered ? 'ol' : 'ul');
         listEl.className = 'source-list';
@@ -7852,11 +7873,12 @@
           listEl.appendChild(li);
           i++;
         }
-        container.appendChild(listEl);
+        appendBlock(listEl, listStart);
         continue;
       }
 
       if (sourceIsTableLine(line.raw)) {
+        var tableStart = line.start;
         var tableRows = [];
         while (i < lines.length && lines[i].raw.trim() &&
                sourceIsTableLine(lines[i].raw)) {
@@ -7882,7 +7904,7 @@
             table.appendChild(tr);
           }
           twrap.appendChild(table);
-          container.appendChild(twrap);
+          appendBlock(twrap, tableStart);
         }
         continue;
       }
@@ -7899,7 +7921,7 @@
       if (runs.length) {
         var p = el('p', 'source-p');
         sourceAppendRuns(p, runs, range, markState);
-        container.appendChild(p);
+        appendBlock(p, runs[0].start);
       } else {
         i++;
       }
@@ -7968,6 +7990,13 @@
   }
 
   function renderSourcePane(opts) {
+    renderSourcePaneBase(opts);
+    if (S.sourceFull && S.sourceFull.open) {
+      renderSourceFull({ keepScroll: true });
+    }
+  }
+
+  function renderSourcePaneBase(opts) {
     var meta = $('kbSourceMeta');
     var body = $('kbSourceBody');
     if (!meta || !body) { return; }
@@ -8050,6 +8079,428 @@
     }
     S.sourceRenderedDocId = S.doc.id;
     syncSourceMarkBar();
+  }
+
+  /* ---------------- 原文全屏阅读：左正文 + 右大纲 ---------------- */
+  function sourceFullTocClick(item) {
+    var main = $('kbSourceFullMain');
+    if (!main || !item || !item.el) { return; }
+    var top = main.scrollTop + (item.el.getBoundingClientRect().top - main.getBoundingClientRect().top) - 18;
+    top = Math.max(0, top);
+    S.sourceFull.spyLock = Date.now() + 700;
+    S.sourceFull.activeId = item.id;
+    syncSourceFullTocActive();
+    if (main.scrollTo) {
+      try {
+        main.scrollTo({ top: top, behavior: 'smooth' });
+        return;
+      } catch (e) { /* 回退到直接赋值 */ }
+    }
+    main.scrollTop = top;
+  }
+
+  function syncSourceFullTocActive() {
+    var nav = $('kbSourceFullToc');
+    if (!nav) { return; }
+    var activeId = S.sourceFull.activeId || '';
+    var box = nav.parentNode;
+    var items = nav.querySelectorAll('[data-toc-id]');
+    for (var i = 0; i < items.length; i++) {
+      var on = items[i].getAttribute('data-toc-id') === activeId;
+      items[i].classList.toggle('on', on);
+      if (on) {
+        items[i].setAttribute('aria-current', 'location');
+        if (box && box.scrollHeight > box.clientHeight) {
+          var ir = items[i].getBoundingClientRect();
+          var br = box.getBoundingClientRect();
+          if (ir.top < br.top + 8) {
+            box.scrollTop += ir.top - br.top - 8;
+          } else if (ir.bottom > br.bottom - 8) {
+            box.scrollTop += ir.bottom - br.bottom + 8;
+          }
+        }
+      } else {
+        items[i].removeAttribute('aria-current');
+      }
+    }
+  }
+
+  function syncSourceFullActive() {
+    if (!S.sourceFull || !S.sourceFull.open) { return; }
+    var toc = S.sourceFull.toc || [];
+    if (!toc.length) { return; }
+    if (S.sourceFull.spyLock && Date.now() < S.sourceFull.spyLock) { return; }
+    var main = $('kbSourceFullMain');
+    if (!main) { return; }
+    var mainRect = main.getBoundingClientRect();
+    var threshold = mainRect.top + 96;
+    var current = toc[0];
+    for (var i = 0; i < toc.length; i++) {
+      var el = toc[i].el;
+      if (!el || !el.getClientRects || !el.getClientRects().length) { continue; }
+      var r = el.getBoundingClientRect();
+      if (r.top <= threshold) { current = toc[i]; } else { break; }
+    }
+    if (main.scrollHeight - main.scrollTop - main.clientHeight <= 4) {
+      current = toc[toc.length - 1];
+    }
+    if (current.id !== S.sourceFull.activeId) {
+      S.sourceFull.activeId = current.id;
+      syncSourceFullTocActive();
+    }
+  }
+
+  /* 把按层级排列的大纲项组装成父子树，同一章节的根节点与子节点显示在一起。 */
+  function buildSourceTocTree(list) {
+    var roots = [];
+    var stack = [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var node = { item: item, children: [], collapsed: false };
+      while (stack.length && stack[stack.length - 1].level >= item.level) {
+        stack.pop();
+      }
+      if (stack.length) {
+        stack[stack.length - 1].node.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      stack.push({ level: item.level, node: node });
+    }
+    return roots;
+  }
+
+  function sourceFullTocNode(parent, node, depth) {
+    var d = Math.max(0, Math.min(4, depth));
+    var item = node.item;
+    var hasKids = !!(node.children && node.children.length);
+    var wrap = el('div', 'sourcefull-toc-node');
+    var row = el('div', 'sourcefull-toc-row');
+    row.style.paddingLeft = (d * 12) + 'px';
+    var tog = null;
+    if (hasKids) {
+      tog = el('button', 'sourcefull-toc-toggle', '▾');
+      tog.type = 'button';
+      tog.title = '收起子章节';
+      tog.setAttribute('aria-label', '收起子章节');
+      tog.setAttribute('aria-expanded', 'true');
+      row.appendChild(tog);
+    } else {
+      var pad = el('span', 'sourcefull-toc-dot');
+      pad.setAttribute('aria-hidden', 'true');
+      row.appendChild(pad);
+    }
+    var cls = 'sourcefull-toc-item';
+    if (d === 0) { cls += ' lvl-top'; }
+    else if (d === 1) { cls += ' lvl-sub'; }
+    var btn = el('button', cls, item.text);
+    btn.type = 'button';
+    btn.title = item.text;
+    btn.setAttribute('data-toc-id', item.id);
+    btn.addEventListener('click', function () { sourceFullTocClick(item); });
+    row.appendChild(btn);
+    wrap.appendChild(row);
+    if (hasKids) {
+      var kids = el('div', 'sourcefull-toc-kids');
+      for (var k = 0; k < node.children.length; k++) {
+        sourceFullTocNode(kids, node.children[k], d + 1);
+      }
+      wrap.appendChild(kids);
+      tog.addEventListener('click', function () {
+        node.collapsed = !node.collapsed;
+        if (node.collapsed) { kids.classList.add('hide'); }
+        else { kids.classList.remove('hide'); }
+        tog.textContent = node.collapsed ? '▸' : '▾';
+        tog.title = node.collapsed ? '展开子章节' : '收起子章节';
+        tog.setAttribute('aria-label', tog.title);
+        tog.setAttribute('aria-expanded', node.collapsed ? 'false' : 'true');
+      });
+    }
+    parent.appendChild(wrap);
+  }
+
+  function sourceBlockChars(node) {
+    return String((node && node.textContent) || '').replace(/\s+/g, '').length;
+  }
+
+  function sourceTocSnippet(node) {
+    var text = String((node && node.textContent) || '').replace(/\s+/g, ' ').trim();
+    if (!text) { return ''; }
+    return text.length > 26 ? text.slice(0, 26) + '…' : text;
+  }
+
+  /* 纯文本 / PDF 识别不到章节标题时，按内容长度把正文自动分成若干段，保证大纲完整可用。 */
+  function buildAutoSourceToc(container) {
+    var blocks = container.children || [];
+    var lens = [];
+    var total = 0;
+    for (var i = 0; i < blocks.length; i++) {
+      var n = sourceBlockChars(blocks[i]);
+      lens.push(n);
+      total += n;
+    }
+    if (!total) { return []; }
+    var target = Math.max(2500, Math.min(12000, Math.ceil(total / 12)));
+    var list = [];
+    var acc = 0;
+    for (var b = 0; b < blocks.length; b++) {
+      var len = lens[b];
+      if (!len) { continue; }
+      var node = blocks[b];
+      if (!list.length || acc >= target) {
+        var label = sourceTocSnippet(node);
+        if (!label) { continue; }
+        var id = 'kbSourceAutoH' + list.length;
+        node.id = id;
+        node.setAttribute('data-source-toc', '1');
+        list.push({ id: id, el: node, level: 2, text: label });
+        acc = 0;
+      }
+      acc += len;
+    }
+    return list;
+  }
+
+  function findSourceBlockByOffset(container, offset) {
+    var blocks = container.children || [];
+    var found = null;
+    for (var i = 0; i < blocks.length; i++) {
+      var raw = blocks[i].getAttribute('data-src-start');
+      var start = raw === null ? -1 : parseInt(raw, 10);
+      if (isNaN(start)) { start = -1; }
+      if (start >= 0 && start <= offset) {
+        found = blocks[i];
+      } else if (found && start > offset) {
+        break;
+      }
+    }
+    return found || (blocks.length ? blocks[0] : null);
+  }
+
+  /* 用导入时保存的 PDF 书签目录（title / level / offset）生成大纲，按正文位置排序。 */
+  function buildStoredSourceToc(container, stored) {
+    var list = [];
+    if (!stored || !stored.length) { return list; }
+    var rows = [];
+    for (var i = 0; i < stored.length && rows.length < 400; i++) {
+      var raw = stored[i];
+      if (!raw) { continue; }
+      var title = String(raw.title || '').replace(/\s+/g, ' ').trim();
+      if (!title) { continue; }
+      var level = parseInt(raw.level, 10);
+      if (isNaN(level) || level < 1) { level = 1; }
+      if (level > 6) { level = 6; }
+      var offset = parseInt(raw.offset, 10);
+      if (isNaN(offset) || offset < 0) { offset = 0; }
+      rows.push({ level: level, text: title, offset: offset, idx: i });
+    }
+    rows.sort(function (a, b) {
+      if (a.offset !== b.offset) { return a.offset - b.offset; }
+      return a.idx - b.idx;
+    });
+    for (var r = 0; r < rows.length && list.length < 400; r++) {
+      var row = rows[r];
+      var block = findSourceBlockByOffset(container, row.offset);
+      if (!block) { continue; }
+      var id = 'kbSourceBookH' + list.length;
+      if (!block.id) { block.id = id; }
+      block.setAttribute('data-source-toc', '1');
+      list.push({ id: id, el: block, level: row.level, text: row.text });
+    }
+    return list;
+  }
+
+  function buildSourceFullToc(container, nav, storedToc) {
+    var headings = container.querySelectorAll('.source-heading');
+    var list = [];
+    var minLevel = 7;
+    for (var i = 0; i < headings.length; i++) {
+      var h = headings[i];
+      var m = /^H([1-6])$/.exec(h.tagName || '');
+      var level = m ? parseInt(m[1], 10) : 2;
+      var text = String(h.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) { continue; }
+      var id = 'kbSourceFullH' + list.length;
+      h.id = id;
+      h.setAttribute('data-source-toc', '1');
+      list.push({ id: id, el: h, level: level, text: text });
+      if (level < minLevel) { minLevel = level; }
+    }
+    var totalChars = sourceBlockChars(container);
+    var book = false;
+    var auto = false;
+    if (storedToc && storedToc.length) {
+      var bookList = buildStoredSourceToc(container, storedToc);
+      if (bookList.length >= 2 || (bookList.length === 1 && totalChars <= 4000)) {
+        list = bookList;
+        book = true;
+        minLevel = 7;
+        for (var bi = 0; bi < list.length; bi++) {
+          if (list[bi].level < minLevel) { minLevel = list[bi].level; }
+        }
+      }
+    }
+    if (!book && list.length < 3 && totalChars > 4000) {
+      var autoList = buildAutoSourceToc(container);
+      if (autoList.length) {
+        list = autoList;
+        minLevel = 2;
+        auto = true;
+      }
+    }
+    S.sourceFull.toc = list;
+    nav.textContent = '';
+    if (!list.length) {
+      nav.appendChild(el('div', 'sourcefull-toc-empty',
+        '这篇文档没有识别到章节标题，正文已按段落整理显示。'));
+      return;
+    }
+    if (book) {
+      nav.appendChild(el('div', 'sourcefull-toc-note', '来自 PDF 书签目录'));
+    } else if (auto) {
+      nav.appendChild(el('div', 'sourcefull-toc-note',
+        '未识别到章节标题，已按内容自动分段导航'));
+    }
+    var roots = buildSourceTocTree(list);
+    for (var j = 0; j < roots.length; j++) {
+      sourceFullTocNode(nav, roots[j], 0);
+    }
+  }
+
+  function renderSourceFull(opts) {
+    if (!S.sourceFull || !S.sourceFull.open) { return; }
+    var titleEl = $('kbSourceFullTitle');
+    var metaEl = $('kbSourceFullMeta');
+    var body = $('kbSourceFullBody');
+    var tocNav = $('kbSourceFullToc');
+    var main = $('kbSourceFullMain');
+    if (!titleEl || !metaEl || !body || !tocNav || !main) { return; }
+    var doc = S.doc;
+    var curDocId = doc ? doc.id : '';
+    var sameDoc = !!curDocId && S.sourceFull.renderedDocId === curDocId;
+    var keepScroll = !!(opts && opts.keepScroll) && sameDoc;
+    var prevTop = main.scrollTop;
+    var prevActive = S.sourceFull.activeId;
+
+    var src = doc && S.source && S.source.docId === curDocId ? S.source : null;
+    var data = src && src.data;
+    var title = (data && data.title) || (doc && doc.title) || '';
+    var filename = (data && data.filename) || (doc && doc.filename) || '';
+    var chars = data ? (Number(data.charCount) || 0)
+      : (doc ? (Number(doc.charCount) || 0) : 0);
+    var truncated = data ? !!data.truncated : !!(doc && doc.truncated);
+
+    titleEl.textContent = doc ? (title || '未命名文档') : '原文阅读';
+    metaEl.textContent = '';
+    if (doc) {
+      if (filename && filename !== title) {
+        metaEl.appendChild(document.createTextNode(filename + ' · '));
+      }
+      metaEl.appendChild(document.createTextNode(chars + ' 字'));
+      if (truncated) {
+        metaEl.appendChild(el('span', 'source-trunc',
+          ' · 原文档较长，仅保留前 ' + chars + ' 字'));
+      }
+    }
+
+    body.textContent = '';
+    tocNav.textContent = '';
+    S.sourceFull.toc = [];
+    S.sourceFull.activeId = '';
+    S.sourceFull.spyLock = 0;
+
+    if (!doc) {
+      main.scrollTop = 0;
+      body.appendChild(el('div', 'source-state', '先在左侧选择或上传一份文档。'));
+      S.sourceFull.renderedDocId = '';
+      return;
+    }
+    if (!src || src.loading) {
+      main.scrollTop = 0;
+      var loading = el('div', 'source-state');
+      loading.appendChild(el('span', 'np-spinner'));
+      loading.appendChild(document.createTextNode('正在读取原文…'));
+      body.appendChild(loading);
+      S.sourceFull.renderedDocId = '';
+      return;
+    }
+    if (src.error) {
+      main.scrollTop = 0;
+      var errBox = el('div', 'source-state source-error');
+      errBox.appendChild(document.createTextNode('读取原文失败：' + src.error));
+      var retry = el('button', 'np-btn', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { ensureSourceLoaded(true); });
+      errBox.appendChild(retry);
+      body.appendChild(errBox);
+      S.sourceFull.renderedDocId = '';
+      return;
+    }
+    var text = data && typeof data.text === 'string' ? data.text : '';
+    if (!text.trim()) {
+      main.scrollTop = 0;
+      body.appendChild(el('div', 'source-state', '（文档原文为空）'));
+      S.sourceFull.renderedDocId = curDocId;
+      return;
+    }
+    sourceRenderContent(body, text, null);
+    applyAnnotations(body);
+    buildSourceFullToc(body, tocNav, (data && data.toc) || []);
+    S.sourceFull.renderedDocId = curDocId;
+    if (keepScroll) {
+      main.scrollTop = prevTop;
+      S.sourceFull.activeId = prevActive;
+    } else {
+      main.scrollTop = 0;
+      if (S.sourceFull.toc.length) { S.sourceFull.activeId = S.sourceFull.toc[0].id; }
+    }
+    syncSourceFullTocActive();
+  }
+
+  function openSourceFull() {
+    if (!S.sourceFull || S.sourceFull.open) { return; }
+    S.sourceFull.open = true;
+    S.sourceFull.renderedDocId = '';
+    S.sourceFull.activeId = '';
+    S.sourceFull.toc = [];
+    document.body.classList.add('kb-sourcefull-open');
+    var mask = $('kbSourceFullMask');
+    if (mask) { mask.classList.remove('hide'); }
+    var btn = $('kbSourceFullBtn');
+    if (btn) { btn.setAttribute('aria-expanded', 'true'); }
+    renderSourceFull();
+    if (S.doc) { ensureSourceLoaded(); }
+    var closeBtn = $('kbSourceFullClose');
+    if (closeBtn && closeBtn.focus) {
+      try { closeBtn.focus(); } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  function closeSourceFull() {
+    if (!S.sourceFull || !S.sourceFull.open) { return; }
+    S.sourceFull.open = false;
+    document.body.classList.remove('kb-sourcefull-open');
+    var mask = $('kbSourceFullMask');
+    if (mask) { mask.classList.add('hide'); }
+    var btn = $('kbSourceFullBtn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      if (btn.focus) {
+        try { btn.focus(); } catch (e) { /* 忽略 */ }
+      }
+    }
+    if (S.sourceFull.scrollTimer) {
+      window.clearTimeout(S.sourceFull.scrollTimer);
+      S.sourceFull.scrollTimer = 0;
+    }
+    S.sourceFull.toc = [];
+    S.sourceFull.activeId = '';
+    S.sourceFull.spyLock = 0;
+    S.sourceFull.renderedDocId = '';
+    var body = $('kbSourceFullBody');
+    if (body) { body.textContent = ''; }
+    var tocNav = $('kbSourceFullToc');
+    if (tocNav) { tocNav.textContent = ''; }
   }
 
   /* ---------------- 提问助手：文档速览 / 分层问题 / 回答复盘 ---------------- */
@@ -8750,7 +9201,7 @@
       gen.addEventListener('click', function () { generateAskHelper(true); });
       empty.appendChild(gen);
       empty.appendChild(el('div', 'ask-empty-hint',
-        '不会新增依赖或密钥，直接复用知识库问答的大模型配置。'));
+        '不会新增依赖或密钥，直接复用阅读助手问答的大模型配置。'));
       body.appendChild(empty);
       return;
     }
@@ -9399,7 +9850,7 @@
 
   function buildSelAnchor(range, text, scope) {
     if (!S.doc || !scope) { return null; }
-    var kind = scope.id === 'kbSourceBody' ? 'source'
+    var kind = (scope.id === 'kbSourceBody' || scope.id === 'kbSourceFullBody') ? 'source'
       : (scope.id === 'kbNodeBody' ? 'node' : '');
     if (!kind) { return null; }
     var selector = kind === 'source' ? '.source-rendered' : '.np-src-body';
@@ -9892,7 +10343,7 @@
   }
 
   /* ---------------- 选中文字右键：加到每日笔记 ---------------- */
-  var SEL_SCOPE_SEL = '#kbMsgs, #kbSourceBody, #kbNodeBody';
+  var SEL_SCOPE_SEL = '#kbMsgs, #kbSourceBody, #kbSourceFullBody, #kbNodeBody';
   var DAILY_CONTENT_MAX = 10000;
 
   function todayDayStr() {
@@ -10214,13 +10665,11 @@
     $('kbSaveMapBtn').addEventListener('click', saveMapToMaps);
     $('kbClearChatBtn').addEventListener('click', clearChat);
     $('kbAskBtn').addEventListener('click', ask);
-    var askModeDocBtn = $('kbAskModeDoc');
-    if (askModeDocBtn) {
-      askModeDocBtn.addEventListener('click', function () { setAskMode('doc'); });
-    }
-    var askModeWebBtn = $('kbAskModeWeb');
-    if (askModeWebBtn) {
-      askModeWebBtn.addEventListener('click', function () { setAskMode('web'); });
+    var askModeSel = $('kbAskMode');
+    if (askModeSel) {
+      askModeSel.addEventListener('change', function () {
+        setAskMode(askModeSel.value === 'web' ? 'web' : 'doc');
+      });
     }
     var focusMenuBtn = $('kbFocusMenuBtn');
     if (focusMenuBtn) {
@@ -10678,6 +11127,31 @@
     if (fullSourceCloseBtn) {
       fullSourceCloseBtn.addEventListener('click', function () { setFullChat(true); });
     }
+    var sourceFullBtn = $('kbSourceFullBtn');
+    if (sourceFullBtn) {
+      sourceFullBtn.addEventListener('click', function () { openSourceFull(); });
+    }
+    var sourceFullClose = $('kbSourceFullClose');
+    if (sourceFullClose) {
+      sourceFullClose.addEventListener('click', function () { closeSourceFull(); });
+    }
+    var sourceFullMask = $('kbSourceFullMask');
+    if (sourceFullMask) {
+      sourceFullMask.addEventListener('click', function (e) {
+        if (e && e.target === sourceFullMask) { closeSourceFull(); }
+      });
+    }
+    var sourceFullMain = $('kbSourceFullMain');
+    if (sourceFullMain) {
+      sourceFullMain.addEventListener('scroll', function () {
+        if (!S.sourceFull || !S.sourceFull.open) { return; }
+        if (S.sourceFull.scrollTimer) { return; }
+        S.sourceFull.scrollTimer = window.setTimeout(function () {
+          S.sourceFull.scrollTimer = 0;
+          syncSourceFullActive();
+        }, 80);
+      });
+    }
     var askHelperBtn = $('kbAskHelperBtn');
     if (askHelperBtn) {
       askHelperBtn.addEventListener('click', function () {
@@ -10786,6 +11260,11 @@
         closeAskHub();
         return;
       }
+      if (S.sourceFull && S.sourceFull.open) {
+        e.preventDefault();
+        closeSourceFull();
+        return;
+      }
       if (mapMoreOpen) {
         e.preventDefault();
         closeMapMore();
@@ -10876,8 +11355,229 @@
     }
   }
 
+  /* 提问区模型切换：复用首页 /api/model/* 接口，切换全站文本模型 */
+  function initKbModelSwitch() {
+    var root = $('kbModelSwitch');
+    if (!root) { return; }
+    var btn = $('kbModelBtn');
+    var pop = $('kbModelPop');
+    var curEl = $('kbModelCur');
+    var dotEl = $('kbModelDot');
+    var listEl = $('kbModelList');
+    var input = $('kbModelCustom');
+    var apply = $('kbModelApply');
+    var testBtn = $('kbModelTest');
+    var msgEl = $('kbModelMsg');
+    if (!btn || !pop || !curEl || !dotEl || !listEl || !input || !apply ||
+        !testBtn || !msgEl) { return; }
+
+    var state = null;
+    var busy = false;
+    var customTouched = false;
+
+    function setMsg(text, kind) {
+      msgEl.textContent = text || '';
+      msgEl.className = 'model-msg' + (kind ? ' ' + kind : '');
+    }
+
+    function setBusy(on) {
+      busy = !!on;
+      btn.disabled = busy;
+      apply.disabled = busy;
+      testBtn.disabled = busy;
+    }
+
+    function isOpen() { return !pop.hasAttribute('hidden'); }
+
+    function place() {
+      // 弹层绝对定位在模型框正上方（锚定模型框），只做左右越界时的小幅修正
+      pop.style.left = '0px';
+      var rr = root.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      var w = pop.offsetWidth || 320;
+      var delta = 0;
+      if (rr.left + w > vw - 12) { delta = (vw - 12) - (rr.left + w); }
+      var minDelta = 12 - rr.left;
+      if (delta < minDelta) { delta = minDelta; }
+      if (delta < 0) { pop.style.left = delta + 'px'; }
+    }
+
+    function close() {
+      pop.setAttribute('hidden', '');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function open() {
+      if (isOpen()) { close(); return; }
+      if (!customTouched) { input.value = ''; }
+      pop.removeAttribute('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+      place();
+      if (!state) { load(); }
+    }
+
+    function request(method, url, body) {
+      return fetch(url, {
+        method: method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (resp) {
+        return resp.json().catch(function () { return null; }).then(function (data) {
+          if (!resp.ok || !data || data.ok === false) {
+            throw new Error((data && (data.error || data.message || data.detail)) ||
+              ('请求失败（' + resp.status + '）'));
+          }
+          return data;
+        });
+      }, function () {
+        throw new Error('网络连接失败，请稍后再试');
+      });
+    }
+
+    function paint() {
+      if (!state) {
+        curEl.textContent = '模型不可用';
+        dotEl.classList.add('off');
+        return;
+      }
+      curEl.textContent = state.model || '选择模型';
+      if (state.ready) { dotEl.classList.remove('off'); }
+      else { dotEl.classList.add('off'); }
+      btn.title = '切换全站文本模型；当前：' + (state.provider_label || state.provider) +
+        ' / ' + state.model;
+    }
+
+    function option(p, m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      var on = p.id === state.provider && m.id === state.model;
+      b.className = 'model-opt' + (on ? ' on' : '');
+      b.disabled = !p.ready;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var main = document.createElement('span');
+      main.className = 'mo-main';
+      var name = document.createElement('span');
+      name.className = 'mo-name';
+      name.textContent = m.label || m.id;
+      var id = document.createElement('span');
+      id.className = 'mo-id';
+      id.textContent = m.id;
+      main.appendChild(name);
+      main.appendChild(id);
+      b.appendChild(main);
+      if (m.note) {
+        var tag = document.createElement('span');
+        tag.className = 'mo-tag';
+        tag.textContent = m.note;
+        b.appendChild(tag);
+      }
+      b.addEventListener('click', function () { choose(p.id, m.id); });
+      return b;
+    }
+
+    function render() {
+      listEl.textContent = '';
+      if (!state) { return; }
+      (state.providers || []).forEach(function (p) {
+        if (p.ready && !(p.models || []).length) { return; }
+        var group = document.createElement('div');
+        group.className = 'model-group';
+        var head = document.createElement('div');
+        head.className = 'model-group-name';
+        var label = document.createElement('span');
+        label.textContent = p.label;
+        head.appendChild(label);
+        if (!p.ready) {
+          var tag = document.createElement('span');
+          tag.className = 'mo-tag';
+          tag.textContent = '未配置';
+          head.appendChild(tag);
+        }
+        group.appendChild(head);
+        (p.models || []).forEach(function (m) { group.appendChild(option(p, m)); });
+        if (!p.ready) {
+          var hint = document.createElement('div');
+          hint.className = 'model-hint';
+          hint.textContent = '去 .env 填 ' + p.hint;
+          group.appendChild(hint);
+        }
+        listEl.appendChild(group);
+      });
+    }
+
+    function load() {
+      setBusy(true);
+      setMsg('读取配置…');
+      request('GET', '/api/model/state').then(function (d) {
+        state = d;
+        paint();
+        render();
+        setMsg('');
+        if (isOpen()) { place(); }
+      }).catch(function (e) {
+        curEl.textContent = '模型读取失败';
+        dotEl.classList.add('off');
+        setMsg(e.message || '读取失败', 'err');
+      }).then(function () { setBusy(false); });
+    }
+
+    function choose(provider, model) {
+      if (busy) { return; }
+      setBusy(true);
+      setMsg('切换中…');
+      request('POST', '/api/model/select', { provider: provider, model: model })
+        .then(function (d) {
+          state = d;
+          paint();
+          render();
+          setMsg('');
+          close();
+        })
+        .catch(function (e) { setMsg(e.message || '切换失败', 'err'); })
+        .then(function () { setBusy(false); });
+    }
+
+    btn.addEventListener('click', open);
+    apply.addEventListener('click', function () {
+      var value = String(input.value || '').trim();
+      if (!value) { setMsg('先填模型 ID', 'err'); return; }
+      if (!state) { return; }
+      choose(state.provider, value);
+    });
+    input.addEventListener('keydown', function (e) {
+      customTouched = true;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        apply.click();
+      }
+    });
+    input.addEventListener('paste', function () { customTouched = true; });
+    testBtn.addEventListener('click', function () {
+      if (busy) { return; }
+      setBusy(true);
+      setMsg('测试中…');
+      request('POST', '/api/model/test')
+        .then(function (d) {
+          setMsg('连接正常 · ' + d.ms + 'ms' + (d.reply ? ' · ' + d.reply : ''), 'ok');
+        })
+        .catch(function (e) { setMsg(e.message || '测试失败', 'err'); })
+        .then(function () { setBusy(false); });
+    });
+    document.addEventListener('click', function (e) {
+      if (isOpen() && !root.contains(e.target)) { close(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && isOpen()) { close(); }
+    });
+    window.addEventListener('resize', function () {
+      if (isOpen()) { place(); }
+    });
+    load();
+  }
+
   function boot() {
     initVoice();
+    initKbModelSwitch();
     S.askMode = readAskMode();
     syncAskModeUI();
     S.nodeFont = readNodeFont();
