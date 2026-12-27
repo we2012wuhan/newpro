@@ -296,6 +296,12 @@ app.include_router(sdd_decomposer_router)
 from json_tool import router as json_tool_router  # noqa: E402
 app.include_router(json_tool_router)
 
+# 附加功能：MinerU 文档解析（上传 PDF / 扫描件 / Office / 图片 -> 服务端代理调用 MinerU API
+# 解析成 Markdown；支持免 Token 轻量解析和需 Token 的精准解析，Token 只在服务端环境变量里）
+# 浏览器访问 http://127.0.0.1:8000/mineru 即可使用。
+from mineru_tool import router as mineru_tool_router  # noqa: E402
+app.include_router(mineru_tool_router)
+
 # 附加功能：苏格拉底提问（写下一句结论 -> 六类问题追问到底 -> 汇成一份复盘，
 # 出题优先走大模型，没配 Key 时自动用内置题库）
 # 浏览器访问 http://127.0.0.1:8000/socratic 即可使用。

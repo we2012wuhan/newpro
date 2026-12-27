@@ -64,6 +64,8 @@ root@123.57.222.118
 
 知识库 `/kb` 复用全站文本模型 Key 生成导图与回答，向量走 OpenAI 兼容 `/embeddings`：需要 `EMBED_API_KEY`（以及可选的 `EMBED_BASE_URL`、`EMBED_MODEL` 默认 SiliconFlow `BAAI/bge-m3`、`EMBED_DIM` 默认 1024）。可选变量：`KB_DIR`（默认 `data/kb/`）、`KB_UPLOAD_MB`（默认 30）、`KB_TEXT_MAX`（默认 500000）、`KB_EMBED_BATCH`（默认 16）、`KB_MAP_INPUT_CHARS`（默认 12000）、`KB_VECTOR_BACKEND`（`auto` / `milvus` / `sqlite`，默认 `auto`）。Linux 服务器上由 `pymilvus` 提供 Milvus Lite 索引，落在 `data/kb/kb_milvus.db`，它只是从 SQLite 回填的可重建索引，删掉后下次检索会自动重建；Windows 或无 `pymilvus` 时自动回退 SQLite 暴力检索，不影响功能。没有 `EMBED_API_KEY` 时退化为纯关键词检索。
 
+MinerU 文档解析 `/mineru` 的「轻量解析」不需要 Key（按 IP 限流）；「精准解析」需要单独配置 `MINERU_API_KEY`（MinerU 控制台申请的 Token，只在服务端环境变量里，页面、前端和日志都不会拿到），可选 `MINERU_BASE_URL`（默认 `https://mineru.net`）、`MINERU_MAX_MB`（精准解析单文件上限，默认 200，范围 1–200）、`MINERU_ZIP_MAX_MB`（服务端拉取结果 ZIP 的内存上限，默认 200，范围 1–500）。上传的文档会经服务端转发给 MinerU 第三方解析，本机不保存原文；不配 Key 时页面只开放轻量解析并提示原因。
+
 具体变量名以 `.env.example` 为准。本文档不记录任何真实 Key。
 
 ## 5. 发布流程
