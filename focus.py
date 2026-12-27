@@ -47,6 +47,7 @@ ACTUAL_MAX = 1440
 BREAK_MAX = 60
 SOURCE_TOOLS = ('goal-split', 'reading-practice', 'kanban')
 KANBAN_SOURCE_MAX = 20
+KANBAN_TODAY_MAX = 100
 TS_RE = re.compile(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$')
 
 
@@ -377,6 +378,57 @@ def _kanban_sources(user: str) -> list:
     return items[:KANBAN_SOURCE_MAX]
 
 
+def _kanban_today_sources(user: str) -> list:
+    """严格取任务日期是今天的看板任务，待办 / 进行中 / 已完成都返回。
+
+    供悬浮专注面板使用：用户自己从当天所有任务里选一条，已完成的也能选，
+    开始后不会把已完成任务改回去，保存时只累计专注时长。
+    """
+    import kanban  # 延迟导入：kanban 不反向依赖 focus
+
+    rows = storage.list_records('kanban', user, kanban.LIST_MAX)
+    today = _today()
+    labels = dict(kanban.STATUSES)
+    status_rank = {'doing': 0, 'todo': 1, 'done': 2}
+    pri_rank = {'high': 0, 'normal': 1, 'low': 2}
+    items = []
+    for row in rows:
+        task = kanban._out(row)
+        if (task.get('day') or '') != today:
+            continue
+        due = task.get('due') or ''
+        overdue = 0
+        if due and due < today and task['status'] != 'done':
+            try:
+                overdue = max(0, (date.fromisoformat(today) - date.fromisoformat(due)).days)
+            except ValueError:
+                overdue = 0
+        items.append({
+            'tool': 'kanban',
+            'id': task['id'],
+            'task': task['title'] or '（这条任务没写名字）',
+            'note': task['note'],
+            'min': 0,           # 看板没有预估时长，前端保留用户已选的分钟
+            'status': task['status'],
+            'status_label': labels.get(task['status'], '待办'),
+            'priority': task['priority'],
+            'day': task['day'],
+            'due': due,
+            'overdue': overdue,
+            'focus_min': task['focusMin'],
+            'focus_count': task['focusCount'],
+            'focus_at': task['focusAt'],
+            '_st': status_rank.get(task['status'], 9),
+            '_pri': pri_rank.get(task['priority'], 1),
+        })
+
+    items.sort(key=lambda x: (x['_st'], x['_pri'], x['due'] or '9999-12-31', -int(x['id'] or 0)))
+    for item in items:
+        item.pop('_st', None)
+        item.pop('_pri', None)
+    return items[:KANBAN_TODAY_MAX]
+
+
 # =============================================================
 # 路由
 # =============================================================
@@ -401,10 +453,11 @@ def focus_status(request: Request) -> JSONResponse:
 
 
 @router.get('/focus/api/sources')
-def focus_sources(request: Request) -> JSONResponse:
+def focus_sources(request: Request, kanban: str = '') -> JSONResponse:
     user = _user(request)
     try:
-        items = _goal_sources(user) + _kanban_sources(user)
+        boards = _kanban_today_sources(user) if kanban == 'today' else _kanban_sources(user)
+        items = _goal_sources(user) + boards
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'items': [], 'message': str(exc)}, status_code=503)
     return JSONResponse({'ok': True, 'items': items})

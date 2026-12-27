@@ -1104,7 +1104,7 @@ class DocsApiTest(_ApiCase):
         self.assertNotIn('<h3>基于导图提问</h3>', html)
         for needle in ('echarts.min.js', 'auth-guard.js', 'kb.css', 'kb.js',
                        'kb.css?v=57', 'kb.js?v=62', 'voice.js?v=2',
-                       'focus-widget.js?v=5', 'id="kbFocusDock"',
+                       'focus-widget.js?v=7', 'id="kbFocusDock"',
                        '/static/realtime-call.js?v=1',
                        'id="kbSideTop"', 'id="kbSideTabUpload"', 'id="kbSideTabFiles"',
                        'id="kbSidePaneUpload"', 'id="kbSidePaneFiles"',

@@ -93,6 +93,11 @@ class _ApiCase(_EnvCase):
         self.assertEqual(resp.status_code, 200, resp.text)
         return resp.json()['items']
 
+    def _today_sources(self):
+        resp = self.client.get('/focus/api/sources?kanban=today')
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()['items']
+
 
 class SourceTest(_ApiCase):
     def test_goal_and_kanban_items_carry_tool(self):
@@ -150,6 +155,41 @@ class SourceTest(_ApiCase):
         items = [it for it in self._sources() if it['tool'] == 'kanban']
         self.assertEqual([it['id'] for it in items],
                          [overdue['id'], due_today['id'], backlog['id'], high['id'], low['id']])
+
+    def test_today_scope_includes_all_statuses_and_strict_day(self):
+        todo = self._task(title='今天待办', day=_day(0))
+        doing = self._task(title='今天进行', day=_day(0))
+        start = self.client.post('/kanban/api/tasks/%d/start' % doing['id'])
+        self.assertEqual(start.status_code, 200, start.text)
+        done = self._task(title='今天完成', day=_day(0), status='done')
+        self._task(title='明天', day=_day(1))
+        self._task(title='昨天', day=_day(-1))
+        storage.add_record('kanban', 'u1', '没写日期', {
+            'status': 'todo', 'priority': 'normal', 'day': '', 'due': _day(0),
+        })
+        storage.add_record('goal-split', 'u1', '季度复盘', {
+            'statement': '季度复盘',
+            'actions': [{'id': 'a1', 'text': '写提纲', 'on': _day(0), 'min': 30}],
+        })
+
+        items = self._today_sources()
+        boards = [it for it in items if it['tool'] == 'kanban']
+        # 只有 day == 今天的三条，进行中排最前，完成的排最后；目标和未写日期的不混进来
+        self.assertEqual([it['id'] for it in boards], [doing['id'], todo['id'], done['id']])
+        self.assertEqual([it['status'] for it in boards], ['doing', 'todo', 'done'])
+        self.assertEqual([it['status_label'] for it in boards], ['进行中', '待办', '已完成'])
+        self.assertEqual(boards[2]['task'], '今天完成')
+        goals = [it for it in items if it['tool'] == 'goal-split']
+        self.assertEqual(len(goals), 1)
+
+    def test_today_scope_carries_focus_totals_for_done_tasks(self):
+        task = self._task(title='今天完成', day=_day(0), status='done')
+        self._save(task['id'], actual_min=30)
+        board = [it for it in self._today_sources() if it['tool'] == 'kanban'][0]
+        self.assertEqual(board['id'], task['id'])
+        self.assertEqual(board['focus_min'], 30)
+        self.assertEqual(board['focus_count'], 1)
+        self.assertEqual(board['status'], 'done')
 
 
 class SaveTest(_ApiCase):

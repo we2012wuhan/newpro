@@ -212,6 +212,19 @@
     return toolOf(src) === 'kanban' ? !!src.id : !!(src.rid && src.aid);
   }
 
+  var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1';
+
+  function notifyKanban(reason) {
+    var detail = { origin: 'focus', reason: reason || '', at: Date.now() };
+    try {
+      localStorage.setItem(KANBAN_SYNC_KEY, JSON.stringify({
+        origin: detail.origin, reason: detail.reason, at: detail.at, nonce: Math.random()
+      }));
+    } catch (e) { /* 隐私模式忽略 */ }
+    try { document.dispatchEvent(new CustomEvent('tb-kanban-changed', { detail: detail })); }
+    catch (e) { /* 老浏览器 */ }
+  }
+
   function setSource(item) {
     S.source = item || null;
     if (item) {
@@ -588,7 +601,9 @@
         method: 'POST',
         credentials: 'same-origin',
         keepalive: true
-      }).catch(function () {});
+      }).then(function (r) { return r.json().catch(function () { return null; }); })
+        .then(function (d) { if (d && d.ok && d.changed) { notifyKanban('focus-start'); } })
+        .catch(function () {});
     }
     S.source = null;
     history.replaceState(null, '', '/focus');
@@ -785,6 +800,7 @@
       S.nextStep = savedNext;
       clearActive();
       showSaved(run, actual, wb, !!d.duplicate);
+      if (srcTool === 'kanban') { notifyKanban('focus-save'); }
       loadSources();
     }).catch(function () {
       S.saveBusy = false;
@@ -1137,6 +1153,13 @@
     });
     window.addEventListener('pageshow', function (e) {
       if (e.persisted) { tick(); }
+    });
+    document.addEventListener('tb-kanban-changed', function (e) {
+      if (e && e.detail && e.detail.origin === 'focus') { return; }
+      loadSources();
+    });
+    window.addEventListener('storage', function (e) {
+      if (e.key === KANBAN_SYNC_KEY) { loadSources(); }
     });
     document.addEventListener('pointerdown', unlockAudio, { passive: true });
   }

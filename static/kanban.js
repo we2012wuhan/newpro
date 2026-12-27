@@ -33,6 +33,20 @@
   var busy = {};
   var toastTimer = null;
   var selectedDay = initialDay();
+  var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1';
+  var refreshTimer = null;
+  var refreshing = false;
+
+  function notifyKanban(reason) {
+    var detail = { origin: 'kanban', reason: reason || '', at: Date.now() };
+    try {
+      localStorage.setItem(KANBAN_SYNC_KEY, JSON.stringify({
+        origin: detail.origin, reason: detail.reason, at: detail.at, nonce: Math.random()
+      }));
+    } catch (e) { /* 隐私模式忽略 */ }
+    try { document.dispatchEvent(new CustomEvent('tb-kanban-changed', { detail: detail })); }
+    catch (e) { /* 老浏览器 */ }
+  }
 
   newBtn.disabled = true;
   syncDayUI();
@@ -425,6 +439,7 @@
       delete busy[task.id];
       replaceTask(data.item);
       render();
+      notifyKanban('move');
       toast('已移到「' + labelOf(status) + '」');
     }).catch(function (err) {
       delete busy[task.id];
@@ -499,6 +514,7 @@
     api('/kanban/api/tasks/' + task.id, { method: 'DELETE' }).then(function () {
       tasks = tasks.filter(function (t) { return t.id !== task.id; });
       render();
+      notifyKanban('delete');
       toast('已删除');
     }).catch(function (err) {
       btn.disabled = false;
@@ -523,6 +539,22 @@
     board.appendChild(box);
   }
 
+  function applyData(data) {
+    meta.statuses = Array.isArray(data.statuses) ? data.statuses : [];
+    meta.priorities = Array.isArray(data.priorities) ? data.priorities : [];
+    meta.titleMax = data.titleMax || 120;
+    meta.noteMax = data.noteMax || 1000;
+    meta.limit = data.limit || 500;
+    tasks = Array.isArray(data.items) ? data.items : [];
+    order = meta.statuses.map(function (s) { return s.k; });
+    fTitle.maxLength = meta.titleMax;
+    fNote.maxLength = meta.noteMax;
+    fillSelects();
+    newBtn.disabled = false;
+    syncDayUI();
+    render();
+  }
+
   function load() {
     board.textContent = '';
     var loading = document.createElement('div');
@@ -530,22 +562,27 @@
     loading.textContent = '加载中……';
     board.appendChild(loading);
     api('/kanban/api/tasks').then(function (data) {
-      meta.statuses = Array.isArray(data.statuses) ? data.statuses : [];
-      meta.priorities = Array.isArray(data.priorities) ? data.priorities : [];
-      meta.titleMax = data.titleMax || 120;
-      meta.noteMax = data.noteMax || 1000;
-      meta.limit = data.limit || 500;
-      tasks = Array.isArray(data.items) ? data.items : [];
-      order = meta.statuses.map(function (s) { return s.k; });
-      fTitle.maxLength = meta.titleMax;
-      fNote.maxLength = meta.noteMax;
-      fillSelects();
-      newBtn.disabled = false;
-      syncDayUI();
-      render();
+      applyData(data);
     }).catch(function (err) {
       showBoardError(err.message);
     });
+  }
+
+  // 本页 / 专注面板 / 其他标签页改过任务后，静默重拉，不打断当前选中的日期
+  function refresh() {
+    if (refreshing) { return; }
+    refreshing = true;
+    api('/kanban/api/tasks').then(function (data) {
+      refreshing = false;
+      applyData(data);
+    }).catch(function () {
+      refreshing = false;
+    });
+  }
+
+  function scheduleRefresh() {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(refresh, 250);
   }
 
   newBtn.addEventListener('click', function () { openEditor(null, 'todo'); });
@@ -605,12 +642,27 @@
       else { tasks.unshift(data.item); }
       editor.close();
       render();
+      notifyKanban(wasEditing ? 'edit' : 'create');
       toast(wasEditing ? '已保存' : '已新建');
     }).catch(function (err) {
       saveBtn.disabled = false;
       saveBtn.textContent = '保存';
       showFormError(err.message);
     });
+  });
+
+  document.addEventListener('tb-kanban-changed', function (e) {
+    if (e && e.detail && e.detail.origin === 'kanban') { return; }
+    scheduleRefresh();
+  });
+  window.addEventListener('storage', function (e) {
+    if (e.key === KANBAN_SYNC_KEY) { scheduleRefresh(); }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { scheduleRefresh(); }
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) { scheduleRefresh(); }
   });
 
   load();

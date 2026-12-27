@@ -37,6 +37,7 @@
   var PREFS_KEY = 'tb_focus_prefs_v1';
   var KB_POS_KEY = 'tb_kb_focus_pos_v1';
   var POS_KEY = 'tb_focus_pos_v1';   // 全局旋钮在视口里的相对位置 {x, y}（0~1）
+  var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1';  // 看板 / 专注跨标签页刷新通知
   var RING_LEN = 182.21;
   var MIN_PRESETS = [15, 25, 45, 60];
   var BREAK_PRESETS = [0, 3, 5, 10];
@@ -66,6 +67,7 @@
   var globalPos = null; // 全局旋钮在视口里的相对位置 {x, y}（0~1）
   var globalDrag = null; // 全局旋钮拖动中的指针状态
   var suppressDockClick = false;
+  var kanbanSyncTimer = null;
 
   /* ---------------- 小工具 ---------------- */
   function $(id) { return shadow ? shadow.getElementById(id) : null; }
@@ -276,16 +278,28 @@
     savePrefs();
 
     if (S.source && task !== S.source.task) {
+      var wasBoardSrc = toolOf(S.source) === 'kanban';
       S.source = null;
-      el.setupMsg.textContent = '任务改过了，已取消和目标动作的关联。';
+      el.setupMsg.textContent = wasBoardSrc
+        ? '任务改过了，已取消和看板任务的关联。'
+        : '任务改过了，已取消和目标动作的关联。';
       el.setupMsg.className = 'msg';
     }
-    var source = S.source ? {
+    var source = S.source ? (toolOf(S.source) === 'kanban' ? {
+      tool: 'kanban',
+      id: parseInt(S.source.id, 10) || 0,
+      task: S.source.task,
+      day: S.source.day || '',
+      status: S.source.status || 'todo',
+      status_label: S.source.status_label || '',
+      due: S.source.due || ''
+    } : {
+      tool: 'goal-split',
       rid: S.source.rid,
       aid: S.source.aid,
       task: S.source.task,
       goal_title: S.source.goal_title || ''
-    } : null;
+    }) : null;
 
     S.run = {
       v: 1,
@@ -309,6 +323,33 @@
     };
     saveActive();
     S.source = null;
+    if (source && source.tool === 'kanban' && source.id) {
+      // 开始专注就把看板任务挪到「进行中」；已完成的任务不会回退，失败也不影响计时
+      fetch('/kanban/api/tasks/' + encodeURIComponent(source.id) + '/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true
+      }).then(function (r) { return r.json().catch(function () { return null; }); })
+        .then(function (d) {
+          if (!d || !d.ok) { return; }
+          var st = (d.item && d.item.status) || 'doing';
+          var sl = st === 'doing' ? '进行中' : (st === 'done' ? '已完成' : '待办');
+          if (S.run && S.run.source && String(S.run.source.id) === String(source.id)) {
+            S.run.source.status = st;
+            S.run.source.status_label = sl;
+            saveActive();
+          }
+          for (var i = 0; i < S.sources.length; i++) {
+            var it = S.sources[i];
+            if (toolOf(it) === 'kanban' && String(it.id) === String(source.id)) {
+              it.status = st;
+              it.status_label = sl;
+            }
+          }
+          if (d.changed) { notifyKanban('focus-start'); }
+        })
+        .catch(function () {});
+    }
     el.intrForm.hidden = true;
     el.intrIn.value = '';
     unlockAudio();
@@ -372,6 +413,8 @@
 
     var actual = actualOf(run);
     var status = run.status === 'abandoned' ? 'abandoned' : 'completed';
+    var src = run.source;
+    var srcTool = src ? toolOf(src) : '';
     var payload = {
       task: run.task,
       intent: run.intent || '',
@@ -379,17 +422,17 @@
       planned_min: run.plannedMin,
       actual_min: actual,
       break_min: run.breakMin || 0,
-      source_tool: (run.source && run.source.rid) ? 'goal-split' : '',
-      source_id: (run.source && run.source.rid) || 0,
-      source_action_id: (run.source && run.source.aid) || '',
-      source_title: (run.source && (run.source.goal_title || run.source.task)) || '',
+      source_tool: srcTool,
+      source_id: src ? (srcTool === 'kanban' ? (src.id || 0) : (src.rid || 0)) : 0,
+      source_action_id: srcTool === 'goal-split' ? (src.aid || '') : '',
+      source_title: src ? (src.goal_title || src.task || '') : '',
       interruptions: run.interruptions || [],
       note: el.noteIn.value || '',
       next_step: el.nextIn.value || '',
       started_at: toSql(run.startedAt),
       ended_at: toSql(run.completedAt || Date.now()),
       client_id: run.id,
-      mark_done: !!(run.source && run.source.rid && el.markDone.checked && status === 'completed')
+      mark_done: !!(src && wbSource(src) && el.markDone.checked && status === 'completed')
     };
 
     fetch('/focus/api/sessions', {
@@ -422,6 +465,7 @@
       clearActive();
       S.view = 'saved';
       show('saved');
+      if (srcTool === 'kanban') { notifyKanban('focus-save'); }
       loadSources(true);
       say('这一段已保存，' + actual + ' 分钟。');
     }).catch(function () {
@@ -478,6 +522,7 @@
     el.intrList.innerHTML = '';
     S.view = 'setup';
     show('setup');
+    loadSources(true);
     if (next && finePointer()) { try { el.taskIn.focus(); } catch (e) {} }
   }
 
@@ -490,16 +535,74 @@
     el.nextIn.value = '';
     S.view = 'setup';
     show('setup');
+    loadSources(true);
     say('丢掉了，这一段没有进记录。');
   }
 
-  /* ---------------- 目标来源 ---------------- */
-  function sourceKey(it) { return String(it.rid) + ':' + String(it.aid); }
+  /* ---------------- 今天的看板任务 / 目标动作来源 ---------------- */
+  function toolOf(item) {
+    if (!item) { return ''; }
+    if (item.tool) { return item.tool; }
+    if (item.rid || item.aid) { return 'goal-split'; }
+    return item.id ? 'kanban' : '';
+  }
+
+  function sourceKey(it) {
+    var tool = toolOf(it);
+    if (tool === 'kanban' && it.id) { return 'kanban:' + it.id; }
+    if (tool === 'goal-split' && it.rid && it.aid) {
+      return 'goal-split:' + it.rid + ':' + it.aid;
+    }
+    return '';
+  }
+
+  function wbSource(src) {
+    if (!src) { return false; }
+    return toolOf(src) === 'kanban' ? !!src.id : !!(src.rid && src.aid);
+  }
+
+  function notifyKanban(reason) {
+    var detail = { origin: 'focus-widget', reason: reason || '', at: Date.now() };
+    try {
+      localStorage.setItem(KANBAN_SYNC_KEY, JSON.stringify({
+        origin: detail.origin, reason: detail.reason, at: detail.at, nonce: Math.random()
+      }));
+    } catch (e) { /* 隐私模式忽略 */ }
+    try { document.dispatchEvent(new CustomEvent('tb-kanban-changed', { detail: detail })); }
+    catch (e) { /* 老浏览器 */ }
+  }
+
+  function scheduleSourcesRefresh() {
+    clearTimeout(kanbanSyncTimer);
+    kanbanSyncTimer = setTimeout(function () { loadSources(true); }, 250);
+  }
+
+  function mergeBoardMeta(src) {
+    if (!src || toolOf(src) !== 'kanban' || !src.id) { return false; }
+    for (var i = 0; i < S.sources.length; i++) {
+      var it = S.sources[i];
+      if (toolOf(it) === 'kanban' && String(it.id) === String(src.id)) {
+        var changed = false;
+        if (it.status && it.status !== src.status) { src.status = it.status; changed = true; }
+        if (it.status_label) { src.status_label = it.status_label; }
+        src.focus_min = parseInt(it.focus_min, 10) || 0;
+        src.focus_count = parseInt(it.focus_count, 10) || 0;
+        return changed;
+      }
+    }
+    return false;
+  }
+
+  function syncBoardSources() {
+    var changed = mergeBoardMeta(S.source);
+    if (S.run && S.run.source) { changed = mergeBoardMeta(S.run.source) || changed; }
+    if (changed && S.run) { saveActive(); }
+  }
 
   function findSource(key) {
-    if (S.source && sourceKey(S.source) === key) { return S.source; }
+    if (key && S.source && sourceKey(S.source) === key) { return S.source; }
     for (var i = 0; i < S.sources.length; i++) {
-      if (sourceKey(S.sources[i]) === key) { return S.sources[i]; }
+      if (key && sourceKey(S.sources[i]) === key) { return S.sources[i]; }
     }
     return null;
   }
@@ -509,18 +612,21 @@
       renderSources();
       return;
     }
-    fetch('/focus/api/sources', { credentials: 'same-origin' })
+    fetch('/focus/api/sources?kanban=today', { credentials: 'same-origin' })
       .then(function (r) { return r.json().catch(function () { return null; }); })
       .then(function (d) {
+        var loaded = !!(d && d.ok && Array.isArray(d.items));
+        if (loaded) { S.sources = d.items; }
+        else if (!S.sourcesLoaded) { S.sources = []; }
         S.sourcesLoaded = true;
         S.sourcesAt = Date.now();
-        S.sources = (d && d.ok && Array.isArray(d.items)) ? d.items : [];
+        syncBoardSources();
         renderSources();
       })
       .catch(function () {
+        if (!S.sourcesLoaded) { S.sources = []; }
         S.sourcesLoaded = true;
         S.sourcesAt = Date.now();
-        S.sources = [];
         renderSources();
       });
   }
@@ -534,34 +640,87 @@
     sel.appendChild(o);
   }
 
+  function boardOptionLabel(it) {
+    var label = it.task || '看板任务';
+    var extra = [];
+    var fm = parseInt(it.focus_min, 10) || 0;
+    var fc = parseInt(it.focus_count, 10) || 0;
+    if (fc > 0) { extra.push(fm > 0 ? '已专注 ' + fm + ' 分钟' : '已专注 ' + fc + ' 段'); }
+    if (it.overdue > 0) { extra.push('逾期 ' + it.overdue + ' 天'); }
+    else if (it.due && it.status !== 'done') { extra.push('截止 ' + String(it.due).slice(5)); }
+    return label + (extra.length ? ' · ' + extra.join(' · ') : '');
+  }
+
+  function goalOptionLabel(it) {
+    var label = (it.task || '目标动作') + ' · ' + (it.min || 25) + ' 分钟';
+    if (it.overdue > 0) { label += ' · 逾期 ' + it.overdue + ' 天'; }
+    return label;
+  }
+
   function renderSources() {
     if (!el.srcSel) { return; }
     var cur = S.source ? sourceKey(S.source) : '';
-    el.srcSel.innerHTML = '';
+    el.srcSel.textContent = '';
     addOption(el.srcSel, '', '不关联，直接写一件要做的事', false, !cur);
     if (!S.sourcesLoaded) {
-      addOption(el.srcSel, '', '正在读取今天的目标动作…', true);
-    } else if (!S.sources.length && !S.source) {
-      addOption(el.srcSel, '', '今天没有到期的目标动作', true);
+      addOption(el.srcSel, '', '正在读取今天的看板任务…', true);
+      el.srcHint.hidden = true;
+      el.srcSel.value = '';
+      if (EMBED && S.open) { place(); }
+      return;
     }
+
     var seen = {};
+    var boards = [];
+    var goals = [];
     S.sources.forEach(function (it) {
       var k = sourceKey(it);
-      if (seen[k]) { return; }
+      if (!k || seen[k]) { return; }
       seen[k] = 1;
-      var label = (it.task || '目标动作') + ' · ' + (it.min || 25) + ' 分钟';
-      if (it.overdue > 0) { label += ' · 逾期 ' + it.overdue + ' 天'; }
-      addOption(el.srcSel, k, label, false, k === cur);
+      if (toolOf(it) === 'kanban') { boards.push({ key: k, item: it }); }
+      else if (toolOf(it) === 'goal-split') { goals.push({ key: k, item: it }); }
     });
+
+    var groups = [
+      { status: 'doing', name: '进行中' },
+      { status: 'todo', name: '待办' },
+      { status: 'done', name: '已完成' }
+    ];
+    groups.forEach(function (g) {
+      var list = boards.filter(function (b) { return b.item.status === g.status; });
+      if (!list.length) { return; }
+      var group = document.createElement('optgroup');
+      group.label = '看板任务 · ' + g.name + '（' + list.length + '）';
+      list.forEach(function (b) {
+        addOption(group, b.key, boardOptionLabel(b.item), false, b.key === cur);
+      });
+      el.srcSel.appendChild(group);
+    });
+    if (goals.length) {
+      var gGroup = document.createElement('optgroup');
+      gGroup.label = '目标动作（' + goals.length + '）';
+      goals.forEach(function (g) {
+        addOption(gGroup, g.key, goalOptionLabel(g.item), false, g.key === cur);
+      });
+      el.srcSel.appendChild(gGroup);
+    }
     if (S.source && !seen[cur]) {
-      addOption(el.srcSel, cur,
-        (S.source.task || '目标动作') + ' · ' + (S.source.min || 25) + ' 分钟', false, true);
+      addOption(el.srcSel, cur, (S.source.task || '当前关联') + '（当前关联）', false, true);
+    }
+    if (!boards.length && !goals.length && !S.source) {
+      addOption(el.srcSel, '', '今天看板还没有任务', true);
     }
     el.srcSel.value = cur;
 
-    if (S.sourcesLoaded && !S.sources.length && !S.source) {
+    el.srcHint.textContent = '';
+    if (!boards.length && !goals.length && !S.source) {
       el.srcHint.hidden = false;
-      el.srcHint.innerHTML = '今天没有到期动作，可以 <a href="/goal-split">去目标拆解器</a> 拆一条，或直接写任务。';
+      el.srcHint.appendChild(document.createTextNode('今天看板还没有任务，可以 '));
+      var link = document.createElement('a');
+      link.href = '/kanban';
+      link.textContent = '去任务看板';
+      el.srcHint.appendChild(link);
+      el.srcHint.appendChild(document.createTextNode(' 加一条，或直接写任务。'));
     } else {
       el.srcHint.hidden = true;
     }
@@ -575,7 +734,35 @@
     }
     var it = findSource(key);
     if (!it) { S.source = null; return; }
+    if (toolOf(it) === 'kanban') {
+      var id = parseInt(it.id, 10) || 0;
+      if (!id) { S.source = null; return; }
+      S.source = {
+        tool: 'kanban',
+        id: id,
+        task: clean(it.task, 120),
+        day: clean(it.day, 10),
+        status: clean(it.status, 16) || 'todo',
+        status_label: clean(it.status_label, 16),
+        due: clean(it.due, 10),
+        focus_min: parseInt(it.focus_min, 10) || 0,
+        focus_count: parseInt(it.focus_count, 10) || 0
+      };
+      el.taskIn.value = S.source.task;
+      el.intentIn.value = '';
+      if (S.source.status === 'done') {
+        el.setupMsg.textContent = '这条看板任务已经完成；保存后只会把专注时长记到它上面，不会改状态。';
+      } else if (S.source.status === 'doing') {
+        el.setupMsg.textContent = '已关联看板任务，它现在就在「进行中」。';
+      } else {
+        el.setupMsg.textContent = '已关联今天的看板任务，开始后会把它移到「进行中」。';
+      }
+      el.setupMsg.className = 'msg';
+      return;
+    }
+
     S.source = {
+      tool: 'goal-split',
       rid: it.rid,
       aid: it.aid,
       task: clean(it.task, 120),
@@ -605,6 +792,7 @@
     }
     var min = clamp(parseInt(a.min, 10) || 25, 5, 180);
     var src = {
+      tool: 'goal-split',
       rid: parseInt(a.rid, 10) || 0,
       aid: clean(a.aid, 24),
       task: clean(a.task, 120),
@@ -727,17 +915,34 @@
     el.saveMsg.className = 'msg';
     el.saveBtn.disabled = false;
 
-    if (run.source && run.source.rid && run.source.aid) {
+    var wbSrc = run.source;
+    if (wbSource(wbSrc)) {
+      var board = toolOf(wbSrc) === 'kanban';
+      var alreadyDone = board && wbSrc.status === 'done';
       el.wbBox.hidden = false;
-      el.markDone.disabled = bad;
-      el.markDone.checked = !bad && actual >= run.plannedMin * 0.8;
+      el.markDone.disabled = bad || alreadyDone;
+      el.markDone.checked = !bad && !alreadyDone && actual >= run.plannedMin * 0.8;
       var text;
-      if (bad) {
+      if (alreadyDone) {
+        text = bad
+          ? '这段按中断记录。' + (actual > 0
+            ? '这条看板任务已经完成，保存后仍会累计专注 +' + actual + ' 分钟。'
+            : '这条看板任务已经完成；不到 1 分钟，不会写回。')
+          : '这条看板任务已经完成；保存后累计专注 +' + actual + ' 分钟，不会改状态。';
+      } else if (board) {
+        if (bad) {
+          text = '这段按中断记录。' + (actual > 0
+            ? '已经坐过的 ' + actual + ' 分钟仍会计入这条看板任务的专注累计，但不会标完成。'
+            : '不到 1 分钟，不会写回看板。');
+        } else {
+          text = '把这条看板任务标为已完成（勾选后保存时同步看板）；同时累计专注 +' + actual + ' 分钟。';
+        }
+      } else if (bad) {
         text = '这段按中断记录。' + (actual > 0
           ? '已经坐过的 ' + actual + ' 分钟仍会写回目标，但不会把动作标成完成。'
           : '不到 1 分钟，不会写回目标。');
       } else {
-        text = '会写回「' + (run.source.goal_title || '目标') + '」里的这条动作：实际投入 +' + actual + ' 分钟。';
+        text = '会写回「' + (wbSrc.goal_title || '目标') + '」里的这条动作：实际投入 +' + actual + ' 分钟。';
       }
       el.wbText.textContent = text;
     } else {
@@ -755,10 +960,16 @@
 
     var hint = a.duplicate ? '这段之前已经保存过，没有重复记账。' : '已记 ' + a.actual + ' 分钟。';
     if (a.wb && a.wb.ok) {
-      hint += ' 已写回目标：实际投入 ' + (a.wb.actual || 0) + ' 分钟' +
-        (a.wb.done ? '，动作已标完成。' : '。');
+      if (toolOf(a.source) === 'kanban') {
+        hint += ' 已写回看板：累计 ' + (a.wb.focus_min || 0) + ' 分钟 / ' +
+          (a.wb.focus_count || 0) + ' 段' + (a.wb.done ? '，任务已标完成。' : '。');
+      } else {
+        hint += ' 已写回目标：实际投入 ' + (a.wb.actual || 0) + ' 分钟' +
+          (a.wb.done ? '，动作已标完成。' : '。');
+      }
     } else if (a.wb && a.wb.ok === false) {
-      hint += ' 目标没写成：' + (a.wb.message || '目标可能已经被删了') + '。';
+      var what = toolOf(a.source) === 'kanban' ? '看板任务' : '目标';
+      hint += ' ' + what + '没写成：' + (a.wb.message || '关联内容可能已经被删了') + '。';
     }
     if (a.nextStep) { hint += ' 下一段：' + a.nextStep; }
     el.savedHint.textContent = hint;
@@ -860,7 +1071,8 @@
       } else {
         show('setup');
       }
-      if (!S.sourcesLoaded) { loadSources(); }
+      if (S.view === 'setup') { loadSources(true); }
+      else if (!S.sourcesLoaded) { loadSources(); }
       unlockAudio();
       if (finePointer()) {
         setTimeout(function () {
@@ -1497,8 +1709,8 @@
   }
 
   function globalKnobSize() {
-    var w = (el.knob && el.knob.offsetWidth) ? el.knob.offsetWidth : 60;
-    return w || 60;
+    var w = (el.knob && el.knob.offsetWidth) ? el.knob.offsetWidth : 56;
+    return w || 56;
   }
 
   function globalMax() {
@@ -1688,7 +1900,8 @@
     /* 旋钮 */
     '.knob{position:relative;width:60px;height:60px;padding:0;border:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}',
     /* 全局模式：旋钮独立成 60px 方块，弹层 / 气泡相对旋钮定位，拖到哪都不挤动旋钮 */
-    '.fw-wrap:not(.embed){position:relative;width:60px;height:60px;display:block;line-height:0}',
+    '.fw-wrap:not(.embed){position:relative;width:56px;height:56px;display:block;line-height:0}',
+    '.fw-wrap:not(.embed) .knob{position:absolute;inset:0;width:56px;height:56px}',
     '.fw-wrap:not(.embed) .knob{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}',
     '.fw-wrap:not(.embed) .knob.dragging{cursor:grabbing}',
     '.fw-wrap:not(.embed) .knob.dragging .knob-face{transform:scale(1.04)}',
@@ -1719,32 +1932,32 @@
     '.fw-wrap.embed .knob{position:absolute;inset:0;width:56px;height:56px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}',
     '.fw-wrap.embed .knob.dragging{cursor:grabbing}',
     '.fw-wrap.embed .knob.dragging .knob-face{transform:scale(1.04)}',
-    '.fw-wrap.embed .kr-bg{stroke:rgba(226,68,58,.18);stroke-width:3}',
-    '.fw-wrap.embed .kr-fg{stroke-width:4;stroke:var(--fw-acc,#e2564a);filter:drop-shadow(0 2px 6px rgba(226,68,58,.35))}',
-    '.fw-wrap.embed .knob-face{inset:5px;background:radial-gradient(circle at 32% 25%,#fffaf9 0%,#fff0ed 45%,#ffe0da 100%);border:1px solid rgba(226,86,74,.25);box-shadow:0 8px 20px -8px rgba(226,68,58,.55),inset 0 1px 0 rgba(255,255,255,.6);color:#c9382d}',
-    '.fw-wrap.embed .knob-ico{font-size:21px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}',
-    '.fw-wrap.embed .knob-time{font-size:11.5px;font-weight:760;letter-spacing:-.03em;color:#c9382d;line-height:1;text-shadow:none}',
-    '.fw-wrap.embed .knob-time.small{font-size:10px}',
-    '.fw-wrap.embed .knob-badge{top:5px;right:5px;box-shadow:0 0 0 2px #fff}',
-    '.fw-wrap.embed .knob.idle .kr-fg{opacity:.5;filter:none;animation:none}',
+    '.fw-wrap .kr-bg{stroke:rgba(226,68,58,.18);stroke-width:3}',
+    '.fw-wrap .kr-fg{stroke-width:4;stroke:var(--fw-acc,#e2564a);filter:drop-shadow(0 2px 6px rgba(226,68,58,.35))}',
+    '.fw-wrap .knob-face{inset:5px;background:radial-gradient(circle at 32% 25%,#fffaf9 0%,#fff0ed 45%,#ffe0da 100%);border:1px solid rgba(226,86,74,.25);box-shadow:0 8px 20px -8px rgba(226,68,58,.55),inset 0 1px 0 rgba(255,255,255,.6);color:#c9382d}',
+    '.fw-wrap .knob-ico{font-size:21px;line-height:1;filter:drop-shadow(0 1px 1px rgba(0,0,0,.12))}',
+    '.fw-wrap .knob-time{font-size:11.5px;font-weight:760;letter-spacing:-.03em;color:#c9382d;line-height:1;text-shadow:none}',
+    '.fw-wrap .knob-time.small{font-size:10px}',
+    '.fw-wrap .knob-badge{top:5px;right:5px;box-shadow:0 0 0 2px #fff}',
+    '.fw-wrap .knob.idle .kr-fg{opacity:.5;filter:none;animation:none}',
     /* 专注中：红色渐变实心圆 + 白色时间 */
-    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-face{background:radial-gradient(circle at 32% 25%,#ff8f80 0%,#f25448 45%,#d6382c 100%);border-color:rgba(255,255,255,.35);color:#fff;box-shadow:0 10px 24px -6px rgba(226,68,58,.72),inset 0 1px 0 rgba(255,255,255,.38),inset 0 -5px 10px rgba(130,20,14,.25)}',
-    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.22)}',
-    '.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:fwPulse 2.2s ease-in-out infinite}',
+    '.fw-wrap .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-face{background:radial-gradient(circle at 32% 25%,#ff8f80 0%,#f25448 45%,#d6382c 100%);border-color:rgba(255,255,255,.35);color:#fff;box-shadow:0 10px 24px -6px rgba(226,68,58,.72),inset 0 1px 0 rgba(255,255,255,.38),inset 0 -5px 10px rgba(130,20,14,.25)}',
+    '.fw-wrap .knob:not(.idle):not(.paused):not(.done):not(.brk) .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.22)}',
+    '.fw-wrap .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:fwPulse 2.2s ease-in-out infinite}',
     '@keyframes fwPulse{0%,100%{filter:drop-shadow(0 2px 6px rgba(226,68,58,.35))}50%{filter:drop-shadow(0 3px 12px rgba(226,68,58,.75))}}',
     /* 暂停：琥珀色 */
-    '.fw-wrap.embed .knob.paused .knob-face{background:radial-gradient(circle at 32% 25%,#ffd58a,#f0a430 50%,#d28018);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(217,150,46,.65),inset 0 1px 0 rgba(255,255,255,.4)}',
-    '.fw-wrap.embed .knob.paused .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
-    '.fw-wrap.embed .knob.paused .kr-fg{stroke:#e09a25;filter:none;animation:none}',
+    '.fw-wrap .knob.paused .knob-face{background:radial-gradient(circle at 32% 25%,#ffd58a,#f0a430 50%,#d28018);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(217,150,46,.65),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap .knob.paused .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap .knob.paused .kr-fg{stroke:#e09a25;filter:none;animation:none}',
     /* 到点 / 待保存：绿色 */
-    '.fw-wrap.embed .knob.done .knob-face{background:radial-gradient(circle at 32% 25%,#8fe0b6,#34b377 55%,#21855a);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(40,160,110,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
-    '.fw-wrap.embed .knob.done .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
-    '.fw-wrap.embed .knob.done .kr-fg{stroke:#34b377;filter:none;animation:none}',
+    '.fw-wrap .knob.done .knob-face{background:radial-gradient(circle at 32% 25%,#8fe0b6,#34b377 55%,#21855a);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(40,160,110,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap .knob.done .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap .knob.done .kr-fg{stroke:#34b377;filter:none;animation:none}',
     /* 休息：蓝色 */
-    '.fw-wrap.embed .knob.brk .knob-face{background:radial-gradient(circle at 32% 25%,#8fc4ff,#3f86e0 55%,#2766bd);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(50,120,210,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
-    '.fw-wrap.embed .knob.brk .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
-    '.fw-wrap.embed .knob.brk .knob-ico{font-size:19px}',
-    '.fw-wrap.embed .knob.brk .kr-fg{stroke:#3f86e0;filter:none;animation:none}',
+    '.fw-wrap .knob.brk .knob-face{background:radial-gradient(circle at 32% 25%,#8fc4ff,#3f86e0 55%,#2766bd);border-color:rgba(255,255,255,.4);color:#fff;box-shadow:0 10px 24px -6px rgba(50,120,210,.6),inset 0 1px 0 rgba(255,255,255,.4)}',
+    '.fw-wrap .knob.brk .knob-time{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}',
+    '.fw-wrap .knob.brk .knob-ico{font-size:19px}',
+    '.fw-wrap .knob.brk .kr-fg{stroke:#3f86e0;filter:none;animation:none}',
     /* 弹层 / 提示气泡锚定在红圈上方（空间不够时翻到下方、靠右时右边对齐） */
     '.fw-wrap.embed .panel{position:absolute;left:0;right:auto;bottom:calc(100% + 9px);top:auto;z-index:3;width:min(344px,calc(100vw - 24px));max-height:min(62vh,540px)}',
     '.fw-wrap.embed.align-right .panel{left:auto;right:0}',
@@ -1752,7 +1965,7 @@
     '.fw-wrap.embed .bubble{position:absolute;left:0;bottom:calc(100% + 9px);z-index:2}',
     '.fw-wrap.embed.align-right .bubble{left:auto;right:0}',
     '.fw-wrap.embed.below .bubble{bottom:auto;top:calc(100% + 9px)}',
-    '@media (prefers-reduced-motion:reduce){.fw-wrap.embed .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:none}}',
+    '@media (prefers-reduced-motion:reduce){.fw-wrap .knob:not(.idle):not(.paused):not(.done):not(.brk) .kr-fg{animation:none}}',
     '.bubble{max-width:190px;padding:6px 10px;border-radius:10px;border:0;background:#23262f;color:#fff;font-family:inherit;font-size:11px;line-height:1.45;box-shadow:0 12px 30px -14px rgba(0,0,0,.7);cursor:pointer;animation:fwIn .16s ease-out}',
     /* 面板 */
     '.panel{width:344px;max-height:min(74vh,660px);display:flex;flex-direction:column;background:var(--tb-menu-bg,#fff);border:1px solid var(--tb-line,#e4e9f1);border-radius:18px;box-shadow:0 26px 68px -30px rgba(15,23,42,.55);overflow:hidden;animation:fwIn .16s ease-out}',
@@ -1850,7 +2063,7 @@
     '<div class="p-body">',
     // 准备
     '<div class="view" id="setupView">',
-    '<label class="fld"><span class="lb">关联今天的动作 <em>可选</em></span><select id="srcSel"></select></label>',
+    '<label class="fld"><span class="lb">关联今天的任务 <em>可选</em></span><select id="srcSel"></select></label>',
     '<div class="src-hint" id="srcHint" hidden></div>',
     '<label class="fld"><span class="lb">这段时间做什么 <em>必填</em></span><input id="taskIn" type="text" maxlength="120" placeholder="例：录一段 3 分钟自我介绍"></label>',
     '<label class="fld"><span class="lb">做完想拿到什么 <em>可选</em></span><input id="intentIn" type="text" maxlength="200" placeholder="例：一个能发出去的 mp3"></label>',
@@ -1859,7 +2072,7 @@
     '<div class="row"><label class="mini-sel"><span>结束后休息</span><select id="breakSel"></select></label>',
     '<button class="btn primary" id="startBtn" type="button">开始专注</button></div>',
     '<p class="msg" id="setupMsg"></p>',
-    '<p class="tip" id="setupTip">计时按时间戳算，切页、刷新都不会少走。保存后实际分钟会写回目标动作。</p>',
+    '<p class="tip" id="setupTip">计时按时间戳算，切页、刷新都不会少走。保存后实际分钟会写回关联的目标动作或看板任务。</p>',
     '</div>',
     // 计时
     '<div class="view" id="runView" hidden>',
@@ -1989,9 +2202,12 @@
       // 深链只带了目标、没带动作文字时，第一次输入就把动作文字补上
       if (!S.source.task) { S.source.task = value; return; }
       if (value !== S.source.task) {
+        var wasBoard = toolOf(S.source) === 'kanban';
         S.source = null;
         renderSources();
-        el.setupMsg.textContent = '任务改过了，已取消和目标动作的关联。';
+        el.setupMsg.textContent = wasBoard
+          ? '任务改过了，已取消和看板任务的关联。'
+          : '任务改过了，已取消和目标动作的关联。';
         el.setupMsg.className = 'msg';
       }
     });
@@ -2036,7 +2252,13 @@
       if (e && e.detail && e.detail.open && S.open) { setOpen(false); }
     });
 
+    document.addEventListener('tb-kanban-changed', function (e) {
+      if (e && e.detail && e.detail.origin === 'focus-widget') { return; }
+      scheduleSourcesRefresh();
+    });
+
     W.addEventListener('storage', function (e) {
+      if (e.key === KANBAN_SYNC_KEY) { scheduleSourcesRefresh(); return; }
       if (e.key && [ACTIVE_KEY, BREAK_KEY, PREFS_KEY].indexOf(e.key) === -1) { return; }
       loadPrefs();
       syncFromStorage();
@@ -2058,6 +2280,7 @@
         syncFromStorage();
         show(S.view);
         tick();
+        scheduleSourcesRefresh();
       }
     });
     // 页面关闭 / 跳转时置顶小窗跟着走（Document PiP 本身也会随 opener 关闭）
@@ -2067,7 +2290,10 @@
       pipWin = null;
     });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { tick(); }
+      if (!document.hidden) {
+        tick();
+        if (S.open) { scheduleSourcesRefresh(); }
+      }
     });
     window.addEventListener('resize', place);
     window.addEventListener('tbthemechange', applyAccent);
@@ -2101,7 +2327,7 @@
     cache();
     bind();
     if (pipSupported()) {
-      el.setupTip.textContent = '计时按时间戳算，切页、刷新都不会少走。开始后点右上角「浮窗」，浏览器最小化也能看到。保存后实际分钟会写回目标动作。';
+      el.setupTip.textContent = '计时按时间戳算，切页、刷新都不会少走。开始后点右上角「浮窗」，浏览器最小化也能看到。保存后实际分钟会写回关联的目标动作或看板任务。';
     }
     applyAccent();
     if (EMBED) {
