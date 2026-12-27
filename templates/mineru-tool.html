@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>MinerU 文档解析</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/mineru-tool.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="mark">MU</div>
+      <div class="brand-text">
+        <div class="ttl">MinerU 文档解析</div>
+        <div class="sub">上传 PDF / 扫描件 / Office / 图片 → 调用 MinerU API 解析成 Markdown</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="tb-mount" id="themeMount"></span>
+      <a class="back" href="/">← 返回工具箱</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav class="tabs" id="modeTabs" role="tablist" aria-label="解析模式">
+    <button class="tab is-on" type="button" role="tab" data-mode="agent" aria-selected="true">轻量解析（免 Token）</button>
+    <button class="tab" type="button" role="tab" data-mode="standard" aria-selected="false">精准解析（需 Token）</button>
+    <span class="svc" id="svcStatus">正在读取服务配置…</span>
+  </nav>
+
+  <section class="work-card">
+    <div class="panel-head">
+      <div class="panel-titles">
+        <div class="panel-title" id="modeTitle">轻量解析（免 Token）</div>
+        <div class="panel-desc" id="modeDesc">上传一个文件，由 MinerU 云端接口解析成 Markdown。轻量解析无需 Token、按 IP 限频，单个文件不超过 10 MB、最多 20 页，输出 Markdown。</div>
+      </div>
+    </div>
+
+    <div class="warn" id="tokenWarn" hidden>服务端还没有配置 <code>MINERU_API_KEY</code>，精准解析暂不可用。请在 <code>.env</code> 里填好并重启服务后再试；也可以先切回「轻量解析（免 Token）」。</div>
+
+    <div class="dropzone" id="dropZone" tabindex="0" role="button" aria-label="选择或拖入要解析的文件">
+      <input type="file" id="fileInput" hidden>
+      <div class="dz-ico" aria-hidden="true">📄</div>
+      <div class="dz-main" id="dropMain">把文件拖到这里，或点击选择文件</div>
+      <div class="dz-sub" id="dropSub">支持 PDF、图片、Word / PPT / Excel；轻量解析单个文件不超过 10 MB</div>
+    </div>
+
+    <div class="file-card" id="fileInfo" hidden>
+      <div class="file-ico" aria-hidden="true">📎</div>
+      <div class="file-text">
+        <div class="file-name" id="fileName"></div>
+        <div class="file-meta" id="fileMeta"></div>
+      </div>
+      <div class="file-actions">
+        <button class="mini-btn" id="btnPickFile" type="button">换一个</button>
+        <button class="mini-btn" id="btnClearFile" type="button">移除</button>
+      </div>
+    </div>
+
+    <div class="options">
+      <label class="opt" id="optModel">解析模型
+        <select id="modelSel" aria-label="解析模型"></select>
+      </label>
+      <label class="opt">文档语言
+        <select id="langSel" aria-label="文档语言"></select>
+      </label>
+      <label class="opt">页码范围
+        <input type="text" id="pageRange" maxlength="80" autocomplete="off" spellcheck="false" placeholder="留空=全部">
+      </label>
+    </div>
+    <div class="options toggles">
+      <label class="chk"><input type="checkbox" id="optOcr"><span>OCR 识别扫描件</span></label>
+      <label class="chk"><input type="checkbox" id="optFormula" checked><span>公式识别</span></label>
+      <label class="chk"><input type="checkbox" id="optTable" checked><span>表格识别</span></label>
+      <span class="opt-tip" id="optTip">语言、OCR、公式、表格选项主要对 PDF 生效。</span>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn primary" id="btnParse" type="button">开始解析</button>
+      <button class="btn orange" id="btnStopWait" type="button" hidden>停止等待</button>
+    </div>
+
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+
+    <div class="err" id="errBox" hidden role="alert">
+      <span class="err-ico" aria-hidden="true">!</span>
+      <span class="err-text" id="errText"></span>
+      <button class="mini-btn" id="btnRetryResult" type="button" hidden>重新获取结果</button>
+    </div>
+
+    <div class="progress" id="progressBox" hidden>
+      <div class="prog-top">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="prog-text" id="progText">正在提交…</span>
+        <span class="prog-time" id="progTime"></span>
+      </div>
+      <div class="prog-bar is-indet" id="progBar"><span id="progFill"></span></div>
+      <div class="prog-detail" id="progDetail"></div>
+    </div>
+
+    <div class="result" id="resultBox" hidden>
+      <div class="result-head">
+        <span class="result-title">解析结果<span class="result-meta" id="resultMeta"></span></span>
+        <span class="result-tools" id="resultTools">
+          <span class="seg" id="viewSeg" role="group" aria-label="结果显示方式">
+            <button type="button" data-view="preview" class="on">预览</button>
+            <button type="button" data-view="raw">Markdown</button>
+          </span>
+          <button class="mini-btn" id="btnCopy" type="button">复制 Markdown</button>
+          <button class="mini-btn" id="btnDownload" type="button">下载 .md</button>
+          <a class="mini-btn" id="btnZip" target="_blank" rel="noopener" hidden>完整 ZIP</a>
+          <button class="mini-btn" id="btnNew" type="button">解析新文件</button>
+        </span>
+      </div>
+      <div class="md-body" id="mdPreview"></div>
+      <pre class="md-raw" id="mdRaw" hidden></pre>
+    </div>
+  </section>
+
+  <div class="foot-note">点击「开始解析」后，文件会发送到 MinerU（mineru.net）云端服务解析；除你主动提交外不会上传内容。解析任务在云端进行，解析期间可以离开页面，24 小时内回到本页会自动继续查看；结果只展示在当前页面，不写入数据库。</div>
+</main>
+
+<script src="/static/mineru-tool.js?v=1"></script>
+<script src="/static/quick-ai.js?v=2" defer></script>
+<script src="/static/fish-mascot.js?v=3" defer></script>
+<script src="/static/focus-widget.js" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>
