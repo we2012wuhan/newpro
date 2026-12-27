@@ -290,6 +290,12 @@ app.include_router(judgement_trainer_router)
 from sdd_decomposer import router as sdd_decomposer_router  # noqa: E402
 app.include_router(sdd_decomposer_router)
 
+# 附加功能：JSON 小工具（解析 / 格式化 / 着色 / 折叠视图 / 压缩转义 / Unicode 互转 /
+# JSON↔XML / 生成实体 / JSON 对比，纯前端本地处理，草稿记在浏览器 localStorage）
+# 浏览器访问 http://127.0.0.1:8000/json-tool 即可使用。
+from json_tool import router as json_tool_router  # noqa: E402
+app.include_router(json_tool_router)
+
 # 附加功能：苏格拉底提问（写下一句结论 -> 六类问题追问到底 -> 汇成一份复盘，
 # 出题优先走大模型，没配 Key 时自动用内置题库）
 # 浏览器访问 http://127.0.0.1:8000/socratic 即可使用。

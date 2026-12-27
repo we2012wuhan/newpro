@@ -95,6 +95,9 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-sl .go{background:linear-gradient(135deg,#64748b,#334155);box-shadow:0 8px 20px rgba(100,116,139,.35)}
 .tool.t-sc:hover{border-color:rgba(45,212,191,.55);box-shadow:0 24px 52px rgba(15,118,110,.28)}
 .t-sc .go{background:linear-gradient(135deg,#2dd4bf,#0f766e);box-shadow:0 8px 20px rgba(15,118,110,.34)}
+.tool.t-json:hover{border-color:rgba(20,184,166,.55);box-shadow:0 24px 52px rgba(15,157,118,.24)}
+.t-json .go{background:linear-gradient(135deg,#14b8a6,#0f8f6e);box-shadow:0 8px 20px rgba(15,157,118,.32)}
+.t-json .t-icon{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;font-size:18px;letter-spacing:-1px;color:#0f8f6e}
 .tool.t-trip:hover{border-color:rgba(14,116,144,.62);box-shadow:0 24px 52px rgba(14,116,144,.26)}
 .t-trip .go{background:linear-gradient(135deg,#0e7490,#0891b2);box-shadow:0 8px 20px rgba(14,116,144,.34)}
 .tool.t-da:hover{border-color:rgba(124,135,255,.62);box-shadow:0 24px 52px rgba(91,108,255,.28)}
@@ -934,6 +937,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
         <h3>阅读助手</h3>
         <p class="desc">上传文档自动生成思维导图，点击导图节点聚焦提问，回答带原文引用，可追到具体段落。</p>
         <span class="go">打开阅读助手</span>
+      </div>
+    </a>
+    <a class="tool t-json" data-cat="learn" href="/json-tool">
+      <div class="t-icon">{ }</div>
+      <div class="t-info">
+        <h3>JSON 小工具</h3>
+        <p class="desc">解析报错定位到行列、格式化着色、折叠视图、压缩转义、Unicode 互转、JSON↔XML、生成 Java / Python / TS / Go / C# 实体、两份 JSON 逐路径对比，全部本地处理。</p>
+        <span class="go">打开 JSON 小工具</span>
       </div>
     </a>
   </div>
