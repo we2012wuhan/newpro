@@ -295,6 +295,9 @@
   try {
     if (new URLSearchParams(location.search).get('embed') === '1') { embedded = true; }
   } catch (e) { /* 老浏览器：按普通页面处理 */ }
+  // AI 助手入口（✦ 圆球 + 划词浮标）只在首页显示；其他页面脚本仍加载，
+  // 保留 TBQuickAI.open/close 等接口给页面里的按钮显式调用（如每日笔记的「去追问」）。
+  var isHomePage = location.pathname === '/' || location.pathname === '/index.html';
 
   var S = {
     open: false,
@@ -740,7 +743,7 @@
     sceneBtns = Array.prototype.slice.call(root.querySelectorAll('.scene'));
     rangeSel = root.getElementById('rangeDays');
 
-    orb.classList.toggle('show', !embedded);
+    orb.classList.toggle('show', !embedded && isHomePage);
     setBusy(false);
   }
 
@@ -904,7 +907,7 @@
   }
 
   function showPill(info) {
-    if (!info) { hidePill(); return; }
+    if (!isHomePage || embedded || !info) { hidePill(); return; }
     S.text = info.text;
     pill.classList.add('show');
     if (!isCoarse() && info.rect && info.rect.width) {

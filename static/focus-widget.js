@@ -1,7 +1,8 @@
 /* ==========================================================================
    专注台 · 全局悬浮旋钮
    --------------------------------------------------------------------------
-   放在工具箱的每个页面右下角。旋钮本身就是入口：
+   默认放在除首页外的每个工具页右下角，可按住拖到任意位置（位置记在 localStorage）。
+   旋钮本身就是入口：
      · 空闲 —— 🍅，点开可以挑目标动作、选时长、开始；
      · 计时 —— 圆环收窄 + 剩余时间，切到别的页面也接着走；
      · 结束 —— ✓，提示保存，保存时把实际分钟写回目标拆解器；
@@ -9,6 +10,7 @@
      · 浮窗 —— Chrome / Edge 桌面版可把倒计时放进置顶小窗，浏览器最小化也可见。
    进行中的那段沿用 focus.js 的 localStorage 键（tb_focus_active_v1），
    所以在这边开始、去 /focus 页保存，或者反过来，都是同一段。
+   阅读助手 /kb 的导图卡片提供 #kbFocusDock 时使用内嵌小红圈模式，行为保持独立。
    ========================================================================== */
 (function () {
   'use strict';
@@ -16,15 +18,15 @@
   var W = window;
   if (W.TBFocusWidget) { return; }
 
-  // 只在阅读助手页面的导图卡片里启用（页面提供 #kbFocusDock 挂载点）。
-  // 其他页面暂时不显示右下角番茄钟；专注台 /focus、目标拆解的回写和本地计时都不受影响。
+  // 阅读助手页面提供 #kbFocusDock 时内嵌到导图卡片的角落（小红圈）；
+  // 其他工具页走全局模式：右下角悬浮旋钮，可自由拖动。
   var embedMount = document.getElementById('kbFocusDock');
-  if (!embedMount) { return; }
-  var EMBED = true;
+  var EMBED = !!embedMount;
 
-  // 登录页没有意义；专注台自己就是完整页面，不再叠一个；iframe 里的工具页也跳过
+  // 登录页没有意义；首页只保留 AI 助手；专注台自己就是完整页面；iframe 里的工具页也跳过
   var path = location.pathname;
   if (path === '/login' || path === '/focus') { return; }
+  if (!EMBED && (path === '/' || path === '/index.html')) { return; }
   if (W.self !== W.top) { return; }
   try {
     if (new URLSearchParams(location.search).get('embed') === '1') { return; }
@@ -34,6 +36,7 @@
   var BREAK_KEY = 'tb_focus_break_v1';
   var PREFS_KEY = 'tb_focus_prefs_v1';
   var KB_POS_KEY = 'tb_kb_focus_pos_v1';
+  var POS_KEY = 'tb_focus_pos_v1';   // 全局旋钮在视口里的相对位置 {x, y}（0~1）
   var RING_LEN = 182.21;
   var MIN_PRESETS = [15, 25, 45, 60];
   var BREAK_PRESETS = [0, 3, 5, 10];
@@ -59,7 +62,9 @@
   var shadow = null;
   var el = {};          // 常用节点缓存
   var dockPos = null;   // 内嵌红圈在导图卡片里的相对位置 {x, y}（0~1）
-  var dockDrag = null;  // 拖动中的指针状态
+  var dockDrag = null;  // 内嵌红圈拖动中的指针状态
+  var globalPos = null; // 全局旋钮在视口里的相对位置 {x, y}（0~1）
+  var globalDrag = null; // 全局旋钮拖动中的指针状态
   var suppressDockClick = false;
 
   /* ---------------- 小工具 ---------------- */
@@ -897,6 +902,7 @@
     }
     el.bubble.hidden = !text;
     if (text) { el.bubble.textContent = text; el.bubble.className = 'bubble'; }
+    if (!EMBED && el.bubble && !el.bubble.hidden) { placeGlobalPanel(); }
   }
 
   function renderKnob() {
@@ -952,7 +958,7 @@
     }
 
     el.knob.setAttribute('aria-label', label);
-    el.knob.title = EMBED ? (label + '（可拖动）') : label;
+    el.knob.title = label + '（可拖动）';
     renderBubble();
     updatePiP();
   }
@@ -1484,6 +1490,148 @@
     }
   }
 
+  function dispatchDock() {
+    try {
+      document.dispatchEvent(new CustomEvent('tb-focus-dock', { detail: getAnchor() || {} }));
+    } catch (e) { /* 老浏览器 */ }
+  }
+
+  function globalKnobSize() {
+    var w = (el.knob && el.knob.offsetWidth) ? el.knob.offsetWidth : 60;
+    return w || 60;
+  }
+
+  function globalMax() {
+    var m = 8;
+    var size = globalKnobSize();
+    return {
+      margin: m,
+      l: Math.max(0, W.innerWidth - size - m * 2),
+      t: Math.max(0, W.innerHeight - size - m * 2)
+    };
+  }
+
+  function setGlobalXY(left, top) {
+    if (!host || EMBED) { return; }
+    host.style.left = left + 'px';
+    host.style.top = top + 'px';
+    host.style.right = 'auto';
+    host.style.bottom = 'auto';
+  }
+
+  function applyGlobalPos() {
+    if (EMBED || !globalPos || !host) { return false; }
+    var m = globalMax();
+    setGlobalXY(
+      m.margin + clamp(Number(globalPos.x) || 0, 0, 1) * m.l,
+      m.margin + clamp(Number(globalPos.y) || 0, 0, 1) * m.t
+    );
+    return true;
+  }
+
+  function saveGlobalXY(left, top) {
+    var m = globalMax();
+    globalPos = {
+      x: m.l > 0 ? clamp((left - m.margin) / m.l, 0, 1) : 0,
+      y: m.t > 0 ? clamp((top - m.margin) / m.t, 0, 1) : 0
+    };
+    writeJSON(POS_KEY, globalPos);
+  }
+
+  function loadGlobalPos() {
+    var p = readJSON(POS_KEY);
+    if (p && typeof p === 'object' && isFinite(p.x) && isFinite(p.y)) {
+      globalPos = { x: clamp(Number(p.x), 0, 1), y: clamp(Number(p.y), 0, 1) };
+    } else {
+      globalPos = null;
+    }
+  }
+
+  function placeGlobalPanel() {
+    if (EMBED || !el.panel || !el.knob) { return; }
+    var wrap = el.knob.parentElement;
+    if (!wrap) { return; }
+    wrap.classList.remove('flip-x', 'below');
+    var kr = el.knob.getBoundingClientRect();
+    if (!kr.width) { return; }
+    var vw = W.innerWidth || document.documentElement.clientWidth || 0;
+    var vh = W.innerHeight || document.documentElement.clientHeight || 0;
+    if (!vw || !vh) { return; }
+    var pad = 8;
+    if (!el.panel.hidden) {
+      var pw = el.panel.offsetWidth || 344;
+      var ph = el.panel.offsetHeight || 300;
+      // 优先让面板右沿对齐旋钮；再夹在视口里，窄屏也不会跑出屏幕
+      var px = clamp(kr.right - pw, pad, Math.max(pad, vw - pad - pw));
+      var py = kr.top - 9 - ph;
+      if (py < pad) { py = kr.bottom + 9; }
+      if (py + ph > vh - pad) { py = Math.max(pad, vh - pad - ph); }
+      el.panel.style.left = Math.round(px - kr.left) + 'px';
+      el.panel.style.top = Math.round(py - kr.top) + 'px';
+      el.panel.style.right = 'auto';
+      el.panel.style.bottom = 'auto';
+    }
+    if (el.bubble && !el.bubble.hidden) {
+      var bw = el.bubble.offsetWidth || 190;
+      var bh = el.bubble.offsetHeight || 38;
+      var bx = clamp(kr.right - bw, pad, Math.max(pad, vw - pad - bw));
+      var by = kr.top - 9 - bh;
+      if (by < pad) { by = kr.bottom + 9; }
+      if (by + bh > vh - pad) { by = Math.max(pad, vh - pad - bh); }
+      el.bubble.style.left = Math.round(bx - kr.left) + 'px';
+      el.bubble.style.top = Math.round(by - kr.top) + 'px';
+      el.bubble.style.right = 'auto';
+      el.bubble.style.bottom = 'auto';
+    }
+  }
+
+  function onGlobalDown(e) {
+    if (EMBED || !e || !el.knob || globalDrag || !host) { return; }
+    if (e.button != null && e.button !== 0) { return; }
+    var r = host.getBoundingClientRect();
+    globalDrag = {
+      id: e.pointerId, sx: e.clientX, sy: e.clientY,
+      left: r.left, top: r.top, lastLeft: r.left, lastTop: r.top,
+      moved: false
+    };
+    try { el.knob.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+
+  function onGlobalMove(e) {
+    if (!globalDrag || e.pointerId !== globalDrag.id) { return; }
+    var dx = e.clientX - globalDrag.sx;
+    var dy = e.clientY - globalDrag.sy;
+    if (!globalDrag.moved && Math.abs(dx) + Math.abs(dy) < 5) { return; }
+    if (!globalDrag.moved) {
+      globalDrag.moved = true;
+      if (S.open) { setOpen(false); }
+      el.knob.classList.add('dragging');
+    }
+    var m = globalMax();
+    var left = clamp(globalDrag.left + dx, m.margin, m.margin + m.l);
+    var top = clamp(globalDrag.top + dy, m.margin, m.margin + m.t);
+    globalDrag.lastLeft = left;
+    globalDrag.lastTop = top;
+    setGlobalXY(left, top);
+    placeGlobalPanel();
+    if (e.cancelable) { e.preventDefault(); }
+  }
+
+  function onGlobalUp(e) {
+    if (!globalDrag || (e && e.pointerId != null && e.pointerId !== globalDrag.id)) { return; }
+    var d = globalDrag;
+    globalDrag = null;
+    try { el.knob.releasePointerCapture(d.id); } catch (err) {}
+    el.knob.classList.remove('dragging');
+    if (d.moved) {
+      suppressDockClick = true;
+      setGlobalXY(d.lastLeft, d.lastTop);
+      saveGlobalXY(d.lastLeft, d.lastTop);
+      setTimeout(function () { suppressDockClick = false; }, 80);
+      dispatchDock();
+    }
+  }
+
   function place() {
     if (!host) { return; }
     if (EMBED) {
@@ -1491,9 +1639,16 @@
       placeEmbedPanel();
       return;
     }
+    if (applyGlobalPos()) {
+      placeGlobalPanel();
+      dispatchDock();
+      return;
+    }
     var narrow = false;
     try { narrow = W.matchMedia('(max-width:640px)').matches; } catch (e) {}
     var gap = narrow ? 12 : 18;
+    host.style.left = '';
+    host.style.top = '';
     host.style.right = gap + 'px';
     // sdd-decomposer 底部有一条固定 tabbar，别把旋钮压在上面
     var extra = 0;
@@ -1505,10 +1660,9 @@
       }
     }
     host.style.bottom = 'calc(' + (gap + extra) + 'px + env(safe-area-inset-bottom))';
+    placeGlobalPanel();
     // 让全站 AI 入口跟着旋钮挪，sdd 的 tabbar 和手机安全区都一致
-    try {
-      document.dispatchEvent(new CustomEvent('tb-focus-dock', { detail: getAnchor() || {} }));
-    } catch (e) { /* 老浏览器 */ }
+    dispatchDock();
   }
 
   function getAnchor() {
@@ -1533,6 +1687,17 @@
     '.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}',
     /* 旋钮 */
     '.knob{position:relative;width:60px;height:60px;padding:0;border:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}',
+    /* 全局模式：旋钮独立成 60px 方块，弹层 / 气泡相对旋钮定位，拖到哪都不挤动旋钮 */
+    '.fw-wrap:not(.embed){position:relative;width:60px;height:60px;display:block;line-height:0}',
+    '.fw-wrap:not(.embed) .knob{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}',
+    '.fw-wrap:not(.embed) .knob.dragging{cursor:grabbing}',
+    '.fw-wrap:not(.embed) .knob.dragging .knob-face{transform:scale(1.04)}',
+    '.fw-wrap:not(.embed) .panel{position:absolute;right:0;left:auto;bottom:calc(100% + 9px);top:auto;z-index:3}',
+    '.fw-wrap:not(.embed).flip-x .panel{right:auto;left:0}',
+    '.fw-wrap:not(.embed).below .panel{bottom:auto;top:calc(100% + 9px)}',
+    '.fw-wrap:not(.embed) .bubble{position:absolute;right:0;bottom:calc(100% + 9px);z-index:2}',
+    '.fw-wrap:not(.embed).flip-x .bubble{right:auto;left:0}',
+    '.fw-wrap:not(.embed).below .bubble{bottom:auto;top:calc(100% + 9px)}',
     '.knob-ring{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}',
     '.kr-bg{fill:none;stroke:var(--tb-line-2,#d3dae7);stroke-width:3;opacity:.55}',
     '.kr-fg{fill:none;stroke:var(--fw-acc,#e2564a);stroke-width:3.5;stroke-linecap:round;stroke-dasharray:182.21;stroke-dashoffset:0;transition:stroke-dashoffset .45s linear,stroke .2s ease}',
@@ -1670,13 +1835,13 @@
     '.saved-box .run-time{font-size:30px;margin-top:2px}',
     '.saved-box .hintline{font-size:10px;color:var(--tb-muted,#7e8ca3);background:var(--tb-card-2,#fafbfe);border:1px solid var(--tb-line,#e4e9f1);border-radius:8px;padding:6px 8px;margin-top:10px;text-align:left;max-width:none}',
     '@keyframes fwIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}',
-    '@media (max-width:520px){.panel{width:min(352px,calc(100vw - 24px));max-height:72vh}.knob{width:56px;height:56px}}',
+    '@media (max-width:520px){.panel{width:min(352px,calc(100vw - 24px));max-height:72vh}.knob{width:56px;height:56px}.fw-wrap:not(.embed){width:56px;height:56px}}',
     '@media (prefers-reduced-motion:reduce){.panel,.bubble{animation:none}.kr-fg,.knob-face{transition:none}}',
     '@media print{.fw-wrap{display:none!important}}'
   ].join('');
 
   var HTML = [
-    '<div class="fw-wrap embed">',
+    '<div class="fw-wrap' + (EMBED ? ' embed' : '') + '">',
     '<div class="panel" id="panel" role="dialog" aria-modal="false" aria-labelledby="pTitle" hidden>',
     '<div class="p-head"><div class="p-title"><b id="pTitle">专注台</b><span id="pSub">选一段时间，坐下就是赢一半。</span></div>',
     '<button class="pip-btn" id="pipBtn" type="button" title="置顶小窗：浏览器最小化后仍可见" aria-pressed="false" hidden>浮窗</button>',
@@ -1780,6 +1945,11 @@
       document.addEventListener('pointermove', onDockMove);
       document.addEventListener('pointerup', onDockUp);
       document.addEventListener('pointercancel', onDockUp);
+    } else {
+      el.knob.addEventListener('pointerdown', onGlobalDown);
+      document.addEventListener('pointermove', onGlobalMove);
+      document.addEventListener('pointerup', onGlobalUp);
+      document.addEventListener('pointercancel', onGlobalUp);
     }
     el.bubble.onclick = function () { setOpen(true); };
     el.closeBtn.onclick = function () { setOpen(false); };
@@ -1942,6 +2112,8 @@
           new W.ResizeObserver(function () { place(); }).observe(dockHostCard);
         } catch (e) { /* 老浏览器：靠 resize / 打开时重算 */ }
       }
+    } else {
+      loadGlobalPos();
     }
     place();
     loadPrefs();

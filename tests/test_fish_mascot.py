@@ -16,6 +16,7 @@ class FishMascotTest(unittest.TestCase):
         js = _read(os.path.join('static', 'fish-mascot.js'))
         for key in ('bubbles', 'hearts', 'spin', 'sleep', 'water'):
             self.assertIn("key: '%s'" % key, js)
+        self.assertIn('var HIDDEN_EVERYWHERE = true', js)
         self.assertIn('actionsMarkup()', js)
         self.assertIn("data-action=", js)
         self.assertIn('aria-haspopup="menu"', js)
@@ -47,7 +48,7 @@ class FishMascotTest(unittest.TestCase):
             if '/static/fish-mascot.js' not in text:
                 continue
             seen += 1
-            unversioned = text.replace('/static/fish-mascot.js?v=3', '')
+            unversioned = text.replace('/static/fish-mascot.js?v=4', '')
             self.assertNotIn('/static/fish-mascot.js', unversioned,
                              '%s 仍引用旧版大肥鱼脚本' % name)
         self.assertGreaterEqual(seen, 30)

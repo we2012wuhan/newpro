@@ -71,7 +71,7 @@
 | 登录 | `/login` | 创建账号、登录和会话 |
 | 记录总览 | `/overview` | 跨工具历史检索 |
 | 数据库浏览 | `/db` | 只读表浏览和 SQL |
-| 全站 AI 助手 | `/api/assistant/chat` | 任意工具页的多轮对话；自由 / 复盘 / 训练 / 计划场景，复盘类场景读取最近 7 / 14 / 30 天记录；可选读取页面正文和工具状态；跨会话长期记忆（自动提取 + 手动「记住」，面板可删） |
+| 全站 AI 助手 | `/api/assistant/chat` | 多轮对话（「✦」入口和划词浮标只在首页显示，其他页面保留 `TBQuickAI.open()` 接口供按钮显式调用）；自由 / 复盘 / 训练 / 计划场景，复盘类场景读取最近 7 / 14 / 30 天记录；可选读取页面正文和工具状态；跨会话长期记忆（自动提取 + 手动「记住」，面板可删） |
 | 划词问 AI | `/api/quick-ask` | 选中文字后解释、翻译、事实核实和总结 |
 | 语音导航 | `/api/voice-nav` | 一句话打开工具 |
 | TTS | `/api/tts` | 豆包语音合成 |
@@ -88,6 +88,6 @@
 4. 在 `templates/home.html` 增加工具卡片和分类；
 5. 更新 `README.md`；
 6. 按需要登记 `voice_nav.py`、`overview.py`、`awareness.py`；
-7. 模板引入 `/static/quick-ai.js`，再在其后引入 `/static/fish-mascot.js`（登录页除外），页面就同时拥有全站助手和大肥鱼精灵（大肥鱼右键可选「隐藏大肥鱼」，本次页面隐藏、刷新恢复；如需整页关闭用 `window.TB_NO_FISH = true` 或 `data-fish-mascot="off"`）；如有关键工具状态，可设置 `window.TBAssistantContext`；
+7. 模板保留 `/static/quick-ai.js?v=3`，再在其后引入 `/static/fish-mascot.js?v=4`（登录页除外）：AI 助手常驻入口（✦ 圆球）和划词浮标只在首页出现，其他页面保留 `TBQuickAI.open()` 等接口，页面按钮可显式调起对话；大肥鱼精灵目前全站暂时隐藏（`fish-mascot.js` 顶部 `HIDDEN_EVERYWHERE = true`，改回 `false` 即恢复）；工具页模板（除首页、登录页、`/focus` 外）再引入 `/static/focus-widget.js?v=5`，右下角会出现可自由拖动的专注旋钮，专注状态全站共用（`/kb` 导图卡片里的内嵌红圈保持不变）；如有关键工具状态，可设置 `window.TBAssistantContext`；
 8. 业务历史使用 `storage.py`，不能只存 localStorage；全站 AI 的对话本身是浏览器本地会话，属于有意例外，但跨会话长期记忆写 `ai_memories`；
 9. 执行临时数据库、接口和浏览器验证。

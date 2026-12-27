@@ -105,13 +105,13 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/voice.js` | 服务端 TTS 朗读 |
 | `static/asr.js` | 浏览器录音和服务端语音识别；同页多个麦克风时点哪个用哪个的回调 |
 | `static/voice-nav.js` | 全站语音切换工具：自动挂到各页顶部，识别一句话后调用 `/api/voice-nav` 打开工具 |
-| `static/quick-ai.js` | 全站 AI 助手：常驻入口、多轮对话、自由 / 复盘 / 训练 / 计划场景、会话历史、长期记忆面板与划词浮标 |
-| `static/fish-mascot.js` | 全站大肥鱼精灵：PNG 三视图、呼吸/眨眼/眼神跟随、点击弹出动作面板（吐泡泡/贴贴/转圈圈/睡觉觉/喷水，纯 CSS 粒子）、右键弹出菜单「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；可拖动到任意位置并用 localStorage 记住，双击复位，落点避开 AI 入口 |
+| `static/quick-ai.js` | AI 助手：常驻入口（✦ 圆球）与划词浮标只在首页显示，其他页面保留 `TBQuickAI.open()` 接口；多轮对话、自由 / 复盘 / 训练 / 计划场景、会话历史、长期记忆面板 |
+| `static/fish-mascot.js` | 大肥鱼精灵（目前全站暂时隐藏，`HIDDEN_EVERYWHERE = true`）：恢复后提供 PNG 三视图、呼吸/眨眼/眼神跟随、点击弹出动作面板（吐泡泡/贴贴/转圈圈/睡觉觉/喷水，纯 CSS 粒子）、右键弹出菜单「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；可拖动到任意位置并用 localStorage 记住，双击复位，落点避开 AI 入口 |
 | `static/web-search.js` | 联网搜索页交互和 SSE 渲染 |
 | `static/media.js` | 影音库交互：目录 / 搜索 / 收藏 / 最近、音频续播与视频弹窗、进度保存 |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
-| `static/focus-widget.js` | 全站专注旋钮：Shadow DOM 迷你专注面板，和 `/focus` 共用本地计时状态与接口；对外暴露 `getAnchor()`，并派发停靠/面板事件供 AI 助手避让 |
+| `static/focus-widget.js` | 专注旋钮：除首页、登录页、`/focus`、iframe / `?embed=1` 外的工具页右下角悬浮显示，可自由拖动并用 localStorage 记住位置；`/kb` 导图卡片内嵌小红圈保持独立；Shadow DOM 迷你专注面板，和 `/focus` 共用本地计时状态与接口；对外暴露 `getAnchor()`，并派发停靠/面板事件 |
 
 ## 3. 典型请求流程
 
@@ -230,7 +230,7 @@ POST /focus/api/sessions
 
 进行中的专注只存在浏览器本地，服务器不保存半成品；`client_id` 用于保存重试去重，避免重复记账和重复回写。目标页再次保存时会合并 `actual`（取较大值）和日志（按 id 去重），防止旧页面把专注回写冲掉。
 
-`static/focus-widget.js` 把同一套状态做成全局旋钮：通过 Shadow DOM 隔离页面样式，固定右下角（遇到 `sdd-decomposer` 的底部 tabbar 会自动上移），除 `/login`、`/focus`、iframe 内页面和 `?embed=1` 外都注入。它读写 `tb_focus_active_v1` / `tb_focus_break_v1` / `tb_focus_prefs_v1` 并调用同一组 `/focus/api/*`，所以在任意页面开始的那段，刷新、切页或打开 `/focus` 都能接着走；页面之间用 `storage` 事件同步。目标拆解器的「专注」按钮优先调用 `window.TBFocusWidget.openAction()` 直接在当前页带参开始，旋钮不可用时才退回 `/focus?...` 深链。
+`static/focus-widget.js` 把同一套状态做成全局旋钮：通过 Shadow DOM 隔离页面样式，默认停在工具页右下角（遇到 `sdd-decomposer` 的底部 tabbar 会自动上移），可按住拖到任意位置并把相对视口的比例位置记在 localStorage `tb_focus_pos_v1`（缩放窗口自动收回视口内）；除首页 `/`、`/login`、`/focus`、iframe 内页面和 `?embed=1` 外都注入；阅读助手 `/kb` 的导图卡片里仍以内嵌小红圈形式挂载（位置记 `tb_kb_focus_pos_v1`）。它读写 `tb_focus_active_v1` / `tb_focus_break_v1` / `tb_focus_prefs_v1` 并调用同一组 `/focus/api/*`，计时按开始时的时间戳算，所以在任意工具页开始的那段，刷新、切到别的工具页或打开 `/focus` 都能接着走（时间共用）；页面之间用 `storage` 事件同步，`pageshow` / `visibilitychange` 时也会重新对齐。目标拆解器的「专注」按钮优先调用 `window.TBFocusWidget.openAction()` 直接在当前页带参开始，旋钮不可用时才退回 `/focus?...` 深链。
 
 桌面版 Chrome / Edge（116+，安全上下文）支持 Document Picture-in-Picture：专注进行中时面板右上角出现「浮窗」，点击后由 `documentPictureInPicture.requestWindow()` 打开一个 300×176 的置顶小窗。小窗文档由主页面写入，自带 500ms 刷新，按快照里的 `startedAt` / `pausedAt` / `breakStartedAt` 独立计算倒计时，所以主页面被最小化、计时器被浏览器节流时，小窗仍然准；暂停 / 继续 / 开始休息 / 跳过休息通过主页面注入的桥接函数执行，和面板操作的是同一段状态。小窗跟随 opener 文档：切到别的工具页或关闭页面时浏览器会关闭它，切页后需要再点一次；Safari / Firefox 没有该 API，按钮不显示。
 
@@ -292,7 +292,7 @@ OpenList 的 token 在进程内按 `URL + 账号 + 密码` 缓存，上游返回
 
 后端限制：最近 12 条消息、合计 12000 字、单条 5000 字，超限时从旧消息开始丢弃，保证最新问题不丢；每账号 20 次/分钟。`/api/quick-ask` 仍是独立的单选动作接口，带 10 分钟缓存。
 
-布局上，AI 入口通过 `window.TBFocusWidget.getAnchor()` 和 `tb-focus-dock` 事件对齐专注旋钮，窄屏或页面底部有 tabbar 时自动上移；打开 AI 面板会派发 `tb-assistant-panel`，专注面板监听后自动收起，反过来也成立。iframe 内页面和 `?embed=1` 只保留划词浮标，不显示常驻入口。
+布局上，AI 助手入口只出现在首页（`location.pathname === '/'`），其他页面不显示圆球和划词浮标，但脚本仍加载并保留 `window.TBQuickAI.open()` 等接口给页面按钮显式调用；入口定位仍兼容 `tb-focus-dock` 和页面底部 tabbar。打开 AI 面板会派发 `tb-assistant-panel`，专注面板监听后自动收起，反过来也成立。iframe 内页面和 `?embed=1` 不显示常驻入口，也不显示划词浮标。
 
 ### 3.9 全局文本模型切换
 

@@ -5,8 +5,9 @@
  * 它和 AI 助手入口并排停靠，AI 面板打开时自动让位。
  * 可以按住拖到任意位置，位置记在 localStorage；双击回到 AI 入口旁边。
  *
- * 隐藏：右键大肥鱼选「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；
- *       window.TB_NO_FISH = true 或 <body data-fish-mascot="off">
+ * 隐藏：目前全站暂停显示（HIDDEN_EVERYWHERE = true），所有页面只引入脚本、不渲染大肥鱼；
+ *       改回 false 即可恢复。页面仍可用右键「隐藏大肥鱼」、window.TB_NO_FISH = true
+ *       或 <body data-fish-mascot="off"> 关闭。
  * 手动喊话：window.TBFishMascot.say('今天也慢慢来～')
  * 做动作：window.TBFishMascot.play('bubbles')
  * 开关动作面板：window.TBFishMascot.menu()
@@ -17,6 +18,9 @@
 
   var W = window;
   if (W.TBFishMascot) { return; }
+  // 全站暂时隐藏大肥鱼：页面仍按约定引入本脚本，改回 false 即可在所有页面恢复显示。
+  var HIDDEN_EVERYWHERE = true;
+  if (HIDDEN_EVERYWHERE) { return; }
   if (location.pathname === '/login') { return; }
   try { if (W.self !== W.top) { return; } } catch (e) { return; }
   try {
