@@ -1985,8 +1985,8 @@
     '.flash{margin:8px 14px 0;padding:6px 9px;border-radius:8px;font-size:11px;background:var(--fw-acc-soft,rgba(226,86,74,.12));color:var(--tb-text,#42506a);border:1px solid var(--fw-acc-line,#f3c8bf)}',
     '.flash.err{background:var(--fw-err,#b8404a);border-color:var(--fw-err,#b8404a);color:#fff}',
     /* 表单 */
-    '.fld{display:block;margin-bottom:9px}',
-    '.lb{display:block;font-size:10.5px;font-weight:650;color:var(--tb-muted,#7e8ca3);margin-bottom:4px}',
+    '.fld{display:block;margin-bottom:10px}',
+    '.lb{display:block;font-size:10.5px;font-weight:650;color:var(--tb-muted,#7e8ca3);line-height:1.4;margin-bottom:7px}',
     '.lb em{font-style:normal;font-weight:400;opacity:.75}',
     'input[type=text],input[type=number],select{width:100%;min-height:36px;border:1px solid var(--tb-line-2,#d3dae7);border-radius:9px;background:var(--tb-field,#fff);color:var(--tb-ink,#152033);padding:7px 9px;outline:none;font-family:inherit;font-size:12px;line-height:1.5}',
     'input[type=text]:focus,input[type=number]:focus,select:focus{border-color:var(--fw-acc,#e2564a);box-shadow:0 0 0 3px var(--fw-acc-soft,rgba(226,86,74,.12))}',
@@ -2072,7 +2072,6 @@
     '<div class="row"><label class="mini-sel"><span>结束后休息</span><select id="breakSel"></select></label>',
     '<button class="btn primary" id="startBtn" type="button">开始专注</button></div>',
     '<p class="msg" id="setupMsg"></p>',
-    '<p class="tip" id="setupTip">计时按时间戳算，切页、刷新都不会少走。保存后实际分钟会写回关联的目标动作或看板任务。</p>',
     '</div>',
     // 计时
     '<div class="view" id="runView" hidden>',
@@ -2135,7 +2134,7 @@
 
   function cache() {
     ['panel', 'pTitle', 'pSub', 'pipBtn', 'closeBtn', 'flashBar', 'setupView', 'srcSel', 'srcHint',
-      'taskIn', 'intentIn', 'minChips', 'customMin', 'breakSel', 'startBtn', 'setupMsg', 'setupTip',
+      'taskIn', 'intentIn', 'minChips', 'customMin', 'breakSel', 'startBtn', 'setupMsg',
       'runView', 'runTimer', 'runState', 'runTask', 'runIntent', 'runMeta', 'pauseBtn',
       'finishBtn', 'abandonBtn', 'intrBtn', 'intrForm', 'intrIn', 'intrSave', 'intrList',
       'doneView', 'doneIco', 'doneTitle', 'doneSub', 'doneActual', 'donePlanned', 'doneIntr',
@@ -2326,9 +2325,6 @@
 
     cache();
     bind();
-    if (pipSupported()) {
-      el.setupTip.textContent = '计时按时间戳算，切页、刷新都不会少走。开始后点右上角「浮窗」，浏览器最小化也能看到。保存后实际分钟会写回关联的目标动作或看板任务。';
-    }
     applyAccent();
     if (EMBED) {
       loadDockPos();
