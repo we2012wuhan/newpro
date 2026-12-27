@@ -863,6 +863,129 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_kb_annotations_doc "
     "ON kb_annotations(doc_id, user, created_at)",
+    # ---- 项目管理（/pm）：第一期试水版，项目 / WBS / 风险 / 问题变更 / 复盘 ----
+    """
+    CREATE TABLE IF NOT EXISTS pm_projects(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'active',
+        payload    TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_pm_projects_user "
+    "ON pm_projects(user, updated_at DESC, id DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS pm_wbs(
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        user          TEXT NOT NULL,
+        project_id    INTEGER NOT NULL REFERENCES pm_projects(id) ON DELETE CASCADE,
+        parent_id     INTEGER NOT NULL DEFAULT 0,
+        title         TEXT NOT NULL,
+        owner         TEXT NOT NULL DEFAULT '',
+        planned_hours REAL NOT NULL DEFAULT 0,
+        progress      INTEGER NOT NULL DEFAULT 0,
+        note          TEXT NOT NULL DEFAULT '',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_pm_wbs_project ON pm_wbs(project_id, user, id)",
+    """
+    CREATE TABLE IF NOT EXISTS pm_risks(
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        user        TEXT NOT NULL,
+        project_id  INTEGER NOT NULL REFERENCES pm_projects(id) ON DELETE CASCADE,
+        title       TEXT NOT NULL,
+        category    TEXT NOT NULL DEFAULT 'other',
+        probability INTEGER NOT NULL DEFAULT 3,
+        impact      INTEGER NOT NULL DEFAULT 3,
+        strategy    TEXT NOT NULL DEFAULT 'accept',
+        response    TEXT NOT NULL DEFAULT '',
+        owner       TEXT NOT NULL DEFAULT '',
+        trigger     TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT 'open',
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_pm_risks_project ON pm_risks(project_id, user, id)",
+    """
+    CREATE TABLE IF NOT EXISTS pm_issues(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        project_id INTEGER NOT NULL REFERENCES pm_projects(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL DEFAULT 'issue',
+        title      TEXT NOT NULL,
+        detail     TEXT NOT NULL DEFAULT '',
+        impact     TEXT NOT NULL DEFAULT '',
+        owner      TEXT NOT NULL DEFAULT '',
+        status     TEXT NOT NULL DEFAULT 'open',
+        due        TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_pm_issues_project ON pm_issues(project_id, user, id)",
+    """
+    CREATE TABLE IF NOT EXISTS pm_lessons(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        project_id INTEGER NOT NULL REFERENCES pm_projects(id) ON DELETE CASCADE,
+        category   TEXT NOT NULL DEFAULT 'improve',
+        title      TEXT NOT NULL,
+        content    TEXT NOT NULL DEFAULT '',
+        action     TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_pm_lessons_project ON pm_lessons(project_id, user, id)",
+    # ---- 提问训练场（/question-gym）：训练 / 问题树 / 关键词，独立表按账号隔离 ----
+    """
+    CREATE TABLE IF NOT EXISTS qg_sessions(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        seed       TEXT NOT NULL,
+        mode       TEXT NOT NULL DEFAULT 'expand',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg_sessions_user "
+    "ON qg_sessions(user, updated_at DESC, id DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS qg_questions(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        session_id INTEGER NOT NULL REFERENCES qg_sessions(id) ON DELETE CASCADE,
+        parent_id  INTEGER NOT NULL DEFAULT 0,
+        text       TEXT NOT NULL,
+        angle      TEXT NOT NULL DEFAULT '',
+        status     TEXT NOT NULL DEFAULT 'open',
+        insight    TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg_questions_session "
+    "ON qg_questions(session_id, user, id)",
+    """
+    CREATE TABLE IF NOT EXISTS qg_keywords(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        session_id INTEGER NOT NULL REFERENCES qg_sessions(id) ON DELETE CASCADE,
+        word       TEXT NOT NULL,
+        relation   TEXT NOT NULL DEFAULT 'related',
+        source     TEXT NOT NULL DEFAULT 'self',
+        origin     TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg_keywords_session "
+    "ON qg_keywords(session_id, user, id)",
 )
 
 

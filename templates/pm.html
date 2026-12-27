@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb">
+<title>项目管理</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/pm.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/">← 工具箱</a>
+    <div class="brand">
+      <h1>项目管理 <span class="stat">PMBOK 轻量工作台</span></h1>
+      <p class="sub">一个项目一张卡片：一页纸章程、WBS 拆解与进度汇总、风险登记册与概率影响矩阵、问题 / 变更日志、经验教训复盘。数据按账号存在自己的 SQLite 里，先当单机小工具用。</p>
+    </div>
+    <div class="top-actions">
+      <span class="tb-mount"></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side" aria-label="项目列表">
+      <div class="side-head">
+        <span class="side-title">我的项目</span>
+        <span class="side-count" id="projCount"></span>
+      </div>
+      <button class="btn primary block" id="newProjectBtn" type="button">＋ 新建项目</button>
+      <div class="plist" id="plist">
+        <div class="loading">加载中……</div>
+      </div>
+    </aside>
+
+    <main class="work" id="work" aria-live="polite">
+      <div class="loading">加载中……</div>
+    </main>
+  </div>
+</div>
+
+<!-- 新建 / 编辑项目 -->
+<dialog id="projectDlg" aria-labelledby="projectDlgTitle">
+  <form class="dlg-form" id="projectForm" novalidate>
+    <h2 id="projectDlgTitle">新建项目</h2>
+    <label class="fld">
+      <span class="lb">项目名称 <span class="req">*</span></span>
+      <input type="text" id="fPTitle" maxlength="120" autocomplete="off" placeholder="比如：个人网站改版">
+    </label>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">状态</span>
+        <select id="fPStatus"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">项目负责人</span>
+        <input type="text" id="fPOwner" maxlength="60" autocomplete="off" placeholder="可留空">
+      </label>
+      <label class="fld">
+        <span class="lb">开始日期</span>
+        <input type="date" id="fPStart">
+      </label>
+      <label class="fld">
+        <span class="lb">目标完成日期</span>
+        <input type="date" id="fPTarget">
+      </label>
+    </div>
+    <p class="hint">目标、范围、交付物等章程内容建好项目后在「项目章程」页签里填写。</p>
+    <p class="err-text" id="projectErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="projectDlg">取消</button>
+      <button class="btn primary" type="submit" id="projectSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- WBS 节点 -->
+<dialog id="wbsDlg" aria-labelledby="wbsDlgTitle">
+  <form class="dlg-form" id="wbsForm" novalidate>
+    <h2 id="wbsDlgTitle">新增 WBS 节点</h2>
+    <label class="fld">
+      <span class="lb">节点名称 <span class="req">*</span></span>
+      <input type="text" id="fWTitle" maxlength="120" autocomplete="off" placeholder="可交付物或工作包名称">
+    </label>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">父节点</span>
+        <select id="fWParent"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">负责人</span>
+        <input type="text" id="fWOwner" maxlength="60" autocomplete="off" placeholder="可留空">
+      </label>
+      <label class="fld">
+        <span class="lb">计划工时<small>小时</small></span>
+        <input type="number" id="fWHours" min="0" max="99999" step="0.5" inputmode="decimal" placeholder="0">
+      </label>
+      <label class="fld">
+        <span class="lb">进度<small>0–100%</small></span>
+        <input type="number" id="fWProgress" min="0" max="100" step="1" inputmode="numeric" placeholder="0">
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">备注 / 完成标准</span>
+      <textarea id="fWNote" maxlength="1000" placeholder="可留空：验收标准、依赖、链接……"></textarea>
+    </label>
+    <p class="hint">有子节点的节点会自动按子节点汇总进度和工时，这里填的进度和工时只对叶子工作包生效。</p>
+    <p class="err-text" id="wbsErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="wbsDlg">取消</button>
+      <button class="btn primary" type="submit" id="wbsSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 风险 -->
+<dialog id="riskDlg" class="wide" aria-labelledby="riskDlgTitle">
+  <form class="dlg-form" id="riskForm" novalidate>
+    <h2 id="riskDlgTitle">新增风险</h2>
+    <label class="fld">
+      <span class="lb">风险描述 <span class="req">*</span></span>
+      <input type="text" id="fRTitle" maxlength="160" autocomplete="off" placeholder="如果……就可能导致……">
+    </label>
+    <div class="form-grid three">
+      <label class="fld">
+        <span class="lb">类别</span>
+        <select id="fRCategory"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">发生概率<small>1–5</small></span>
+        <select id="fRProb"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">影响程度<small>1–5</small></span>
+        <select id="fRImpact"></select>
+      </label>
+    </div>
+    <div class="score-preview" id="rScorePreview"><span>风险分值</span><b id="rScoreVal">9</b><span id="rScoreLvl">中风险</span></div>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">应对策略</span>
+        <select id="fRStrategy"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">状态</span>
+        <select id="fRStatus"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">负责人</span>
+        <input type="text" id="fROwner" maxlength="60" autocomplete="off" placeholder="可留空">
+      </label>
+      <label class="fld">
+        <span class="lb">触发条件</span>
+        <input type="text" id="fRTrigger" maxlength="400" autocomplete="off" placeholder="出现什么信号说明它要发生了？">
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">应对措施</span>
+      <textarea id="fRResponse" maxlength="1000" placeholder="准备怎么做：预防、应急、转移给谁……"></textarea>
+    </label>
+    <p class="err-text" id="riskErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="riskDlg">取消</button>
+      <button class="btn primary" type="submit" id="riskSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 问题 / 变更 -->
+<dialog id="issueDlg" class="wide" aria-labelledby="issueDlgTitle">
+  <form class="dlg-form" id="issueForm" novalidate>
+    <h2 id="issueDlgTitle">新增问题 / 变更</h2>
+    <div class="form-grid three">
+      <label class="fld">
+        <span class="lb">类型</span>
+        <select id="fIKind"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">状态</span>
+        <select id="fIStatus"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">截止日期</span>
+        <input type="date" id="fIDue">
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">标题 <span class="req">*</span></span>
+      <input type="text" id="fITitle" maxlength="160" autocomplete="off" placeholder="一句话说清楚是什么问题或什么变更">
+    </label>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">负责人</span>
+        <input type="text" id="fIOwner" maxlength="60" autocomplete="off" placeholder="可留空">
+      </label>
+      <label class="fld">
+        <span class="lb">影响</span>
+        <input type="text" id="fIImpact" maxlength="1000" autocomplete="off" placeholder="对范围 / 进度 / 成本 / 质量的影响">
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">详细说明</span>
+      <textarea id="fIDetail" maxlength="4000" placeholder="发生了什么、打算怎么处理、变更要改哪些基线……"></textarea>
+    </label>
+    <p class="err-text" id="issueErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="issueDlg">取消</button>
+      <button class="btn primary" type="submit" id="issueSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 经验教训 / 复盘 -->
+<dialog id="lessonDlg" class="wide" aria-labelledby="lessonDlgTitle">
+  <form class="dlg-form" id="lessonForm" novalidate>
+    <h2 id="lessonDlgTitle">新增复盘</h2>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">分类</span>
+        <select id="fLCategory"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">标题 <span class="req">*</span></span>
+        <input type="text" id="fLTitle" maxlength="160" autocomplete="off" placeholder="一句话总结这条经验">
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">发生了什么 / 为什么</span>
+      <textarea id="fLContent" maxlength="4000" placeholder="事情经过、当时的判断、根因是什么……"></textarea>
+    </label>
+    <label class="fld">
+      <span class="lb">下次怎么做</span>
+      <textarea id="fLAction" maxlength="1000" placeholder="下次遇到类似情况，具体要做什么改变？"></textarea>
+    </label>
+    <p class="err-text" id="lessonErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="lessonDlg">取消</button>
+      <button class="btn primary" type="submit" id="lessonSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 通用确认框 -->
+<dialog id="confirmDlg" aria-labelledby="confirmTitle">
+  <div class="confirm-body">
+    <h2 id="confirmTitle">确认操作</h2>
+    <p id="confirmMsg"></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" id="confirmCancelBtn" type="button">取消</button>
+      <button class="btn primary" id="confirmOkBtn" type="button">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/static/pm.js?v=1" defer></script>
+<script src="/static/focus-widget.js?v=8" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

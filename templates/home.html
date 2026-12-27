@@ -132,6 +132,10 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-quiz .go{background:linear-gradient(135deg,#b45309,#d97706);box-shadow:0 8px 20px rgba(146,64,14,.30)}
 .tool.t-kan:hover{border-color:rgba(139,92,246,.62);box-shadow:0 24px 52px rgba(109,40,217,.26)}
 .t-kan .go{background:linear-gradient(135deg,#8b5cf6,#6366f1);box-shadow:0 8px 20px rgba(109,40,217,.32)}
+.tool.t-pm:hover{border-color:rgba(59,111,212,.62);box-shadow:0 24px 52px rgba(37,99,235,.24)}
+.t-pm .go{background:linear-gradient(135deg,#3b6fd4,#0ea5e9);box-shadow:0 8px 20px rgba(37,99,235,.30)}
+.tool.t-qg:hover{border-color:rgba(13,148,136,.62);box-shadow:0 24px 52px rgba(13,148,136,.24)}
+.t-qg .go{background:linear-gradient(135deg,#0d9488,#14b8a6);box-shadow:0 8px 20px rgba(13,148,136,.30)}
 .tool.t-note:hover{border-color:rgba(180,83,9,.62);box-shadow:0 24px 52px rgba(146,64,14,.24)}
 .t-note .go{background:linear-gradient(135deg,#b45309,#f59e0b);box-shadow:0 8px 20px rgba(146,64,14,.30)}
 .tool.t-bk:hover{border-color:rgba(55,97,79,.6);box-shadow:0 24px 52px rgba(42,75,61,.26)}
@@ -874,6 +878,22 @@ body.is-dragging .tool:not(.dragging){transition:none}
       <div class="t-info">
         <h3>任务看板</h3>
         <p class="desc">待办 / 进行中 / 已完成三列，一张卡一件任务：写标题、标优先级、设截止日期，拖过去就是换状态。按账号保存，换设备打开还在。</p>
+        <span class="go">立即打开</span>
+      </div>
+    </a>
+    <a class="tool t-pm" data-cat="think" href="/pm">
+      <div class="t-icon">📋</div>
+      <div class="t-info">
+        <h3>项目管理</h3>
+        <p class="desc">PMBOK 轻量工作台：一页纸项目章程、WBS 拆解与进度汇总、风险登记册与概率影响矩阵、问题变更日志、经验教训复盘。</p>
+        <span class="go">立即打开</span>
+      </div>
+    </a>
+    <a class="tool t-qg" data-cat="think" href="/question-gym">
+      <div class="t-icon">❔</div>
+      <div class="t-info">
+        <h3>提问训练场</h3>
+        <p class="desc">每天 10 分钟，先自己给自己提问题，再围绕关键词向外扩展；AI 只给角度、找盲点、扩词，不替你回答。</p>
         <span class="go">立即打开</span>
       </div>
     </a>

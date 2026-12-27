@@ -178,6 +178,16 @@ app.include_router(quiz_router)
 from kanban import router as kanban_router  # noqa: E402
 app.include_router(kanban_router)
 
+# 项目管理：PMBOK 第六版轻量工作台（项目章程 / WBS / 风险矩阵 / 问题变更 / 复盘），
+# 独立表按账号隔离，页面在 /pm；第一期只做单机小工具，暂不关联看板和专注。
+from pm import router as pm_router  # noqa: E402
+app.include_router(pm_router)
+
+# 提问训练场：先自己提问、再围绕关键词扩展；训练 / 问题树 / 关键词按账号存独立表，
+# AI 只给角度提示、看盲点、扩关键词，不替用户写问题。页面在 /question-gym。
+from question_gym import router as question_gym_router  # noqa: E402
+app.include_router(question_gym_router)
+
 # 每日笔记：按天记录文字 / 标签 / 图片，页面在 /notes。
 # 图片本体落盘（data/notes/），SQLite 只存元数据；只有用户主动删除才会消失。
 from daily_notes import router as daily_notes_router  # noqa: E402

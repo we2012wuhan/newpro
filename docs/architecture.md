@@ -59,6 +59,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `video_tools.py` | 视频小工具页面与任务队列；复用 `imageio-ffmpeg` 自带的 ffmpeg（不新增依赖），上传一次后可截取 / 转 GIF / 提取音频 / 抽帧 / 九宫格 / 压缩；素材入 `video_uploads`，任务入 `video_jobs`，额度入 `video_usage`，文件落在数据卷 `generated/video/`，按用户哈希、素材和任务目录隔离并定期清理；所有 ffmpeg 参数都由白名单字段拼成 argv 列表 |
 | `quiz.py` | 出题小工具页面、出题提示词、题目校验和本地判分；题目、答案、解析和作答记录写 `history` 表（`tool='quiz'`），下发给页面前裁掉答案；客观题由服务端比对，不二次调用模型 |
 | `kanban.py` | 任务看板页面与任务增删改查；顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级、截止日期和完成时间，每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务和协作 |
+| `pm.py` | 项目管理页面与接口（PMBOK 第六版轻量工作台，第一期试水）；项目章程存 `pm_projects.payload`，WBS / 风险 / 问题变更 / 复盘分别存 `pm_wbs` / `pm_risks` / `pm_issues` / `pm_lessons` 独立表，全部按登录账号隔离并随项目级联删除；WBS 父节点进度按叶子工作包工时加权汇总（全为 0 工时时取平均），工时累加；风险按 `probability × impact` 服务端算分与等级（≥15 高、8–14 中、≤7 低）；暂不关联任务看板与专注台 |
 | `daily_notes.py` | 每日笔记页面与接口；按天记录文字 / 标签 / 图片，图片流式写入数据卷 `notes/`，元数据入 `daily_notes` / `daily_note_images`；图片按账号哈希和笔记 ID 隔离，只认文件头白名单，登录后才能读取；不做自动过期；另挂日 / 周 / 月 AI 分析接口 |
 | `notes_analysis.py` | 笔记分析业务层：服务端先算确定性统计，再按重要程度挑正文（月按周汇总）交给模型；按标签 / 关键词从更早记录中挑关联候选；输出含做得好的地方、不足、怎么改进、下一步计划和历史关联；支持当天未结束的阶段性分析（`partial` / `as_of`）；发送前遮挡明显的密钥 / 密码、手机号、证件号和邮箱；结果做 JSON 校验 / 降级，按 `input_hash`（当前 + 历史候选）缓存在 `note_analyses`，生成次数记 `note_analysis_usage`；图片只统计数量，不读取内容 |
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
@@ -366,6 +367,58 @@ GET  /quiz/api/fav        -> 收藏列表
 ```
 
 页面只拿得到题干和选项；答案在提交后才出现。填空判分先做 NFKC、去空白、去尾部标点和小写归一化，再与可接受写法比对。错题库自动维护：只收「作答过且答错」的题，答对移出、未答不收录。错题和收藏各存一份题目快照在 `quiz_wrong` / `quiz_fav`，不依赖原题记录，原题删除后仍能复习。生成调用在线程池里跑，4 秒防连点冷却只针对当前账号；记录按账号隔离，跨账号一律 `404`。
+
+### 3.12 项目管理（`/pm`）
+
+第一期是独立的个人项目管理小工具，数据全部落在 SQLite 专用表，不写 `history`，因此总览 / 觉察的历史统计不受影响：
+
+```text
+GET    /pm/api/meta                    -> 枚举（项目状态 / 风险类别 / 策略 / 状态 / 问题类型 / 复盘分类）与上限
+GET    /pm/api/projects                -> 项目列表 + 每个项目的汇总（WBS 进度 / 工时 / 风险 / 问题 / 复盘数）
+POST   /pm/api/projects                -> 新建项目（最多 50 个 / 账号）
+GET    /pm/api/projects/{pid}          -> 项目详情：project + 树形 wbs + risks + issues + lessons + summary
+PATCH  /pm/api/projects/{pid}          -> 改标题 / 状态 / 负责人 / 日期 / 章程字段（payload）
+DELETE /pm/api/projects/{pid}          -> 删项目并显式清理四张子表
+
+POST   /pm/api/projects/{pid}/wbs      -> 新建节点（parentId=0 为顶层）；上限 300 / 项目
+PATCH  /pm/api/wbs/{rid}               -> 改节点，可移动父节点（禁止挂到自己或后代下）
+DELETE /pm/api/wbs/{rid}               -> 连同后代节点一并删除
+POST   /pm/api/projects/{pid}/risks    PATCH /pm/api/risks/{rid}    DELETE /pm/api/risks/{rid}
+POST   /pm/api/projects/{pid}/issues   PATCH /pm/api/issues/{rid}   DELETE /pm/api/issues/{rid}
+POST   /pm/api/projects/{pid}/lessons  PATCH /pm/api/lessons/{rid}  DELETE /pm/api/lessons/{rid}
+```
+
+WBS 汇总在服务端完成：把平铺行拼成树后先序输出，每个节点附带 `depth / hasChildren / leafCount / rolledProgress / rolledHours`；父节点只汇总叶子工作包，进度按叶子工时加权（工时全为 0 时取叶子平均）。风险分值与等级由服务端按 `probability × impact` 计算（≥15 `high`、8–14 `medium`、≤7 `low`），前端矩阵只做展示与筛选。所有写操作都校验项目归属并刷新所属项目的 `updated_at`；跨账号访问返回 `404`。
+
+### 3.13 提问训练场（`/question-gym`）
+
+先自己提问，再围绕关键词扩展。数据存 SQLite 独立表 `qg_sessions` / `qg_questions` / `qg_keywords`，不写 `history`，按账号隔离，跨账号一律 `404`；删训练会显式清理问题和关键词，删问题会连同后代一起删除。
+
+```text
+GET    /question-gym                     -> 页面（单页应用）
+GET    /question-gym/api/meta            -> 角度 / 状态 / 模式 / 关键词关系枚举、各项上限、AI 是否就绪
+GET    /question-gym/api/sessions        -> 训练列表 + 每条汇总（问题 / 精选 / 已标角度 / 关键词）
+POST   /question-gym/api/sessions        -> 新建训练 {seed, mode?}；每账号最多 100 条
+GET    /question-gym/api/sessions/{sid}  -> 训练详情：session + 先序问题树 + keywords + summary
+PATCH  /question-gym/api/sessions/{sid}  -> 改种子 / 模式
+DELETE /question-gym/api/sessions/{sid}  -> 删训练并清理其问题和关键词
+
+POST   /question-gym/api/sessions/{sid}/questions -> 新建问题（parentId=0 为顶层）；每训练最多 100 条
+PATCH  /question-gym/api/questions/{qid} -> 改文字 / 角度 / 状态 / 后续想法 / 父节点（禁止挂到自己或后代下）
+DELETE /question-gym/api/questions/{qid} -> 删除问题及所有后代，返回 removed 数量
+
+POST   /question-gym/api/sessions/{sid}/keywords -> 添加关键词 {word, relation?, source?, origin?}；同名（忽略大小写）409
+PATCH  /question-gym/api/keywords/{kid}          -> 改关键词
+DELETE /question-gym/api/keywords/{kid}          -> 删除关键词；每训练最多 60 个
+
+POST   /question-gym/api/ai/angles  -> 给 2–3 个提问视角提示：{questionId?} / {sid?} / {text?}
+POST   /question-gym/api/ai/review  -> 自问体检 {sid}：coverage / blindSpots / nextAngles / duplicates / comment
+POST   /question-gym/api/ai/expand  -> 围绕关键词扩展候选 {sid?, keyword}：按关系分组的候选词 + 一句为什么
+```
+
+问题树由服务端按平铺行先序重建，附带 `depth / hasChildren / childCount`；角度、状态、模式、关键词关系都是固定枚举，写接口只收白名单值。`summary` 里的角度覆盖 `covered / missing` 按问题自选的角度标签统计（未标角度不计入）。
+
+AI 只当陪练，不写完整问题、不回答问题，结果也不落库：角度接口返回的提示最多 30 字且直接丢弃含问号的输出；体检覆盖角度、下一步角度、重复问题 id 都经服务端二次校验（重复问题必须是本训练里存在且不同的两条）；扩词接口会排除种子词、当前词和已有关键词，候选最多 4 组、每组 3 个。模型输出按严格 JSON 解析，格式不对重试一次，仍失败返回 `502`；没配 `DEEPSEEK_API_KEY` 返回 `503` 与中文提示（手动功能和本地角度卡不受影响）；`/ai/*` 每账号每分钟最多 20 次，超出 `429`。
 
 ## 4. 认证与隔离
 

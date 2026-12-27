@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f4f6fb">
+<title>提问训练场</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/question-gym.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/">← 工具箱</a>
+    <div class="brand">
+      <h1>提问训练场 <span class="stat">先自己提问，再围绕关键词扩展</span></h1>
+      <p class="sub">选一个种子，先自己写下问题，再用角度卡和关键词往外扩。AI 只当陪练：给角度、找盲点、扩词，不替你写问题，也不回答问题。数据按账号存在自己的 SQLite 里。</p>
+    </div>
+    <div class="top-actions">
+      <span class="tb-mount"></span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="side" aria-label="训练记录">
+      <div class="side-head">
+        <span class="side-title">我的训练</span>
+        <span class="side-count" id="sessionCount"></span>
+      </div>
+      <button class="btn primary block" id="newSessionBtn" type="button">＋ 新建训练</button>
+      <div class="slist" id="slist">
+        <div class="loading">加载中……</div>
+      </div>
+    </aside>
+
+    <main class="work" id="work" aria-live="polite">
+      <div class="loading">加载中……</div>
+    </main>
+  </div>
+</div>
+
+<!-- 新建 / 编辑训练 -->
+<dialog id="sessionDlg" aria-labelledby="sessionDlgTitle">
+  <form class="dlg-form" id="sessionForm" novalidate>
+    <h2 id="sessionDlgTitle">新建训练</h2>
+    <label class="fld">
+      <span class="lb">种子 <span class="req">*</span></span>
+      <input type="text" id="fSSeed" maxlength="120" autocomplete="off" placeholder="一个关键词、一句话，或今天遇到的事">
+      <span class="hint">比如：专注、为什么我总是拖延、今天开会被打断这件事。</span>
+    </label>
+    <label class="fld">
+      <span class="lb">模式</span>
+      <select id="fSMode"></select>
+    </label>
+    <p class="hint">模式只是提醒自己这次偏重什么：关键词扩展偏横向发散，自问训练偏先把自己的问题写出来。</p>
+    <p class="err-text" id="sessionErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="sessionDlg">取消</button>
+      <button class="btn primary" type="submit" id="sessionSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 新建 / 编辑问题 -->
+<dialog id="questionDlg" class="wide" aria-labelledby="qDlgTitle">
+  <form class="dlg-form" id="questionForm" novalidate>
+    <h2 id="qDlgTitle">新建问题</h2>
+    <label class="fld">
+      <span class="lb">你的问题 <span class="req">*</span></span>
+      <textarea id="fQText" maxlength="300" rows="3" placeholder="用你自己的话写下来……"></textarea>
+    </label>
+    <p class="hint" id="qHint" hidden></p>
+    <div class="form-grid">
+      <label class="fld">
+        <span class="lb">提问角度</span>
+        <select id="fQAngle"></select>
+      </label>
+      <label class="fld">
+        <span class="lb">状态</span>
+        <select id="fQStatus"></select>
+      </label>
+    </div>
+    <label class="fld">
+      <span class="lb">挂在哪个问题下面</span>
+      <select id="fQParent"></select>
+      <span class="hint">选「顶层」就是直接挂在种子下；可以改成别的父问题，但一条问题不能挂到自己的子问题下面。</span>
+    </label>
+    <label class="fld">
+      <span class="lb">后续想法 <small>可选</small></span>
+      <textarea id="fQInsight" maxlength="1000" rows="3" placeholder="过几天回头想到的答案、要查的东西、补充……"></textarea>
+    </label>
+    <p class="err-text" id="questionErr" hidden></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" type="button" data-close="questionDlg">取消</button>
+      <button class="btn primary" type="submit" id="questionSaveBtn">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 通用确认框 -->
+<dialog id="confirmDlg" aria-labelledby="confirmTitle">
+  <div class="confirm-body">
+    <h2 id="confirmTitle">确认操作</h2>
+    <p id="confirmMsg"></p>
+    <div class="dlg-actions">
+      <button class="btn ghost" id="confirmCancelBtn" type="button">取消</button>
+      <button class="btn primary" id="confirmOkBtn" type="button">确定</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/static/question-gym.js?v=1" defer></script>
+<script src="/static/focus-widget.js?v=8" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>
