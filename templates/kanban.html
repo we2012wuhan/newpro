@@ -23,11 +23,19 @@
   --info:var(--tb-info);
   --doing:#b45309; --doing-bg:rgba(245,158,11,.10); --doing-line:rgba(180,83,9,.30);
   --done:#15803d; --done-bg:rgba(34,197,94,.10); --done-line:rgba(21,128,61,.30);
+  --p0:#dc2626; --p0-bg:rgba(220,38,38,.10); --p0-line:rgba(220,38,38,.32);
+  --p1:#ea580c; --p1-bg:rgba(234,88,12,.10); --p1-line:rgba(234,88,12,.34);
+  --p2:#2563eb; --p2-bg:rgba(37,99,235,.10); --p2-line:rgba(37,99,235,.32);
+  --p3:#64748b; --p3-bg:rgba(100,116,139,.10); --p3-line:rgba(100,116,139,.30);
 }
 [data-theme="dark"]{
   --acc:#9aa6ff; --acc-l:rgba(154,166,255,.14); --acc-line:rgba(154,166,255,.34);
   --doing:#fbbf24; --doing-bg:rgba(251,191,36,.10); --doing-line:rgba(251,191,36,.30);
   --done:#4ade80; --done-bg:rgba(74,222,128,.10); --done-line:rgba(74,222,128,.30);
+  --p0:#f87171; --p0-bg:rgba(248,113,113,.14); --p0-line:rgba(248,113,113,.42);
+  --p1:#fb923c; --p1-bg:rgba(251,146,60,.14); --p1-line:rgba(251,146,60,.42);
+  --p2:#60a5fa; --p2-bg:rgba(96,165,250,.14); --p2-line:rgba(96,165,250,.42);
+  --p3:#94a3b8; --p3-bg:rgba(148,163,184,.14); --p3-line:rgba(148,163,184,.40);
 }
 *{box-sizing:border-box}
 body{margin:0;color:var(--text);
@@ -107,8 +115,10 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .task:hover{border-color:var(--acc-line);box-shadow:var(--tb-glow-soft)}
 .task:focus-visible{outline:2px solid var(--acc-line);outline-offset:1px}
 .task.dragging{opacity:.45;cursor:grabbing}
-.task.p-high{border-left-color:var(--err)}
-.task.p-low{border-left-color:var(--info)}
+.task.p-p0{border-left-color:var(--p0)}
+.task.p-p1{border-left-color:var(--p1)}
+.task.p-p2{border-left-color:var(--p2)}
+.task.p-p3{border-left-color:var(--p3)}
 .task h3{font-size:14.5px;font-weight:600;line-height:1.5;color:var(--ink);
   margin:0;word-break:break-word}
 .task.is-done h3{text-decoration:line-through;color:var(--muted);font-weight:500}
@@ -119,8 +129,10 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:8px}
 .chip{font-size:11px;line-height:1.7;padding:0 7px;border-radius:999px;
   border:1px solid var(--line2);color:var(--muted);background:var(--card);white-space:nowrap}
-.chip.pri-high{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
-.chip.pri-low{color:var(--info);border-color:var(--line2);background:var(--field)}
+.chip.pri-p0{color:var(--p0);border-color:var(--p0-line);background:var(--p0-bg);font-weight:700}
+.chip.pri-p1{color:var(--p1);border-color:var(--p1-line);background:var(--p1-bg);font-weight:700}
+.chip.pri-p2{color:var(--p2);border-color:var(--p2-line);background:var(--p2-bg);font-weight:700}
+.chip.pri-p3{color:var(--p3);border-color:var(--p3-line);background:var(--p3-bg);font-weight:700}
 .chip.due.late{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 .chip.focus-stat{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
 .acts{display:flex;align-items:center;justify-content:flex-end;gap:3px;margin-top:8px;
@@ -197,7 +209,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
     <a class="back" href="/">← 工具箱</a>
     <div class="brand">
       <h1>任务看板 <span class="stat" id="stat"></span></h1>
-      <p class="sub">每天的任务分开记录：上方切换日期查看当天看板，默认今天。新任务记在选中的日期；拖动卡片换状态，或用 ← → 按钮。</p>
+      <p class="sub">每天的任务分开记录：上方切换日期查看当天看板，默认今天。新任务记在选中的日期；卡片按 P0 → P3 优先级从高到低排序，拖动卡片换状态，或用 ← → 按钮。</p>
     </div>
     <div class="top-actions">
       <button class="btn primary" id="newBtn" type="button">＋ 新建任务</button>
@@ -248,8 +260,8 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/kanban.js?v=3" defer></script>
-<script src="/static/focus-widget.js?v=8" defer></script>
+<script src="/static/kanban.js?v=4" defer></script>
+<script src="/static/focus-widget.js?v=9" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

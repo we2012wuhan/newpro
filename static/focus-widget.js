@@ -1054,6 +1054,24 @@
     if (S.open) { place(); }
   }
 
+  // 面板收起后把一次性结果视图收回准备态；浮窗还开着时先保留，等浮窗关掉再收
+  function settleClosedView() {
+    if (S.view === 'saved' && S.after) {
+      S.after = null;
+      S.source = null;
+      el.taskIn.value = '';
+      el.intentIn.value = '';
+      el.setupMsg.textContent = '';
+      el.setupMsg.className = 'msg';
+      S.view = 'setup';
+      show('setup');
+    } else if (S.view === 'break' && !S.break) {
+      S.breakOver = false;
+      S.view = 'setup';
+      show('setup');
+    }
+  }
+
   function setOpen(open) {
     open = !!open;
     S.open = open;
@@ -1081,22 +1099,10 @@
           } catch (e) { /* 忽略 */ }
         }, 60);
       }
-    } else {
-      // 已保存但还没开始休息：关掉面板就回到准备状态，避免下次打开还停在旧结果
-      if (S.view === 'saved') {
-        S.after = null;
-        S.source = null;
-        el.taskIn.value = '';
-        el.intentIn.value = '';
-        el.setupMsg.textContent = '';
-        el.setupMsg.className = 'msg';
-        S.view = 'setup';
-        show('setup');
-      } else if (S.view === 'break' && !S.break) {
-        S.breakOver = false;
-        S.view = 'setup';
-        show('setup');
-      }
+    } else if (!pipOpen()) {
+      // 已保存但还没开始休息：关掉面板就回到准备状态，避免下次打开还停在旧结果；
+      // 置顶小窗还开着时保留这份结果，避免刚打开浮窗就把浮窗自己关掉
+      settleClosedView();
     }
     renderKnob();
     if (open) { place(); }
@@ -1531,6 +1537,7 @@
     }
     if (pipOpen()) {
       try { pipWin.focus(); } catch (e) {}
+      setOpen(false);
       return;
     }
     if (pipSnapshot().mode === 'idle') {
@@ -1560,11 +1567,17 @@
         win.addEventListener('pagehide', function () {
           if (pipWin === win) { pipWin = null; }
           renderPipBtn();
+          if (!S.open) {
+            settleClosedView();
+            renderKnob();
+          }
         });
         try { win.__tbPipRender(); } catch (e) {}
         renderPipBtn();
         notifyPanel('浮窗已置顶：浏览器最小化后仍会留在桌面最上层。');
         say('置顶小窗已打开。');
+        // 浮窗已经接上倒计时，收起主面板，只留旋钮和置顶小窗
+        setOpen(false);
       }).catch(function (err) {
         pipPending = false;
         pipWin = null;
@@ -1982,6 +1995,8 @@
     '.p-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-top:1px solid var(--tb-line,#e4e9f1);font-size:10px;color:var(--tb-faint,#a7b1c2)}',
     '.p-foot a{color:var(--fw-acc,#e2564a);text-decoration:none;font-weight:650;font-size:11px;white-space:nowrap}',
     '.p-foot a:hover{text-decoration:underline}',
+    '.p-foot-links{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}',
+    '.p-foot-sep{color:var(--tb-faint,#a7b1c2)}',
     '.flash{margin:8px 14px 0;padding:6px 9px;border-radius:8px;font-size:11px;background:var(--fw-acc-soft,rgba(226,86,74,.12));color:var(--tb-text,#42506a);border:1px solid var(--fw-acc-line,#f3c8bf)}',
     '.flash.err{background:var(--fw-err,#b8404a);border-color:var(--fw-err,#b8404a);color:#fff}',
     /* 表单 */
@@ -2116,7 +2131,7 @@
     '<button class="btn ghost" id="breakSkipBtn" type="button">跳过休息</button></div></div>',
     '</div>',
     '</div>',
-    '<div class="p-foot"><a href="/focus" id="fullLink">打开完整专注台 →</a><span>统计和历史在完整页</span></div>',
+    '<div class="p-foot"><span class="p-foot-links"><a href="/kanban" id="kanbanLink">任务看板</a><span class="p-foot-sep" aria-hidden="true">·</span><a href="/focus" id="fullLink">打开完整专注台 →</a></span><span>统计和历史在完整页</span></div>',
     '</div>',
     '<button class="bubble" id="bubble" type="button" hidden>时间到，点这里保存</button>',
     '<button class="knob idle" id="knob" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="打开专注台">',
@@ -2142,7 +2157,7 @@
       'savedView', 'savedIco', 'savedTitle', 'savedSub', 'savedHint', 'breakBtn', 'nextBtn',
       'skipBreakBtn', 'breakView', 'breakIco', 'breakTimer', 'breakTitle', 'breakSub',
       'breakNextBtn', 'breakSkipBtn', 'knob', 'knobRing', 'knobIco', 'knobTime', 'knobBadge',
-      'bubble', 'sr', 'fullLink'
+      'bubble', 'sr', 'fullLink', 'kanbanLink'
     ].forEach(function (id) { el[id] = $(id); });
   }
 

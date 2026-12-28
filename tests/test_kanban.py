@@ -64,10 +64,19 @@ class ShapeTest(unittest.TestCase):
         data = kanban._shape({'status': 'weird', 'priority': 'x', 'day': '2026-13-01',
                               'due': '2026-13-01', 'updatedAt': '2026-11-26T10:00:00'})
         self.assertEqual(data['status'], 'todo')
-        self.assertEqual(data['priority'], 'normal')
+        self.assertEqual(data['priority'], 'p2')
         self.assertEqual(data['day'], '')
         self.assertEqual(data['due'], '')
         self.assertEqual(data['updatedAt'], '2026-11-26T10:00:00')
+
+    def test_priority_p0_to_p3_and_legacy_aliases(self):
+        self.assertEqual(kanban._shape({})['priority'], 'p2')
+        for raw, want in (
+            ('P0', 'p0'), ('p1', 'p1'), ('P2', 'p2'), ('p3', 'p3'),
+            ('high', 'p1'), ('normal', 'p2'), ('low', 'p3'),
+        ):
+            self.assertEqual(kanban._shape({'priority': raw})['priority'], want, raw)
+        self.assertEqual(kanban._shape({'priority': 'urgent'})['priority'], 'p2')
 
     def test_keeps_day_when_valid(self):
         data = kanban._shape({'day': '2026-11-26'})
@@ -84,8 +93,28 @@ class PageTest(_EnvCase):
         for part in ('任务看板', '/static/kanban.js', '/static/theme.js', 'tb-mount',
                      'id="board"', 'id="editor"', 'id="newBtn"', 'id="dayPick"',
                      'id="dayPrev"', 'id="dayNext"', 'id="fDue"',
-                     '--doing:', '--done:'):
+                     '--doing:', '--done:', '--p0:', '--p1:', '--p2:', '--p3:'):
             self.assertIn(part, resp.text)
+
+    def test_priority_badges_and_sorting_script(self):
+        app = FastAPI()
+        app.include_router(kanban.router)
+        client = TestClient(app)
+        html = client.get('/kanban').text
+        for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
+                     '/static/kanban.js?v=4', 'P0 → P3'):
+            self.assertIn(part, html, part)
+        with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in (
+            'function priorityDesc(key)',
+            'function priorityRank()',
+            "var pa = rank[a.priority] == null ? 99 : rank[a.priority];",
+            "var pchip = metaChip(pl, 'pri-' + task.priority);",
+            "opt.textContent = item.d ? item.n + ' · ' + item.d : item.n;",
+            "fPriority.value = task ? task.priority : (meta.defaultPriority || 'p2');",
+        ):
+            self.assertIn(marker, js, marker)
 
 
 class ApplyFocusTest(_EnvCase):
@@ -125,7 +154,7 @@ class TaskApiTest(_ApiCase):
         item = self._create()
         self.assertEqual(item['title'], '写周报')
         self.assertEqual(item['status'], 'todo')
-        self.assertEqual(item['priority'], 'normal')
+        self.assertEqual(item['priority'], 'p2')
         self.assertEqual(item['day'], date.today().isoformat())
         self.assertEqual(item['due'], '')
         self.assertEqual(item['note'], '')
@@ -151,14 +180,36 @@ class TaskApiTest(_ApiCase):
         self.assertTrue(item['doneAt'])
 
     def test_list_shape(self):
-        self._create(title='A')
-        self._create(title='B', priority='high', due='2026-12-01')
+        first = self._create(title='A')
+        second = self._create(title='B', priority='high', due='2026-12-01')
+        self.assertEqual(first['priority'], 'p2')
+        self.assertEqual(second['priority'], 'p1')
         data = self.client.get('/kanban/api/tasks').json()
         self.assertTrue(data['ok'])
         self.assertEqual(data['count'], 2)
         self.assertEqual([s['k'] for s in data['statuses']], ['todo', 'doing', 'done'])
-        self.assertEqual([p['k'] for p in data['priorities']], ['high', 'normal', 'low'])
+        self.assertEqual([p['k'] for p in data['priorities']], ['p0', 'p1', 'p2', 'p3'])
+        self.assertEqual([p['n'] for p in data['priorities']], ['P0', 'P1', 'P2', 'P3'])
+        self.assertEqual([p['d'] for p in data['priorities']], ['紧急', '高', '中', '低'])
+        self.assertEqual(data['defaultPriority'], 'p2')
         self.assertEqual(data['limit'], 500)
+
+    def test_create_and_patch_priority_levels(self):
+        p0 = self._create(title='最急', priority='P0')
+        self.assertEqual(p0['priority'], 'p0')
+        legacy = self._create(title='旧优先级', priority='low')
+        self.assertEqual(legacy['priority'], 'p3')
+        rid = p0['id']
+        patched = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                    json={'patch': {'priority': 'p3'}}).json()['item']
+        self.assertEqual(patched['priority'], 'p3')
+        back = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                 json={'patch': {'priority': 'high'}}).json()['item']
+        self.assertEqual(back['priority'], 'p1')
+        for bad in ('', 'p4', 'urgent'):
+            resp = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                     json={'patch': {'priority': bad}})
+            self.assertEqual(resp.status_code, 400, bad)
 
     def test_patch_fields_and_done_at(self):
         item = self._create(title='旧标题')
@@ -167,7 +218,7 @@ class TaskApiTest(_ApiCase):
             'title': '新标题',
             'note': '补充说明',
             'status': 'done',
-            'priority': 'high',
+            'priority': 'p1',
             'day': '2026-12-24',
             'due': '2026-12-31',
         }})
@@ -176,7 +227,7 @@ class TaskApiTest(_ApiCase):
         self.assertEqual(updated['title'], '新标题')
         self.assertEqual(updated['note'], '补充说明')
         self.assertEqual(updated['status'], 'done')
-        self.assertEqual(updated['priority'], 'high')
+        self.assertEqual(updated['priority'], 'p1')
         self.assertEqual(updated['day'], '2026-12-24')
         self.assertEqual(updated['due'], '2026-12-31')
         self.assertTrue(updated['doneAt'])
@@ -219,6 +270,7 @@ class TaskApiTest(_ApiCase):
             ({'title': '长备注', 'note': 'x' * (kanban.NOTE_MAX + 1)}, 400),
             ({'title': '坏状态', 'status': 'paused'}, 400),
             ({'title': '坏优先级', 'priority': 'urgent'}, 400),
+            ({'title': '坏优先级', 'priority': 'p4'}, 400),
             ({'title': '坏任务日期', 'day': '2026/12/01'}, 400),
             ({'title': '坏截止日期', 'due': '2026/12/01'}, 400),
         ]
@@ -231,7 +283,7 @@ class TaskApiTest(_ApiCase):
         rid = item['id']
         for patch in ({'title': ''}, {'title': 'x' * (kanban.TITLE_MAX + 1)},
                       {'note': 'x' * (kanban.NOTE_MAX + 1)}, {'status': 'paused'},
-                      {'priority': 'urgent'}, {'day': '2026/12/01'},
+                      {'priority': 'urgent'}, {'priority': 'p4'}, {'day': '2026/12/01'},
                       {'due': '2026/12/01'}):
             resp = self.client.patch('/kanban/api/tasks/%d' % rid, json={'patch': patch})
             self.assertEqual(resp.status_code, 400, patch)

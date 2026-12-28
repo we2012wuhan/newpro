@@ -542,8 +542,10 @@ def _detail(tool: str, payload: dict) -> list:
     elif tool == 'kanban':
         add('状态', {'todo': '待办', 'doing': '进行中', 'done': '已完成'}.get(
             payload.get('status')), 8)
-        add('优先级', {'high': '高', 'normal': '中', 'low': '低'}.get(
-            payload.get('priority')), 8)
+        add('优先级', {
+            'p0': 'P0（紧急）', 'p1': 'P1（高）', 'p2': 'P2（中）', 'p3': 'P3（低）',
+            'high': 'P1（高）', 'normal': 'P2（中）', 'low': 'P3（低）',
+        }.get(payload.get('priority')), 8)
         add('截止', payload.get('due'), 20)
         add('备注', payload.get('note'))
         add('更新时间', payload.get('updatedAt'), 20)

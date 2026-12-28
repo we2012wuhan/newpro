@@ -324,7 +324,7 @@ def _kanban_sources(user: str) -> list:
     rows = storage.list_records('kanban', user, kanban.LIST_MAX)
     today = _today()
     labels = dict(kanban.STATUSES)
-    pri_rank = {'high': 0, 'normal': 1, 'low': 2}
+    pri_rank = kanban.PRIORITY_RANK
     items = []
     for row in rows:
         task = kanban._out(row)
@@ -366,7 +366,7 @@ def _kanban_sources(user: str) -> list:
             'focus_count': task['focusCount'],
             'focus_at': task['focusAt'],
             '_bucket': bucket,
-            '_pri': pri_rank.get(task['priority'], 1),
+            '_pri': pri_rank.get(task['priority'], 2),
             '_sortday': due or day or '9999-12-31',
         })
 
@@ -390,7 +390,7 @@ def _kanban_today_sources(user: str) -> list:
     today = _today()
     labels = dict(kanban.STATUSES)
     status_rank = {'doing': 0, 'todo': 1, 'done': 2}
-    pri_rank = {'high': 0, 'normal': 1, 'low': 2}
+    pri_rank = kanban.PRIORITY_RANK
     items = []
     for row in rows:
         task = kanban._out(row)
@@ -419,7 +419,7 @@ def _kanban_today_sources(user: str) -> list:
             'focus_count': task['focusCount'],
             'focus_at': task['focusAt'],
             '_st': status_rank.get(task['status'], 9),
-            '_pri': pri_rank.get(task['priority'], 1),
+            '_pri': pri_rank.get(task['priority'], 2),
         })
 
     items.sort(key=lambda x: (x['_st'], x['_pri'], x['due'] or '9999-12-31', -int(x['id'] or 0)))

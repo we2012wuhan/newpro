@@ -25,7 +25,10 @@
   var cancelBtn = document.getElementById('cancelBtn');
   var toastEl = document.getElementById('toast');
 
-  var meta = { statuses: [], priorities: [], titleMax: 120, noteMax: 1000, limit: 500 };
+  var meta = {
+    statuses: [], priorities: [], defaultPriority: 'p2',
+    titleMax: 120, noteMax: 1000, limit: 500
+  };
   var tasks = [];
   var dayTasks = [];
   var order = [];
@@ -103,6 +106,22 @@
     return key;
   }
 
+  function priorityDesc(key) {
+    for (var i = 0; i < meta.priorities.length; i++) {
+      if (meta.priorities[i].k === key) { return meta.priorities[i].d || ''; }
+    }
+    return '';
+  }
+
+  function priorityRank() {
+    var list = meta.priorities.length ? meta.priorities : [
+      { k: 'p0' }, { k: 'p1' }, { k: 'p2' }, { k: 'p3' }
+    ];
+    var rank = {};
+    for (var i = 0; i < list.length; i++) { rank[list[i].k] = i; }
+    return rank;
+  }
+
   function fmtDay(d) {
     var m = String(d.getMonth() + 1);
     var day = String(d.getDate());
@@ -170,17 +189,17 @@
   }
 
   function sortTasks(list, status) {
-    var rank = { high: 0, normal: 1, low: 2 };
+    var rank = priorityRank();
     return list.slice().sort(function (a, b) {
+      var pa = rank[a.priority] == null ? 99 : rank[a.priority];
+      var pb = rank[b.priority] == null ? 99 : rank[b.priority];
+      if (pa !== pb) { return pa - pb; }
       if (status === 'done') {
         var ta = a.doneAt || a.updatedAt || a.createdAt || '';
         var tb = b.doneAt || b.updatedAt || b.createdAt || '';
         if (ta !== tb) { return ta < tb ? 1 : -1; }
         return (b.id || 0) - (a.id || 0);
       }
-      var pa = rank[a.priority] == null ? 1 : rank[a.priority];
-      var pb = rank[b.priority] == null ? 1 : rank[b.priority];
-      if (pa !== pb) { return pa - pb; }
       var da = a.due || '9999-99-99';
       var db = b.due || '9999-99-99';
       if (da !== db) { return da < db ? -1 : 1; }
@@ -231,10 +250,12 @@
 
     var metaRow = document.createElement('div');
     metaRow.className = 'meta';
-    if (task.priority === 'high') {
-      metaRow.appendChild(metaChip('高优先级', 'pri-high'));
-    } else if (task.priority === 'low') {
-      metaRow.appendChild(metaChip('低优先级', 'pri-low'));
+    if (task.priority) {
+      var pl = priorityLabel(task.priority);
+      var pd = priorityDesc(task.priority);
+      var pchip = metaChip(pl, 'pri-' + task.priority);
+      pchip.title = '优先级：' + pl + (pd ? '（' + pd + '）' : '');
+      metaRow.appendChild(pchip);
     }
     if (task.due) {
       var late = task.status !== 'done' && task.due < todayStr();
@@ -466,7 +487,7 @@
     meta.priorities.forEach(function (item) {
       var opt = document.createElement('option');
       opt.value = item.k;
-      opt.textContent = item.n;
+      opt.textContent = item.d ? item.n + ' · ' + item.d : item.n;
       fPriority.appendChild(opt);
     });
   }
@@ -481,7 +502,7 @@
     fTitle.value = task ? task.title : '';
     fNote.value = task ? (task.note || '') : '';
     fStatus.value = task ? task.status : (presetStatus || 'todo');
-    fPriority.value = task ? task.priority : 'normal';
+    fPriority.value = task ? task.priority : (meta.defaultPriority || 'p2');
     fDue.value = task ? (task.due || '') : '';
     editorDay.hidden = !!task;
     editorDay.textContent = task ? '' : '任务会记在 ' + selectedDay + '。';
@@ -542,6 +563,7 @@
   function applyData(data) {
     meta.statuses = Array.isArray(data.statuses) ? data.statuses : [];
     meta.priorities = Array.isArray(data.priorities) ? data.priorities : [];
+    meta.defaultPriority = data.defaultPriority || 'p2';
     meta.titleMax = data.titleMax || 120;
     meta.noteMax = data.noteMax || 1000;
     meta.limit = data.limit || 500;

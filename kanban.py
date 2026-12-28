@@ -43,12 +43,24 @@ STATUSES = (
     ('done', '已完成'),
 )
 PRIORITIES = (
-    ('high', '高'),
-    ('normal', '中'),
-    ('low', '低'),
+    ('p0', 'P0'),
+    ('p1', 'P1'),
+    ('p2', 'P2'),
+    ('p3', 'P3'),
 )
+PRIORITY_NOTES = {'p0': '紧急', 'p1': '高', 'p2': '中', 'p3': '低'}
+PRIORITY_ALIASES = {'high': 'p1', 'normal': 'p2', 'low': 'p3'}
+DEFAULT_PRIORITY = 'p2'
 STATUS_KEYS = tuple(k for k, _ in STATUSES)
 PRIORITY_KEYS = tuple(k for k, _ in PRIORITIES)
+PRIORITY_RANK = {k: idx for idx, k in enumerate(PRIORITY_KEYS)}
+
+
+def priority_key(value) -> str:
+    """认 P0~P3；老数据的高 / 中 / 低分别归到 P1 / P2 / P3。"""
+    key = str(value or '').strip().lower()
+    key = PRIORITY_ALIASES.get(key, key)
+    return key if key in PRIORITY_RANK else ''
 
 
 def _user(request: Request) -> str:
@@ -96,7 +108,7 @@ def _shape(payload) -> dict:
     """把库里存的 payload 归一化成完整字段：老记录或脏数据也能安全显示。"""
     payload = payload if isinstance(payload, dict) else {}
     status = str(payload.get('status') or '').strip()
-    priority = str(payload.get('priority') or '').strip()
+    priority = priority_key(payload.get('priority'))
     day = str(payload.get('day') or '').strip()
     due = str(payload.get('due') or '').strip()
     if day and not _valid_date(day):
@@ -106,7 +118,7 @@ def _shape(payload) -> dict:
     return {
         'note': _note(payload.get('note'))[:NOTE_MAX],
         'status': status if status in STATUS_KEYS else 'todo',
-        'priority': priority if priority in PRIORITY_KEYS else 'normal',
+        'priority': priority or DEFAULT_PRIORITY,
         'day': day,
         'due': due,
         'focusMin': _non_negative_int(payload.get('focusMin')),
@@ -130,7 +142,10 @@ def _meta() -> dict:
     """状态 / 优先级的键名和中文名都由后端给，前端不另存一份。"""
     return {
         'statuses': [{'k': k, 'n': n} for k, n in STATUSES],
-        'priorities': [{'k': k, 'n': n} for k, n in PRIORITIES],
+        'priorities': [
+            {'k': k, 'n': n, 'd': PRIORITY_NOTES.get(k, '')} for k, n in PRIORITIES
+        ],
+        'defaultPriority': DEFAULT_PRIORITY,
         'titleMax': TITLE_MAX,
         'noteMax': NOTE_MAX,
         'limit': LIST_MAX,
@@ -182,9 +197,10 @@ async def kanban_create(request: Request) -> JSONResponse:
     status = str(payload.get('status') or 'todo').strip()
     if status not in STATUS_KEYS:
         return _error('状态只能是待办、进行中或已完成。')
-    priority = str(payload.get('priority') or 'normal').strip()
-    if priority not in PRIORITY_KEYS:
-        return _error('优先级只能是高、中或低。')
+    raw_priority = str(payload.get('priority') or '').strip()
+    priority = priority_key(raw_priority) if raw_priority else DEFAULT_PRIORITY
+    if not priority:
+        return _error('优先级只能是 P0、P1、P2 或 P3。')
     day = str(payload.get('day') or '').strip() or date.today().isoformat()
     if not _valid_date(day):
         return _error('任务日期格式不对，用 YYYY-MM-DD。')
@@ -262,9 +278,9 @@ async def kanban_update(rid: int, request: Request) -> JSONResponse:
                 changed = True
 
         if 'priority' in patch:
-            value = str(patch.get('priority') or '').strip()
-            if value not in PRIORITY_KEYS:
-                return _error('优先级只能是高、中或低。')
+            value = priority_key(patch.get('priority'))
+            if not value:
+                return _error('优先级只能是 P0、P1、P2 或 P3。')
             if value != data['priority']:
                 data['priority'] = value
                 changed = True
