@@ -77,7 +77,8 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 #searchClear:hover{background:var(--tb-hover);color:var(--ink)}
 #searchClear.show{display:block}
 .layout{display:grid;grid-template-columns:215px minmax(0,1fr);gap:18px;align-items:start}
-.side{position:sticky;top:16px;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 32px)}
+.side{position:sticky;top:16px;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 32px);
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:15px;
   box-shadow:var(--tb-glow-soft);padding:13px}
 .panel-title{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.02em;
@@ -133,6 +134,28 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .hm-legend{display:inline-flex;align-items:center;gap:3px}
 .hm-key{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--hm-0)}
 .usage{margin-top:auto;font-size:11.5px;color:var(--muted);line-height:1.6}
+.panel-title .panel-link{margin-left:auto;border:0;background:none;color:var(--acc);font-family:inherit;
+  font-size:11.5px;cursor:pointer;padding:0 2px;line-height:1.4}
+.panel-title .panel-link:hover{text-decoration:underline}
+.panel-title .panel-mini{margin-left:auto;font-weight:400;color:var(--muted);font-size:11px}
+.prompt-text{display:block;width:100%;text-align:left;border:1px solid var(--line2);background:var(--field);
+  color:var(--ink);border-radius:11px;padding:9px 10px;font-family:inherit;font-size:12.5px;
+  line-height:1.65;cursor:pointer;transition:border-color .15s,background .15s}
+.prompt-text:hover{border-color:var(--acc-line);background:var(--acc-l)}
+.prompt-hint{margin:6px 0 0;font-size:10.5px;color:var(--muted);line-height:1.5}
+.throwback-note{display:block;width:100%;text-align:left;border:1px solid var(--line2);background:var(--field);
+  color:var(--text);border-radius:11px;padding:8px 9px;cursor:pointer;font-family:inherit;
+  transition:border-color .15s,background .15s}
+.throwback-note:hover{border-color:var(--acc-line);background:var(--acc-l)}
+.tb-date{display:block;font-size:10.5px;color:var(--acc);font-weight:650;margin-bottom:3px;line-height:1.5}
+.tb-text{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:12px;color:var(--text);line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.tb-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.tb-tag{font-size:10px;color:var(--muted);border:1px solid var(--line);background:var(--card);
+  border-radius:999px;padding:0 5px;line-height:1.6}
+.tb-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:7px;flex-wrap:wrap}
+.tb-btn{border:0;background:none;color:var(--muted);font-family:inherit;font-size:11px;cursor:pointer;padding:2px 0}
+.tb-btn:hover{color:var(--acc);text-decoration:underline}
 .main{min-width:0;display:flex;flex-direction:column;gap:13px}
 [hidden]{display:none!important}
 .view-switch{display:inline-flex;align-self:flex-start;padding:3px;gap:3px;
@@ -499,6 +522,15 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
         <div class="tag-cloud" id="tagCloud"><span class="side-empty">还没有标签</span></div>
       </section>
       <div class="usage" id="usage"></div>
+      <section class="panel prompt-panel" id="promptPanel">
+        <p class="panel-title">今天写点什么 <button class="panel-link" id="promptNext" type="button" title="换一个写作提示">换一个</button></p>
+        <button class="prompt-text" id="promptText" type="button"></button>
+        <p class="prompt-hint">点一下，把这句写进上面的输入框</p>
+      </section>
+      <section class="panel throwback-panel" id="throwbackPanel">
+        <p class="panel-title">往年今日 <span class="panel-mini" id="throwbackLabel"></span></p>
+        <div id="throwbackBody"><div class="side-empty">正在翻旧记录…</div></div>
+      </section>
     </aside>
 
     <main class="main">
@@ -646,7 +678,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/notes.js?v=6" defer></script>
+<script src="/static/notes.js?v=7" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

@@ -193,6 +193,7 @@
 | DELETE | `/study-assistant/api/maps/{id}` | 删除一张导图；不存在 / 跨账号 / 非本工具 `404` |
 | GET | `/notes/api/status` | 笔记上限、日期列表、标签、总条数、图片已用空间和连续记录天数；可选 `today=YYYY-MM-DD` 指定浏览器本地日期，返回 `streak.current` / `longest` / `last` |
 | GET | `/notes/api/month` | 某个月每天的记录条数，给左侧月历热力图用：`month=YYYY-MM`，不传默认本月；格式不对或年份超出 1970–2100 `400` |
+| GET | `/notes/api/throwback` | 左栏「往年今日 / 随机旧笔记」：`day=YYYY-MM-DD`（默认今天）先找更早年份的同月同日记录，返回最近一年的一条代表笔记和当天条数 `sameDay`；没有时退回随机旧笔记（排除 `day` 当天），`random=1` 强制随机并可用 `skip=<note_id>` 避开当前显示的笔记；返回 `{kind: same_day\|random\|empty, anchor, note, sameDay}`；`day` 格式不对 `400`，非法 `skip` 忽略 |
 | GET | `/notes/api/notes` | 按 `day` 取当天条目；`q` 搜文字 / 标签、`tag` 精确筛标签、`level` 按重要程度筛选（0 普通 / 1 重要 / 2 关键，可与搜索叠加）；结果按天和时间倒序，最多 300 条 |
 | GET | `/notes/api/notes/{id}` | 单条笔记和图片列表；跨账号 `404` |
 | POST | `/notes/api/notes` | multipart：`content`、`day`、`tags`（JSON 数组或空格分隔）、`importance`（0 普通 / 1 重要 / 2 关键，默认 0）、`images`（最多 9 张）；文字和图片至少有一个；重要程度不合法 `400`；图片类型、单张大小、账号总量超限分别 `400` / `413`；`content` 原样保存，可含 `**加粗**`、`==高亮==`、`==red\|彩色==` 标记，AI 分析和字数统计会先去掉标记 |

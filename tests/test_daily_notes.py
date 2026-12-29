@@ -95,12 +95,14 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         resp = client.get('/notes')
         self.assertEqual(resp.status_code, 200)
-        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=5', '/static/theme.js', 'tb-mount',
+        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=7', '/static/theme.js', 'tb-mount',
                      'id="composer"', 'id="timeline"', 'id="editor"',
                      'id="lightbox"', 'id="searchInput"', 'id="heatmap"', 'id="recordDays"',
                      'hm-legend', 'id="viewSwitch"', 'id="analysisView"',
                      'id="analysisPeriods"', 'id="analysisGenerate"', 'id="analysisBody"',
                      'id="analysisToday"', 'id="composerFmt"', 'id="editorFmt"',
+                     'id="promptPanel"', 'id="promptText"', 'id="promptNext"',
+                     'id="throwbackPanel"', 'id="throwbackBody"', 'id="throwbackLabel"',
                      'data-fmt="bold"', 'id="noteMic"', '/static/asr.js'):
             self.assertIn(part, resp.text)
 
@@ -120,6 +122,22 @@ class PageTest(_EnvCase):
         self.assertIn("copyText(text, '笔记已复制。')", js)
         # 复制按钮排在编辑按钮前面。
         self.assertLess(js.index('actions.appendChild(copy)'), js.index('actions.appendChild(edit)'))
+
+    def test_prompt_and_throwback_wiring(self):
+        with open(os.path.join(_BASE, 'static', 'notes.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in ('var PROMPTS = [', 'function usePrompt()', 'function nextPrompt()',
+                       'function loadThrowback(day, wantRandom, skipId, showLoading)',
+                       'function renderThrowback()', 'function jumpThrowback(day)',
+                       "/notes/api/throwback?day=",
+                       "$('promptText').addEventListener('click', usePrompt)",
+                       "$('promptNext').addEventListener('click', nextPrompt)"):
+            self.assertIn(marker, js, marker)
+        with open(os.path.join(_BASE, 'templates', 'notes.html'), encoding='utf-8') as fh:
+            page = fh.read()
+        self.assertIn('class="prompt-text" id="promptText"', page)
+        self.assertIn('class="panel-link" id="promptNext"', page)
+        self.assertIn("el('button', 'throwback-note')", js)
 
 
 class NoteApiTest(_ApiCase):
@@ -451,6 +469,81 @@ class ImageApiTest(_ApiCase):
         finally:
             daily_notes._total_max_bytes = old
         self.assertEqual(self.client.get('/notes/api/status').json()['usedBytes'], len(_PNG))
+
+
+class ThrowbackApiTest(_ApiCase):
+    def _get(self, query=''):
+        resp = self.client.get('/notes/api/throwback' + query)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def test_same_day_prefers_latest_earlier_year(self):
+        old = self._create(content='前年今天', day='2024-12-29')
+        self._create(content='去年普通', day='2025-12-29', importance='0')
+        key = self._create(content='去年关键', day='2025-12-29', importance='2', tags='["工作"]')
+        self._create(content='今天', day='2026-12-29')
+        self._create(content='昨天不是', day='2025-12-28')
+        data = self._get('?day=2026-12-29')
+        self.assertEqual(data['kind'], 'same_day')
+        self.assertEqual(data['anchor'], '2026-12-29')
+        self.assertEqual(data['sameDay'], {'day': '2025-12-29', 'count': 2})
+        self.assertEqual(data['note']['day'], '2025-12-29')
+        self.assertEqual(data['note']['content'], '去年关键')
+        self.assertEqual(data['note']['tags'], ['工作'])
+        self.assertEqual(data['note']['imageCount'], 0)
+        self.assertNotEqual(data['note']['id'], old['id'])
+
+    def test_same_day_uses_only_earlier_days(self):
+        self._create(content='更早', day='2024-12-29')
+        data = self._get('?day=2025-12-29')
+        self.assertEqual(data['kind'], 'same_day')
+        self.assertEqual(data['sameDay']['day'], '2024-12-29')
+        self.assertEqual(data['note']['content'], '更早')
+
+    def test_image_count_and_random_fallback(self):
+        img = self._create_image(content='带图的旧记录', day='2025-06-01')
+        data = self._get('?day=2026-06-01')
+        self.assertEqual(data['kind'], 'same_day')
+        self.assertEqual(data['note']['imageCount'], 1)
+        self.assertEqual(data['note']['id'], img['id'])
+
+        # 没有同月同日的往年记录 → 随机旧笔记
+        other = self._create(content='另一条旧记录', day='2025-03-03')
+        data = self._get('?day=2026-12-29')
+        self.assertEqual(data['kind'], 'random')
+        self.assertIsNone(data['sameDay'])
+        self.assertIn(data['note']['day'], ('2025-06-01', '2025-03-03'))
+        # skip 指定一条时能换到另一条
+        data2 = self._get('?day=2026-12-29&random=1&skip=%d' % data['note']['id'])
+        self.assertEqual(data2['kind'], 'random')
+        self.assertNotEqual(data2['note']['id'], data['note']['id'])
+        self.assertIn(data2['note']['id'], (img['id'], other['id']))
+
+    def test_random_includes_same_day_info(self):
+        self._create(content='去年今天', day='2025-12-29')
+        self._create(content='更早的一条', day='2024-01-01')
+        data = self._get('?day=2026-12-29&random=1')
+        self.assertEqual(data['kind'], 'random')
+        self.assertEqual(data['sameDay'], {'day': '2025-12-29', 'count': 1})
+        self.assertIn(data['note']['day'], ('2025-12-29', '2024-01-01'))
+
+    def test_empty_when_only_anchor_day_notes_and_validation(self):
+        self._create(content='只有今天', day='2026-12-29')
+        data = self._get('?day=2026-12-29')
+        # 只有 anchor 当天的记录：同月同日往年没有，随机又排除当天 → empty
+        self.assertEqual(data['kind'], 'empty')
+        self.assertIsNone(data['note'])
+        self.assertIsNone(data['sameDay'])
+        resp = self.client.get('/notes/api/throwback?day=bad')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(self.client.get('/notes/api/throwback?skip=oops').status_code, 200)
+
+    def test_throwback_account_isolation(self):
+        self._create(content='我的旧记', day='2025-12-29')
+        self.user['name'] = 'u2'
+        data = self._get('?day=2026-12-29')
+        self.assertEqual(data['kind'], 'empty')
+        self.assertIsNone(data['note'])
 
 
 if __name__ == '__main__':

@@ -2,6 +2,38 @@
   'use strict';
 
   var LEVEL_NAMES = ['普通', '重要', '关键'];
+  var PROMPTS = [
+    '今天最值得记住的一件小事是什么？',
+    '今天学到了什么以前不知道的东西？',
+    '今天哪一刻让你觉得轻松了一点？',
+    '今天花的哪一笔钱最值？哪一笔可以省？',
+    '今天有什么事情其实可以拒绝，或者拖到明天？',
+    '如果给今天打分（1~10 分），扣分扣在哪？',
+    '今天和谁聊得最有收获？聊了什么？',
+    '今天遇到的一个小麻烦，真正的原因是什么？',
+    '今天有什么想法一直没来得及写下来？',
+    '明天只做一件最重要的事，会是什么？',
+    '今天哪件事做得比昨天好？',
+    '今天什么让你分心了？下次怎么避开？',
+    '今天有没有一个瞬间，你想按下暂停键？',
+    '最近反复出现的一个念头是什么？',
+    '今天你感谢谁？为什么？',
+    '今天看到的哪句话或哪个画面值得记下来？',
+    '如果今天重来一次，你会改哪一步？',
+    '今天完成了什么，哪怕很小？',
+    '今天有什么让你觉得「原来如此」？',
+    '今天在担心什么？担心的事真的发生了吗？',
+    '今天最消耗你精力的是哪件事？',
+    '今天最给你补充能量的是什么事？',
+    '最近有什么事情该做决定却一直拖着？',
+    '今天有没有什么话想说但没说出口？',
+    '今天学到的哪个道理，可以用在明天？',
+    '今天最普通但最真实的感受是什么？',
+    '如果今天是电影里的一个镜头，会是什么画面？',
+    '今天有没有改变一个小习惯？',
+    '今天你对自己满意的地方是什么？',
+    '今天有什么值得以后翻出来看看？'
+  ];
 
   var state = {
     day: todayStr(),
@@ -30,6 +62,9 @@
     draftTimer: 0,
     draftHintTimer: 0,
     toastTimer: 0,
+    promptIndex: 0,
+    throwbackSeq: 0,
+    throwback: null,
     analysis: {
       period: 'day',
       date: todayStr(),
@@ -309,6 +344,152 @@
     var box = $('usage');
     if (!box) return;
     box.textContent = '图片 ' + formatBytes(data.usedBytes) + ' / ' + formatBytes(data.totalBytes);
+  }
+
+  // ---------------- 今天写点什么 ----------------
+  function promptSeed(day) {
+    var n = parseInt(String(day || '').replace(/-/g, ''), 10) || 0;
+    return Math.abs(n) % PROMPTS.length;
+  }
+
+  function renderPrompt() {
+    var box = $('promptText');
+    if (!box || !PROMPTS.length) return;
+    if (state.promptIndex < 0 || state.promptIndex >= PROMPTS.length) {
+      state.promptIndex = promptSeed(todayStr());
+    }
+    box.textContent = PROMPTS[state.promptIndex];
+    box.title = PROMPTS[state.promptIndex];
+  }
+
+  function nextPrompt() {
+    state.promptIndex = (state.promptIndex + 1) % PROMPTS.length;
+    renderPrompt();
+  }
+
+  function initPrompt() {
+    state.promptIndex = promptSeed(todayStr());
+    renderPrompt();
+  }
+
+  function usePrompt() {
+    var prompt = PROMPTS[state.promptIndex] || '';
+    if (!prompt) return;
+    if (state.view === 'analysis') switchView('notes');
+    var ta = $('noteText');
+    if (!ta) return;
+    var current = ta.value || '';
+    if (current.indexOf(prompt) < 0) {
+      if (current.trim()) ta.value = current.replace(/\s+$/, '') + '\n\n' + prompt;
+      else ta.value = prompt;
+    }
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    toast('提示已写进输入框，接着写就行。');
+  }
+
+  // ---------------- 往年今日 / 随机旧笔记 ----------------
+  function throwbackLoading() {
+    var body = $('throwbackBody');
+    if (!body) return;
+    body.textContent = '';
+    body.appendChild(el('div', 'side-empty', '正在翻旧记录…'));
+    var label = $('throwbackLabel');
+    if (label) label.textContent = '';
+  }
+
+  function loadThrowback(day, wantRandom, skipId, showLoading) {
+    day = isDay(day) ? day : state.day;
+    var seq = ++state.throwbackSeq;
+    if (showLoading) throwbackLoading();
+    var url = '/notes/api/throwback?day=' + encodeURIComponent(day);
+    if (wantRandom) {
+      url += '&random=1';
+      if (skipId) url += '&skip=' + encodeURIComponent(skipId);
+    }
+    return api(url).then(function (data) {
+      if (seq !== state.throwbackSeq) return;
+      state.throwback = data;
+      renderThrowback();
+    }).catch(function (err) {
+      if (seq !== state.throwbackSeq) return;
+      state.throwback = { ok: false, kind: 'error', message: err.message || '旧记录暂时读不出来。' };
+      renderThrowback();
+    });
+  }
+
+  function jumpThrowback(day) {
+    if (!isDay(day)) return;
+    if (state.view === 'analysis') switchView('notes');
+    selectDay(day);
+  }
+
+  function renderThrowback() {
+    var body = $('throwbackBody');
+    var label = $('throwbackLabel');
+    if (!body) return;
+    var data = state.throwback;
+    body.textContent = '';
+    if (label) label.textContent = '';
+    if (!data) {
+      body.appendChild(el('div', 'side-empty', '正在翻旧记录…'));
+      return;
+    }
+    if (data.kind === 'error') {
+      body.appendChild(el('div', 'side-empty', data.message || '旧记录暂时读不出来。'));
+      var retry = el('button', 'tb-btn', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { loadThrowback(state.day, false, 0, true); });
+      body.appendChild(retry);
+      return;
+    }
+    if (data.kind === 'empty' || !data.note) {
+      body.appendChild(el('div', 'side-empty',
+        '还没有更早的旧记录。等以后写多了，这里会翻出往年今天的笔记。'));
+      return;
+    }
+    var note = data.note;
+    var same = data.sameDay;
+    if (label) {
+      if (data.kind === 'same_day') label.textContent = String(note.day || '').slice(0, 4);
+      else label.textContent = '随机旧记录';
+    }
+    var card = el('button', 'throwback-note');
+    card.type = 'button';
+    card.title = '点一下跳到 ' + (note.day || '');
+    var meta = note.day || '';
+    if (data.kind === 'same_day' && same && Number(same.count) > 1) {
+      meta += ' · 共 ' + same.count + ' 条';
+    }
+    if (Number(note.imageCount) > 0) meta += ' · ' + note.imageCount + ' 张图';
+    card.appendChild(el('span', 'tb-date', meta));
+    var text = notePlainText(note);
+    if (!text) text = Number(note.imageCount) > 0 ? '（这条只有图片）' : '（没有文字）';
+    card.appendChild(el('span', 'tb-text', text));
+    var tags = Array.isArray(note.tags) ? note.tags.slice(0, 3) : [];
+    if (tags.length) {
+      var tagsBox = el('span', 'tb-tags');
+      tags.forEach(function (tag) { tagsBox.appendChild(el('span', 'tb-tag', '#' + tag)); });
+      card.appendChild(tagsBox);
+    }
+    card.addEventListener('click', function () { jumpThrowback(note.day); });
+    body.appendChild(card);
+
+    var actions = el('div', 'tb-actions');
+    var shuffle = el('button', 'tb-btn', data.kind === 'same_day' ? '随机翻一条' : '换一条');
+    shuffle.type = 'button';
+    shuffle.addEventListener('click', function () {
+      loadThrowback(state.day, true, note.id, false);
+    });
+    actions.appendChild(shuffle);
+    if (data.kind === 'random' && same) {
+      var back = el('button', 'tb-btn', '回到往年今日');
+      back.type = 'button';
+      back.addEventListener('click', function () { loadThrowback(state.day, false, 0, false); });
+      actions.appendChild(back);
+    }
+    body.appendChild(actions);
   }
 
   // 左侧月历热力图：一个月一个网格，记录越多颜色越深。
@@ -880,6 +1061,7 @@
     if (monthChanged) loadHeatmap(targetMonth);
     renderTags(state.status ? state.status.tags || [] : []);
     loadNotes();
+    loadThrowback(day, false, 0, true);
   }
 
   function setTag(tag) {
@@ -910,7 +1092,8 @@
   function refreshAll() {
     return Promise.all([
       loadStatus().catch(function (err) { toast(err.message || '状态加载失败。', true); }),
-      loadNotes()
+      loadNotes(),
+      loadThrowback(state.day, false, 0, false)
     ]);
   }
 
@@ -2121,6 +2304,8 @@
       scheduleDraft();
       updateSaveState();
     });
+    $('promptText').addEventListener('click', usePrompt);
+    $('promptNext').addEventListener('click', nextPrompt);
     $('tagInput').addEventListener('input', function () {
       scheduleDraft();
       updateSaveState();
@@ -2306,8 +2491,10 @@
     loadDraft(state.day);
     updateSaveState();
     applySearchMode();
+    initPrompt();
     loadStatus().catch(function (err) { toast(err.message || '状态加载失败。', true); });
     loadNotes();
+    loadThrowback(state.day, false, 0, true);
   }
 
   init();

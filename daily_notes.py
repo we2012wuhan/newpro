@@ -7,6 +7,7 @@
 #   GET    /notes                         页面
 #   GET    /notes/api/status              额度、日期列表、标签、限制
 #   GET    /notes/api/month               某个月的每日记录条数（月历热力图）
+#   GET    /notes/api/throwback           往年今日 / 随机旧笔记（左栏时光机）
 #   GET    /notes/api/notes               按天 / 搜索 / 标签 / 重要程度筛选
 #   GET    /notes/api/notes/{id}          单条
 #   POST   /notes/api/notes               新建（multipart，文字 + 图片）
@@ -248,6 +249,20 @@ def _note_out(note: dict, images) -> dict:
     }
 
 
+def _throwback_out(note) -> dict | None:
+    if not note:
+        return None
+    return {
+        'id': note.get('id'),
+        'day': note.get('day') or '',
+        'content': note.get('content') or '',
+        'tags': list(note.get('tags') or []),
+        'importance': int(note.get('importance') or 0),
+        'createdAt': note.get('created_at') or '',
+        'imageCount': int(note.get('imageCount') or 0),
+    }
+
+
 def _meta() -> dict:
     return {
         'contentMax': CONTENT_MAX,
@@ -425,6 +440,39 @@ def notes_month(request: Request, month: str = '') -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
     return JSONResponse({'ok': True, 'month': text, 'days': days})
+
+
+@router.get('/notes/api/throwback')
+def notes_throwback(request: Request, day: str = '', random: str = '', skip: str = '') -> JSONResponse:
+    """往年今日 / 随机旧笔记：给左侧时光机卡片用。"""
+    user = _user(request)
+    try:
+        anchor = _clean_day(day, date.today().isoformat())
+        want_random = str(random or '').strip().lower() in ('1', 'true', 'yes')
+        try:
+            skip_id = max(0, int(skip or 0))
+        except (TypeError, ValueError):
+            skip_id = 0
+        same = storage.daily_note_same_day_throwback(user, anchor)
+        same_out = {'day': same['day'], 'count': same['count']} if same else None
+        if same and not want_random:
+            return JSONResponse({'ok': True, 'kind': 'same_day', 'anchor': anchor,
+                                 'note': _throwback_out(same.get('note')),
+                                 'sameDay': same_out})
+        note = storage.daily_note_throwback_random(user, anchor, skip_id)
+        if note:
+            return JSONResponse({'ok': True, 'kind': 'random', 'anchor': anchor,
+                                 'note': _throwback_out(note), 'sameDay': same_out})
+        if same:
+            return JSONResponse({'ok': True, 'kind': 'same_day', 'anchor': anchor,
+                                 'note': _throwback_out(same.get('note')),
+                                 'sameDay': same_out})
+        return JSONResponse({'ok': True, 'kind': 'empty', 'anchor': anchor,
+                             'note': None, 'sameDay': None})
+    except NoteError as exc:
+        return _error(str(exc), exc.status)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 503)
 
 
 @router.get('/notes/api/analysis')

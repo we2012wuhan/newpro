@@ -4195,6 +4195,69 @@ def daily_note_record_days(user: str, today: str = '') -> dict:
     return {'total': total, 'first': first}
 
 
+def _daily_note_with_image_count(conn, user: str, row) -> dict:
+    note = _daily_note_row(row)
+    count = conn.execute(
+        'SELECT COUNT(*) FROM daily_note_images WHERE note_id = ? AND user = ?',
+        (int(note['id']), user)).fetchone()[0]
+    note['imageCount'] = int(count or 0)
+    return note
+
+
+def daily_note_same_day_throwback(user: str, anchor: str) -> dict | None:
+    """往年的同月同日：取最近一个有记录的过去年份，返回当天条数和一条代表笔记。"""
+    anchor = str(anchor or '')
+    if len(anchor) != 10:
+        return None
+    suffix = anchor[5:]
+    conn = connect()
+    try:
+        day_row = conn.execute(
+            'SELECT day, COUNT(*) AS count FROM daily_notes '
+            'WHERE user = ? AND day < ? AND substr(day, 6, 5) = ? '
+            'GROUP BY day ORDER BY day DESC LIMIT 1',
+            (user, anchor, suffix)).fetchone()
+        if not day_row:
+            return None
+        note_row = conn.execute(
+            'SELECT id, user, day, content, tags, importance, created_at, updated_at '
+            'FROM daily_notes WHERE user = ? AND day = ? '
+            'ORDER BY importance DESC, id DESC LIMIT 1',
+            (user, day_row['day'])).fetchone()
+        note = _daily_note_with_image_count(conn, user, note_row) if note_row else None
+    finally:
+        conn.close()
+    return {'day': str(day_row['day']), 'count': int(day_row['count'] or 0), 'note': note}
+
+
+def daily_note_throwback_random(user: str, anchor: str, skip_id: int = 0) -> dict | None:
+    """随机旧笔记：优先挑比 anchor 更早的，排除 anchor 当天和 skip_id。"""
+    anchor = str(anchor or '')
+    skip_id = max(0, int(skip_id or 0))
+    conn = connect()
+    try:
+        def pick(exclude_skip):
+            sql = ('SELECT id, user, day, content, tags, importance, created_at, updated_at '
+                   'FROM daily_notes WHERE user = ? AND day != ?')
+            args = [user, anchor]
+            if exclude_skip and skip_id:
+                sql += ' AND id != ?'
+                args.append(skip_id)
+            sql += ' ORDER BY CASE WHEN day < ? THEN 0 ELSE 1 END, RANDOM() LIMIT 1'
+            args.append(anchor)
+            return conn.execute(sql, args).fetchone()
+
+        row = pick(True)
+        if not row and skip_id:
+            row = pick(False)
+        if not row:
+            return None
+        note = _daily_note_with_image_count(conn, user, row)
+    finally:
+        conn.close()
+    return note
+
+
 def daily_note_count(user: str) -> int:
     conn = connect()
     try:
