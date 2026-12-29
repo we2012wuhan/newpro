@@ -394,33 +394,27 @@ WBS 汇总在服务端完成：把平铺行拼成树后先序输出，每个节�
 
 ### 3.13 提问训练场（`/question-gym`）
 
-先自己提问，再围绕关键词扩展。数据存 SQLite 独立表 `qg_sessions` / `qg_questions` / `qg_keywords`，不写 `history`，按账号隔离，跨账号一律 `404`；删训练会显式清理问题和关键词，删问题会连同后代一起删除。
+v2 重做成「关键词扩展 + 逻辑训练」：每轮 AI 先围绕当前焦点给 4 个具体方向，用户选方向或写想法，AI 再给亮点 / 逻辑漏洞 / 建议 / 下一步追问和可入树的节点；节点按父子关系长成思维树，最后可生成一页复盘。新数据存 SQLite 独立表 `qg2_sessions` / `qg2_rounds` / `qg2_nodes`，不写 `history`，按账号隔离，跨账号一律 `404`；旧版 `qg_sessions` / `qg_questions` / `qg_keywords` 表和记录原样保留不动。删训练会显式清理回合和节点，删节点会连同后代一起删除。
 
 ```text
-GET    /question-gym                     -> 页面（单页应用）
-GET    /question-gym/api/meta            -> 角度 / 状态 / 模式 / 关键词关系枚举、各项上限、AI 是否就绪
-GET    /question-gym/api/sessions        -> 训练列表 + 每条汇总（问题 / 精选 / 已标角度 / 关键词）
-POST   /question-gym/api/sessions        -> 新建训练 {seed, mode?}；每账号最多 100 条
-GET    /question-gym/api/sessions/{sid}  -> 训练详情：session + 先序问题树 + keywords + summary
-PATCH  /question-gym/api/sessions/{sid}  -> 改种子 / 模式
-DELETE /question-gym/api/sessions/{sid}  -> 删训练并清理其问题和关键词
+GET    /question-gym                              -> 页面（单页应用）
+GET    /question-gym/api/meta                     -> 节点类型枚举、各项上限、AI 是否就绪
+GET    /question-gym/api/sessions                 -> 训练列表 + 每条轮数 / 节点数 / 是否有复盘
+POST   /question-gym/api/sessions                 -> 新建训练 {seed, goal?}；每账号最多 100 条
+GET    /question-gym/api/sessions/{sid}           -> 训练详情：session + rounds + nodes + summary
+PATCH  /question-gym/api/sessions/{sid}           -> 改关键词 / 想解决的问题
+DELETE /question-gym/api/sessions/{sid}           -> 删训练并清理回合与节点
 
-POST   /question-gym/api/sessions/{sid}/questions -> 新建问题（parentId=0 为顶层）；每训练最多 100 条
-PATCH  /question-gym/api/questions/{qid} -> 改文字 / 角度 / 状态 / 后续想法 / 父节点（禁止挂到自己或后代下）
-DELETE /question-gym/api/questions/{qid} -> 删除问题及所有后代，返回 removed 数量
-
-POST   /question-gym/api/sessions/{sid}/keywords -> 添加关键词 {word, relation?, source?, origin?}；同名（忽略大小写）409
-PATCH  /question-gym/api/keywords/{kid}          -> 改关键词
-DELETE /question-gym/api/keywords/{kid}          -> 删除关键词；每训练最多 60 个
-
-POST   /question-gym/api/ai/angles  -> 给 2–3 个提问视角提示：{questionId?} / {sid?} / {text?}
-POST   /question-gym/api/ai/review  -> 自问体检 {sid}：coverage / blindSpots / nextAngles / duplicates / comment
-POST   /question-gym/api/ai/expand  -> 围绕关键词扩展候选 {sid?, keyword}：按关系分组的候选词 + 一句为什么
+POST   /question-gym/api/sessions/{sid}/rounds    -> 开始新一轮：{focusNodeId?}，AI 给 4 个方向并落一条回合；
+                                                     上一轮还没写想法时 409，每训练最多 60 轮
+POST   /question-gym/api/rounds/{rid}/refresh     -> 换一组方向（本轮还没提交想法时）
+POST   /question-gym/api/rounds/{rid}/respond     -> {userInput, pickedIndex?}：AI 给逻辑点评，存回合并把选中的方向存成思维树节点
+POST   /question-gym/api/sessions/{sid}/nodes     -> 往思维树加节点 {parentId, kind, text, source?}；每训练最多 200 个
+DELETE /question-gym/api/nodes/{nid}              -> 删节点及全部后代
+POST   /question-gym/api/sessions/{sid}/summary   -> 生成一页复盘并写回 session.summary
 ```
 
-问题树由服务端按平铺行先序重建，附带 `depth / hasChildren / childCount`；角度、状态、模式、关键词关系都是固定枚举，写接口只收白名单值。`summary` 里的角度覆盖 `covered / missing` 按问题自选的角度标签统计（未标角度不计入）。
-
-AI 只当陪练，不写完整问题、不回答问题，结果也不落库：角度接口返回的提示最多 30 字且直接丢弃含问号的输出；体检覆盖角度、下一步角度、重复问题 id 都经服务端二次校验（重复问题必须是本训练里存在且不同的两条）；扩词接口会排除种子词、当前词和已有关键词，候选最多 4 组、每组 3 个。模型输出按严格 JSON 解析，格式不对重试一次，仍失败返回 `502`；没配 `DEEPSEEK_API_KEY` 返回 `503` 与中文提示（手动功能和本地角度卡不受影响）；`/ai/*` 每账号每分钟最多 20 次，超出 `429`。
+AI 输出统一按严格 JSON 解析并清洗：方向最多 4 条（类型只认 `view / example / counter / extension / assumption`），点评的亮点 / 逻辑漏洞 / 建议各最多 3 条、下一步追问 1 句、可入树节点 1–3 个（类型走节点白名单），复盘拆成 overview / branches / bestIdeas / openQuestions / nextSteps；解析或内容不足会重试 1 次，仍失败返回 `502`；没配 `DEEPSEEK_API_KEY` 返回 `503` 中文提示（新建训练、查看思维树和手动节点照常）；AI 接口每账号每分钟最多 20 次，超出 `429`。
 
 ## 4. 认证与隔离
 

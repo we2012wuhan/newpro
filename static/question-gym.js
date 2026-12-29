@@ -1,109 +1,70 @@
-/* 提问训练场前端逻辑。所有动态文本都用 textContent / DOM API 写入，不拼 HTML 字符串。 */
+/* 提问训练场（逻辑训练）：关键词 → AI 给方向 → 你写想法 → AI 点评 → 思维树 / 复盘。
+   所有用户和 AI 文本都用 textContent 写入，不拼 HTML 字符串。 */
 (function () {
   'use strict';
 
-  var LAST_KEY = 'tb_qg_last_v1';
-  var META = null;
-  var ANGLE_LABEL = {};
-  var ANGLE_ORDER = [];
-  var STATUS_LABEL = {};
-  var MODE_LABEL = {};
-  var RELATION_LABEL = {};
-  var RELATION_ORDER = [];
-
-  // 本地角度提示：没配模型或不想调 AI 时也能练，每个角度几条轮换用
-  var ANGLE_HINTS = {
-    clarify: ['它具体指什么，分清楚再问', '你说的这个词，边界划在哪', '把这个说法换成更具体的对象'],
-    cause: ['为什么会这样，还有别的原因吗', '是什么让它开始、什么让它持续', '换个条件，它还会发生吗'],
-    evidence: ['凭什么说它成立，证据是什么', '有没有反例，你怎么解释', '这件事能被怎么验证或衡量'],
-    assumption: ['你默认了什么前提，它一定成立吗', '这句话背后藏了哪个没说的假设', '如果前提不成立会怎样'],
-    counter: ['如果反过来做，会怎样', '如果完全不做，最坏会怎样', '把结论颠倒过来，还说得通吗'],
-    cost: ['为了它你放弃了什么', '这件事的代价由谁来付', '短期收益和长期代价各是什么'],
-    actor: ['还有谁会受影响，他们怎么想', '谁最关心这件事，谁在反对', '换个角色来看，他会问什么'],
-    time: ['一周后、一年后分别怎么看', '短期怎样，长期会变吗', '什么时候做最合适，什么时候会失效'],
-    boundary: ['什么情况下它不成立', '适用边界到哪为止', '极端值或最小情况会怎样'],
-    action: ['明天能试的最小一步是什么', '如果只改一个动作，改哪个', '怎么判断做了有效果']
-  };
-
   var S = {
+    meta: null,
     sessions: [],
-    sid: null,
     detail: null,
-    collapsed: {},
-    hintBatch: 0,
-    addText: '',
-    addAngle: '',
-    addErr: '',
-    addSpin: false,
-    pickedHint: '',
-    seedAngles: null,
-    seedAnglesSpin: false,
-    seedAnglesErr: '',
-    rowAngles: null,
-    review: null,
-    reviewSpin: false,
-    reviewErr: '',
-    reviewStale: false,
-    expandWord: '',
-    expandSpin: false,
-    expandErr: '',
-    expandResult: null,
-    manualWord: '',
-    manualRel: 'related',
-    focusId: null,
-    focusScroll: false
+    currentId: 0,
+    focusNodeId: 0,
+    picked: {},
+    draft: '',
+    busy: '',
+    aiErr: '',
+    nodeBusy: false,
+    editingId: 0,
+    confirmResolve: null
   };
-
-  var sessionEditing = { mode: 'create' };
-  var qEditing = { mode: 'create', qid: null, parentId: 0, angle: '', hint: '' };
-  var confirmResolve = null;
   var toastTimer = null;
 
-  // ---------------- 基础工具 ----------------
   function $(id) { return document.getElementById(id); }
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (cls) { node.className = cls; }
+    if (text != null) { node.textContent = text; }
     return node;
   }
 
   function btn(text, cls, onClick, title) {
-    var b = el('button', cls, text);
+    var b = el('button', cls == null ? 'btn' : cls, text);
     b.type = 'button';
-    if (title) b.title = title;
-    if (onClick) b.addEventListener('click', onClick);
+    if (title) { b.title = title; }
+    if (onClick) { b.addEventListener('click', onClick); }
     return b;
   }
 
-  function clear(node) {
-    while (node && node.firstChild) node.removeChild(node.firstChild);
-  }
-
-  function truncate(text, n) {
-    var s = String(text || '');
-    return s.length > n ? s.slice(0, n) + '…' : s;
-  }
+  function clear(node) { while (node && node.firstChild) { node.removeChild(node.firstChild); } }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
 
   function fmtTime(s) {
-    var t = String(s || '');
-    return t.length >= 16 ? t.slice(5, 16) : t;
+    s = String(s || '');
+    if (s.length >= 16) { return s.slice(5, 16); }
+    if (s.length >= 10) { return s.slice(5, 10); }
+    return s;
   }
 
   function api(url, opts) {
-    opts = opts || {};
-    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
-    if (opts.body !== undefined) {
-      init.headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(opts.body);
-    }
-    return fetch(url, init).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok || !data.ok) {
-          var err = new Error(data.message || ('请求失败（' + res.status + '）'));
-          err.status = res.status;
-          throw err;
+    var init = opts || {};
+    var headers = { Accept: 'application/json' };
+    if (init.body) { headers['Content-Type'] = 'application/json'; }
+    return fetch(url, {
+      method: init.method || 'GET',
+      headers: headers,
+      body: init.body || null,
+      credentials: 'same-origin'
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        try { data = text ? JSON.parse(text) : {}; } catch (e) { data = null; }
+        if (!res.ok || !data || data.ok === false) {
+          var msg = (data && data.message) ? data.message
+            : (res.status === 401 || res.status === 403
+              ? '登录已失效，请刷新页面后重试。'
+              : '请求失败（' + res.status + '）');
+          throw new Error(msg);
         }
         return data;
       });
@@ -112,1320 +73,1066 @@
 
   function toast(msg, bad) {
     var t = $('toast');
-    t.textContent = msg;
-    t.classList.toggle('bad', !!bad);
+    if (!t) { return; }
+    t.textContent = msg || '';
     t.hidden = false;
-    requestAnimationFrame(function () { t.classList.add('show'); });
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
+    t.classList.toggle('bad', !!bad);
+    window.requestAnimationFrame(function () { t.classList.add('show'); });
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
       t.classList.remove('show');
-      setTimeout(function () { t.hidden = true; }, 200);
-    }, 2400);
+      window.setTimeout(function () { t.hidden = true; }, 200);
+    }, 2600);
   }
 
   function showErr(id, msg) {
-    var node = $(id);
-    node.textContent = msg;
-    node.hidden = false;
+    var box = $(id);
+    if (!box) { return; }
+    box.textContent = msg || '';
+    box.hidden = !msg;
   }
 
-  function hideErr(id) {
-    var node = $(id);
-    node.textContent = '';
-    node.hidden = true;
-  }
+  function hideErr(id) { showErr(id, ''); }
+  function openDlg(id) { var d = $(id); if (d && !d.open) { d.showModal(); } }
+  function closeDlg(id) { var d = $(id); if (d && d.open) { d.close(); } }
 
-  function openDlg(id) {
-    var d = $(id);
-    if (d.showModal) { if (!d.open) d.showModal(); }
-    else d.setAttribute('open', '');
-  }
-
-  function closeDlg(id) {
-    var d = $(id);
-    if (d.close) { if (d.open) d.close(); }
-    else d.removeAttribute('open');
+  function settleConfirm(value) {
+    var fn = S.confirmResolve;
+    S.confirmResolve = null;
+    closeDlg('confirmDlg');
+    if (fn) { fn(!!value); }
   }
 
   function askConfirm(title, msg, okText) {
     return new Promise(function (resolve) {
-      if (confirmResolve) {
-        var prev = confirmResolve;
-        confirmResolve = null;
-        closeDlg('confirmDlg');
-        prev(false);
-      }
-      confirmResolve = resolve;
-      $('confirmTitle').textContent = title;
-      $('confirmMsg').textContent = msg;
-      var ok = $('confirmOkBtn');
-      ok.textContent = okText || '确定';
-      ok.className = 'btn danger';
+      if ($('confirmTitle')) { $('confirmTitle').textContent = title || '确认操作'; }
+      if ($('confirmMsg')) { $('confirmMsg').textContent = msg || ''; }
+      if ($('confirmOkBtn')) { $('confirmOkBtn').textContent = okText || '确定'; }
+      S.confirmResolve = resolve;
       openDlg('confirmDlg');
     });
   }
 
-  function settleConfirm(value) {
-    var r = confirmResolve;
-    confirmResolve = null;
-    closeDlg('confirmDlg');
-    if (r) r(value);
+  function aiReady() { return !!(S.meta && S.meta.ai && S.meta.ai.ready); }
+
+  function kindLabel(k) {
+    var list = (S.meta && S.meta.kinds) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].k === k) { return list[i].n; }
+    }
+    return k || '观点';
   }
 
-  function fillSelect(sel, items) {
-    clear(sel);
-    items.forEach(function (it) {
-      var o = document.createElement('option');
-      o.value = String(it.v);
-      o.textContent = it.n;
-      sel.appendChild(o);
+  function limits() {
+    return (S.meta && S.meta.limits) || {
+      sessions: 100, rounds: 60, nodes: 200, seed: 120, goal: 400,
+      userInput: 2000, nodeText: 120, nodeNote: 600
+    };
+  }
+
+  function sessionOf() { return S.detail ? S.detail.session : null; }
+  function roundsOf() { return (S.detail && S.detail.rounds) || []; }
+  function nodesOf() { return (S.detail && S.detail.nodes) || []; }
+
+  function nodeById(id) {
+    var list = nodesOf();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) { return list[i]; }
+    }
+    return null;
+  }
+
+  function pendingRound() {
+    var rs = roundsOf();
+    if (!rs.length) { return null; }
+    var last = rs[rs.length - 1];
+    return last.userInput ? null : last;
+  }
+
+  function currentFocusLabel() {
+    var s = sessionOf();
+    if (!s) { return ''; }
+    var node = S.focusNodeId ? nodeById(S.focusNodeId) : null;
+    return node ? node.text : s.seed;
+  }
+
+  function hasNodeText(text) {
+    var low = String(text || '').trim().toLowerCase();
+    var list = nodesOf();
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].text || '').trim().toLowerCase() === low) { return true; }
+    }
+    return false;
+  }
+
+  function replaceRound(item) {
+    var rs = roundsOf();
+    for (var i = 0; i < rs.length; i++) {
+      if (rs[i].id === item.id) { rs[i] = item; return; }
+    }
+    rs.push(item);
+    if (S.detail && S.detail.session) { S.detail.session.rounds = rs.length; }
+  }
+
+  function pushNode(item) {
+    if (!S.detail || !item) { return; }
+    var list = S.detail.nodes || (S.detail.nodes = []);
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === item.id) { list[i] = item; return; }
+    }
+    list.push(item);
+    if (S.detail.session) { S.detail.session.nodes = list.length; }
+  }
+
+  function urlSessionId() {
+    try {
+      var v = parseInt(new URLSearchParams(window.location.search).get('s') || '', 10);
+      return v > 0 ? v : 0;
+    } catch (e) { return 0; }
+  }
+
+  function setUrlSession(id) {
+    try {
+      var url = new URL(window.location.href);
+      if (id) { url.searchParams.set('s', String(id)); }
+      else { url.searchParams.delete('s'); }
+      window.history.replaceState(null, '', url.toString());
+    } catch (e) { /* 忽略 */ }
+  }
+
+  /* ---------------- 左侧训练列表 ---------------- */
+  function renderSidebar() {
+    var count = $('sessionCount');
+    if (count) { count.textContent = S.sessions.length ? S.sessions.length + ' 条' : ''; }
+    var box = $('slist');
+    if (!box) { return; }
+    clear(box);
+    if (!S.sessions.length) {
+      box.appendChild(el('div', 'side-empty', '还没有训练。点上面的按钮，输入一个关键词开始。'));
+      return;
+    }
+    S.sessions.forEach(function (item) {
+      var b = el('button', 'sitem' + (item.id === S.currentId ? ' is-on' : ''));
+      b.type = 'button';
+      b.appendChild(el('div', 'sitem-title', item.seed));
+      var meta = el('div', 'sitem-meta');
+      meta.appendChild(el('span', '', (item.rounds || 0) + ' 轮'));
+      meta.appendChild(el('span', '', (item.nodes || 0) + ' 节点'));
+      if (item.hasSummary) { meta.appendChild(el('span', 'acc', '已复盘')); }
+      meta.appendChild(el('span', '', fmtTime(item.updatedAt)));
+      b.appendChild(meta);
+      b.addEventListener('click', function () {
+        if (item.id === S.currentId) { return; }
+        loadSession(item.id);
+      });
+      box.appendChild(b);
     });
   }
 
-  function optsFrom(list, first) {
-    var out = [];
-    if (first) out.push(first);
-    (list || []).forEach(function (it) { out.push({ v: it.k, n: it.n }); });
-    return out;
-  }
-
-  function buildMaps() {
-    ANGLE_ORDER = [];
-    (META.angles || []).forEach(function (a) {
-      ANGLE_LABEL[a.k] = a.n;
-      ANGLE_ORDER.push(a.k);
-    });
-    STATUS_LABEL = {};
-    (META.statuses || []).forEach(function (s) { STATUS_LABEL[s.k] = s.n; });
-    MODE_LABEL = {};
-    (META.modes || []).forEach(function (m) { MODE_LABEL[m.k] = m.n; });
-    RELATION_LABEL = {};
-    RELATION_ORDER = [];
-    (META.relations || []).forEach(function (r) {
-      RELATION_LABEL[r.k] = r.n;
-      RELATION_ORDER.push(r.k);
-    });
-  }
-
-  function localHint(angle, variant) {
-    var arr = ANGLE_HINTS[angle] || [];
-    if (!arr.length) return '';
-    var idx = Math.abs(Number(variant) || 0) % arr.length;
-    return arr[idx];
-  }
-
-  function localMode() { return !S.review; }
-
-  function coveredKeys() {
-    if (S.review) return S.review.coverage || [];
-    return (S.detail && S.detail.summary && S.detail.summary.covered) || [];
-  }
-
-  function markReviewStale() {
-    if (S.review) S.reviewStale = true;
-  }
-
-  function resetSessionState() {
-    S.collapsed = {};
-    S.hintBatch = 0;
-    S.addText = '';
-    S.addAngle = '';
-    S.addErr = '';
-    S.addSpin = false;
-    S.pickedHint = '';
-    S.seedAngles = null;
-    S.seedAnglesSpin = false;
-    S.seedAnglesErr = '';
-    S.rowAngles = null;
-    S.review = null;
-    S.reviewSpin = false;
-    S.reviewErr = '';
-    S.reviewStale = false;
-    S.expandWord = '';
-    S.expandSpin = false;
-    S.expandErr = '';
-    S.expandResult = null;
-    S.manualWord = '';
-    S.manualRel = 'related';
-    S.focusId = null;
-    S.focusScroll = false;
-  }
-
-  // ---------------- 数据加载 ----------------
-  function loadMeta() {
-    return api('/question-gym/api/meta').then(function (data) {
-      META = data;
-      buildMaps();
-    });
+  function refreshSessionsList() {
+    return api('/question-gym/api/sessions').then(function (data) {
+      S.sessions = Array.isArray(data.items) ? data.items : [];
+      renderSidebar();
+    }).catch(function () {});
   }
 
   function loadSessions() {
     return api('/question-gym/api/sessions').then(function (data) {
-      S.sessions = data.items || [];
+      S.sessions = Array.isArray(data.items) ? data.items : [];
       renderSidebar();
-    });
-  }
-
-  function loadDetail(sid) {
-    return api('/question-gym/api/sessions/' + sid).then(function (data) {
-      S.detail = data;
-    });
-  }
-
-  function initFormSelects() {
-    fillSelect($('fSMode'), optsFrom(META.modes));
-    fillSelect($('fQAngle'), optsFrom(META.angles, { v: '', n: '不标角度' }));
-    fillSelect($('fQStatus'), optsFrom(META.statuses));
-    fillSelect($('fQParent'), [{ v: '0', n: '顶层（直接挂在种子下）' }]);
-  }
-
-  function selectSession(sid) {
-    S.sid = sid;
-    S.detail = null;
-    resetSessionState();
-    renderSidebar();
-    renderWorkLoading();
-    return loadDetail(sid).then(function () {
-      var seed = S.detail.session.seed;
-      var lim = (META.limits && META.limits.keyword) || 24;
-      S.expandWord = seed.length <= lim ? seed : '';
-      try { localStorage.setItem(LAST_KEY, String(sid)); } catch (e) {}
-      renderSidebar();
-      renderWork();
-    }).catch(function (e) {
-      S.sid = null;
-      S.detail = null;
-      resetSessionState();
-      toast(e.message, true);
-      if (e.status === 404) {
-        return loadSessions().then(function () {
-          if (S.sessions.length) return selectSession(S.sessions[0].id);
-          renderSidebar();
-          renderWork();
-        });
+      var want = S.currentId || urlSessionId();
+      if (!want && S.sessions.length) { want = S.sessions[0].id; }
+      var exists = false;
+      for (var i = 0; i < S.sessions.length; i++) {
+        if (S.sessions[i].id === want) { exists = true; break; }
       }
+      if (exists) { loadSession(want); return; }
+      if (!S.sessions.length) {
+        S.currentId = 0;
+        S.detail = null;
+        renderEmptyWork();
+        return;
+      }
+      loadSession(S.sessions[0].id);
+    }).catch(function (err) {
+      var work = $('work');
+      if (!work) { return; }
+      clear(work);
+      var box = el('div', 'error-box');
+      box.appendChild(el('div', '', err.message || '加载训练失败。'));
+      box.appendChild(btn('重试', 'btn sm', function () { loadSessions(); }));
+      work.appendChild(box);
+    });
+  }
+
+  function loadSession(id) {
+    return api('/question-gym/api/sessions/' + id).then(function (data) {
+      S.detail = {
+        session: data.session,
+        rounds: Array.isArray(data.rounds) ? data.rounds : [],
+        nodes: Array.isArray(data.nodes) ? data.nodes : [],
+        summary: data.summary || null
+      };
+      S.currentId = id;
+      S.picked = {};
+      S.draft = '';
+      S.busy = '';
+      S.aiErr = '';
+      S.nodeBusy = false;
+      var pending = pendingRound();
+      S.focusNodeId = pending ? (pending.focusNodeId || 0) : 0;
       renderSidebar();
-      renderWorkError(e.message);
+      setUrlSession(id);
+      renderWork();
+    }).catch(function (err) {
+      toast(err.message, true);
     });
   }
 
-  function refreshAll() {
-    return loadSessions().then(function () {
-      if (!S.sid) return null;
-      return loadDetail(S.sid).then(function () {
-        renderSidebar();
-        renderWork();
-      });
-    });
-  }
-
-  // ---------------- 侧栏 ----------------
-  function renderSidebar() {
-    $('sessionCount').textContent = S.sessions.length ? S.sessions.length + ' 条' : '';
-    var box = $('slist');
-    clear(box);
-    if (!S.sessions.length) {
-      box.appendChild(el('div', 'side-empty', '还没有训练。点上面的「新建训练」，从一个种子开始。'));
-      return;
-    }
-    S.sessions.forEach(function (sess) {
-      var sum = sess.summary || {};
-      var it = el('button', 'sitem' + (sess.id === S.sid ? ' is-on' : ''));
-      it.type = 'button';
-      var top = el('div', 'sitem-top');
-      top.appendChild(el('span', 'sitem-title', sess.seed));
-      top.appendChild(el('span', 'badge mode', MODE_LABEL[sess.mode] || '训练'));
-      it.appendChild(top);
-      var meta = el('div', 'sitem-meta');
-      meta.appendChild(el('span', '', (sum.questions || 0) + ' 问'));
-      if (sum.deep) meta.appendChild(el('span', 'deep', (sum.deep || 0) + ' 精选'));
-      if (sum.keywords) meta.appendChild(el('span', '', (sum.keywords || 0) + ' 词'));
-      meta.appendChild(el('span', '', fmtTime(sess.updatedAt)));
-      it.appendChild(meta);
-      it.addEventListener('click', function () {
-        if (S.sid === sess.id) return;
-        selectSession(sess.id);
-      });
-      box.appendChild(it);
-    });
-  }
-
-  // ---------------- 渲染工作区 ----------------
-  function renderWorkLoading() {
+  /* ---------------- 工作区 ---------------- */
+  function renderEmptyWork() {
     var work = $('work');
+    if (!work) { return; }
     clear(work);
-    work.appendChild(el('div', 'loading', '加载中……'));
-  }
-
-  function renderWorkError(msg) {
-    var work = $('work');
-    clear(work);
-    var box = el('div', 'error-box');
-    box.appendChild(el('div', '', '加载失败：' + msg));
-    box.appendChild(btn('重试', 'btn sm', function () { window.location.reload(); }));
-    work.appendChild(box);
-  }
-
-  function renderWelcome(work) {
     var box = el('div', 'empty');
-    box.appendChild(el('h2', '', '开始第一次提问训练'));
-    var p = el('p', '', '这里练两件事：自己给自己多提问，围绕关键词不断往外扩展。AI 只给角度、找盲点、扩关键词，不替你写问题，也不回答问题。');
-    box.appendChild(p);
-    var ul = el('ul');
+    box.appendChild(el('h2', '', '从一个关键词开始，一轮轮往下想'));
+    box.appendChild(el('p', '', 'AI 不再只给空泛的提示：它会先给 4 个具体方向，再对你的想法做逻辑点评，把每一轮的节点长成一棵思维树。'));
+    var steps = el('div', 'empty-steps');
     [
-      '① 写下种子：一个关键词、一句话，或今天遇到的一件小事；',
-      '② 先自己写问题，可以选一个角度卡当提示，也可以不选；',
-      '③ 在右侧围绕关键词扩展，点头候选才会加入；',
-      '④ 让 AI 帮你看盲点，把值得继续的标成「精选」。'
-    ].forEach(function (t) { ul.appendChild(el('li', '', t)); });
-    box.appendChild(ul);
-    box.appendChild(btn('＋ 新建第一次训练', 'btn primary', function () { openSessionDialog('create'); }));
+      ['1', '新建训练', '写一个你想弄明白的关键词，可补一句现在的理解或想解决的问题。'],
+      ['2', 'AI 给方向 → 你写想法', '每轮 AI 给 4 个具体方向；选一个或直接写自己的判断，交给 AI 点评。'],
+      ['3', '沉淀思维树 + 生成复盘', 'AI 指出亮点、逻辑漏洞和建议，节点放进右侧思维树；几轮后生成一页复盘。']
+    ].forEach(function (it) {
+      var step = el('div', 'empty-step');
+      step.appendChild(el('b', '', it[0] + '. ' + it[1] + '：'));
+      step.appendChild(document.createTextNode(it[2]));
+      steps.appendChild(step);
+    });
+    box.appendChild(steps);
+    box.appendChild(btn('＋ 新建训练', 'btn primary', function () { openSessionDlg(null); }));
     work.appendChild(box);
   }
 
   function renderWork() {
     var work = $('work');
+    if (!work) { return; }
+    if (!S.detail) { renderEmptyWork(); return; }
+    var s = sessionOf();
     clear(work);
-    if (!S.sid || !S.detail) {
-      renderWelcome(work);
-      return;
+
+    var head = el('section', 'panel');
+    var trainHead = el('div', 'train-head');
+    var titleBox = el('div', 'train-title');
+    titleBox.appendChild(el('h2', '', s.seed));
+    if (s.goal) { titleBox.appendChild(el('p', 'train-goal', s.goal)); }
+    var meta = el('div', 'train-meta');
+    meta.appendChild(el('span', '', '创建于 ' + fmtTime(s.createdAt)));
+    meta.appendChild(el('span', '', '更新于 ' + fmtTime(s.updatedAt)));
+    meta.appendChild(el('span', '', roundsOf().length + ' 轮'));
+    meta.appendChild(el('span', '', nodesOf().length + ' 个节点'));
+    trainHead.appendChild(titleBox);
+    var acts = el('div', 'train-acts');
+    acts.appendChild(btn('编辑', 'btn sm', function () { openSessionDlg(s); }));
+    var sumLabel = S.busy === 'summary' ? '生成中…'
+      : (S.detail.summary ? '看复盘' : '生成复盘');
+    var sumBtn = btn(sumLabel, 'btn sm primary', function () {
+      if (S.detail.summary) { openSummaryDialog(); } else { generateSummary(false); }
+    });
+    sumBtn.disabled = S.busy === 'summary' || (!S.detail.summary && !aiReady());
+    acts.appendChild(sumBtn);
+    acts.appendChild(btn('删除训练', 'btn sm danger', function () { deleteSession(s); }));
+    trainHead.appendChild(acts);
+    head.appendChild(trainHead);
+    if (!aiReady()) {
+      head.appendChild(el('p', 'notice', '服务端还没配文本模型 Key（DEEPSEEK_API_KEY）：AI 方向、点评和复盘暂不可用；新建训练和手动记思维树节点照常能用。'));
     }
-    var sess = S.detail.session;
-    var sum = S.detail.summary || {};
-
-    var head = el('section', 'phead');
-    var top = el('div', 'phead-top');
-    var titleWrap = el('div', 'phead-title');
-    titleWrap.appendChild(el('h2', '', sess.seed));
-    titleWrap.appendChild(el('span', 'badge mode', MODE_LABEL[sess.mode] || sess.mode));
-    top.appendChild(titleWrap);
-    var headActs = el('div', 'phead-acts');
-    headActs.appendChild(btn('编辑种子', 'btn sm', function () { openSessionDialog('edit'); }));
-    headActs.appendChild(btn('删除训练', 'btn sm danger', deleteSession));
-    top.appendChild(headActs);
-    head.appendChild(top);
-
-    var meta = el('div', 'phead-meta');
-    meta.appendChild(el('span', '', '创建于 ' + fmtTime(sess.createdAt)));
-    meta.appendChild(el('span', '', '更新于 ' + fmtTime(sess.updatedAt)));
-    meta.appendChild(el('span', '', '问题 ' + (sum.questions || 0)));
-    meta.appendChild(el('span', '', '精选 ' + (sum.deep || 0)));
-    meta.appendChild(el('span', '', '关键词 ' + (sum.keywords || 0)));
-    head.appendChild(meta);
     work.appendChild(head);
 
-    var grid = el('div', 'workspace');
-    var mainCol = el('div', 'col');
-    mainCol.appendChild(anglePanel(sess));
-    mainCol.appendChild(questionPanel(sum));
-    mainCol.appendChild(reviewPanel(sum));
-    var rightCol = el('div', 'col');
-    rightCol.appendChild(keywordPanel(sess));
-    rightCol.appendChild(summaryPanel(sum));
-    grid.appendChild(mainCol);
-    grid.appendChild(rightCol);
-    work.appendChild(grid);
+    var ws = el('div', 'workspace');
+    var stream = el('section', 'panel stream');
+    stream.appendChild(renderFocusBar());
+    var roundsBox = el('div', 'rounds');
+    roundsOf().forEach(function (round) {
+      roundsBox.appendChild(renderRoundCard(round));
+    });
+    stream.appendChild(roundsBox);
+    var composer = el('div', '');
+    composer.id = 'composerBox';
+    stream.appendChild(composer);
+    ws.appendChild(stream);
+    ws.appendChild(renderTreePanel());
+    work.appendChild(ws);
+    renderTree();
+    renderComposer();
+  }
 
-    if (S.focusId) {
-      var target = $(S.focusId);
-      var shouldScroll = S.focusScroll;
-      S.focusId = null;
-      S.focusScroll = false;
-      if (target) {
-        try { target.focus(); } catch (e) {}
-        if (target.setSelectionRange && typeof target.value === 'string') {
-          try { target.setSelectionRange(target.value.length, target.value.length); } catch (e) {}
-        }
-        if (shouldScroll && target.scrollIntoView) {
-          try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-          catch (e) { target.scrollIntoView(); }
-        }
-      }
+  function renderFocusBar() {
+    var bar = el('div', 'focus-bar');
+    var pending = pendingRound();
+    bar.appendChild(el('span', 'focus-label', pending ? '本轮焦点' : '当前焦点'));
+    bar.appendChild(el('span', 'focus-chip', pending ? (pending.focusLabel || sessionOf().seed) : currentFocusLabel()));
+    bar.appendChild(el('span', 'focus-tip', pending ? '写完这一轮后再换焦点' : '点右侧思维树节点可换焦点'));
+    return bar;
+  }
+
+  function pickedIndexOf(round) {
+    if (round.userInput) { return round.pickedIndex >= 0 ? round.pickedIndex : -1; }
+    var p = S.picked[round.id];
+    return (p == null) ? -1 : p;
+  }
+
+  function renderIdeaCard(round, idea, idx, selectable) {
+    var picked = pickedIndexOf(round) === idx;
+    var tag = selectable ? 'button' : 'div';
+    var card = el(tag, 'idea-card' + (picked ? ' is-picked' : ''));
+    card.dataset.idx = String(idx);
+    if (selectable) {
+      card.type = 'button';
+      card.addEventListener('click', function () { onPickIdea(round.id, idx); });
     }
-  }
-
-  // ---------------- 角度卡 ----------------
-  function pickAngleForAdd(angle, hint, scroll) {
-    if (angle && ANGLE_LABEL[angle]) S.addAngle = angle;
-    S.pickedHint = hint || '';
-    S.addErr = '';
-    S.focusId = 'addText';
-    S.focusScroll = !!scroll;
-    renderWork();
-  }
-
-  function addHintText() {
-    if (!S.addAngle || !ANGLE_LABEL[S.addAngle]) {
-      return '可以标一个提问角度，也可以不标。Ctrl+Enter 快速添加。';
+    var top = el('div', 'idea-top');
+    top.appendChild(el('span', 'idea-type t-' + (idea.type || 'view'),
+      idea.label || kindLabel(idea.type)));
+    if (selectable) {
+      top.appendChild(el('span', 'idea-pick-tip', picked ? '已选' : ''));
+    } else if (picked) {
+      top.appendChild(el('span', 'idea-pick-tip', '本轮切入点'));
     }
-    var hint = S.pickedHint || localHint(S.addAngle, 0);
-    return '角度：' + ANGLE_LABEL[S.addAngle] + (hint ? ' · 提示：' + hint : '') + '（用你自己的话写）';
-  }
-
-  function updateAddHint() {
-    var node = $('addHint');
-    if (node) node.textContent = addHintText();
-  }
-
-  function cycleHints() {
-    S.seedAngles = null;
-    S.seedAnglesErr = '';
-    S.hintBatch += 1;
-    renderWork();
-  }
-
-  function runSeedAngles() {
-    if (!META.ai.ready || S.seedAnglesSpin) return;
-    S.seedAnglesSpin = true;
-    S.seedAnglesErr = '';
-    renderWork();
-    api('/question-gym/api/ai/angles', { method: 'POST', body: { sid: S.sid } })
-      .then(function (data) {
-        S.seedAnglesSpin = false;
-        S.seedAngles = data.angles || [];
-        renderWork();
-      })
-      .catch(function (err) {
-        S.seedAnglesSpin = false;
-        S.seedAnglesErr = err.message;
-        renderWork();
-      });
-  }
-
-  function angleCard(angle, hint, source, onPick) {
-    var card = el('button', 'angle-card' + (S.addAngle === angle ? ' is-on' : ''));
-    card.type = 'button';
-    card.appendChild(el('span', 'ang', ANGLE_LABEL[angle] || angle));
-    card.appendChild(el('span', 'hint', hint || ''));
-    card.appendChild(el('span', 'src', source || '点一下选中这个角度'));
-    card.addEventListener('click', onPick);
+    card.appendChild(top);
+    card.appendChild(el('div', 'idea-title', idea.title || ''));
+    if (idea.detail) { card.appendChild(el('div', 'idea-detail', idea.detail)); }
     return card;
   }
 
-  function anglePanel(sess) {
-    var panel = el('section', 'panel');
-    var head = el('div', 'panel-head');
-    var titles = el('div', 'titles');
-    titles.appendChild(el('h3', '', '提问角度卡'));
-    titles.appendChild(el('p', 'desc', '先选一个视角，再用自己的话把问题写出来。点卡片只会选中角度，不会替你写问题。'));
-    head.appendChild(titles);
-    var acts = el('div', 'panel-acts');
-    acts.appendChild(btn(S.seedAngles ? '换一组本地角度' : '换一组', 'btn sm ghost', cycleHints));
-    var aiBtn = btn(S.seedAnglesSpin ? 'AI 正在想角度…' :
-      (S.seedAngles ? 'AI 重新给角度' : 'AI 给角度'), 'btn sm', runSeedAngles,
-      META.ai.ready ? '让 AI 给 2–3 个提问视角提示' : '未配置模型 Key，先用本地角度卡');
-    aiBtn.disabled = S.seedAnglesSpin || !META.ai.ready;
-    acts.appendChild(aiBtn);
-    head.appendChild(acts);
-    panel.appendChild(head);
+  function renderRoundCard(round) {
+    var active = !round.userInput;
+    var card = el('div', 'round-card' + (active ? ' is-active' : ''));
+    card.dataset.roundId = String(round.id);
+    var head = el('div', 'round-head');
+    head.appendChild(el('span', 'round-seq', '第 ' + round.seq + ' 轮'));
+    head.appendChild(el('span', 'round-focus', '焦点：' + (round.focusLabel || '')));
+    head.appendChild(el('span', 'round-time', fmtTime(round.createdAt)));
+    card.appendChild(head);
 
-    var cards = el('div', 'angle-cards');
-    if (S.seedAngles && S.seedAngles.length) {
-      S.seedAngles.forEach(function (a) {
-        if (!ANGLE_LABEL[a.angle]) return;
-        cards.appendChild(angleCard(a.angle, a.hint, 'AI 参考视角 · 点一下选中', function () {
-          pickAngleForAdd(a.angle, a.hint, true);
-        }));
+    var ideas = round.ideas || [];
+    if (ideas.length) {
+      card.appendChild(el('div', 'sec-title', 'AI 给了 4 个方向'));
+      var grid = el('div', 'ideas-grid');
+      ideas.forEach(function (idea, idx) {
+        grid.appendChild(renderIdeaCard(round, idea, idx, active));
       });
+      card.appendChild(grid);
     } else {
-      var n = ANGLE_ORDER.length || 1;
-      var start = S.hintBatch % n;
-      for (var j = 0; j < Math.min(4, n); j++) {
-        var idx = (start + j) % n;
-        var key = ANGLE_ORDER[idx];
-        var hint = localHint(key, S.hintBatch + j);
-        (function (angle, hintText) {
-          cards.appendChild(angleCard(angle, hintText, '本地角度卡 · 点一下选中', function () {
-            pickAngleForAdd(angle, hintText, true);
-          }));
-        })(key, hint);
-      }
+      card.appendChild(el('div', 'empty-hint', '这一轮没有 AI 方向。'));
     }
-    panel.appendChild(cards);
-    if (S.seedAnglesErr) panel.appendChild(el('p', 'ai-err', S.seedAnglesErr));
-    panel.appendChild(el('p', 'ai-note', META.ai.ready
-      ? 'AI 只给视角提示，不写完整问题，也不回答问题；点卡片只会选中角度。'
-      : '未配置模型 Key：AI 给角度不可用，先用上面的本地角度卡；AI 体检和扩词也一样。'));
-    return panel;
-  }
 
-  // ---------------- 问题树 ----------------
-  function questionById(id) {
-    if (!S.detail) return null;
-    var list = S.detail.questions || [];
-    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
-    return null;
-  }
-
-  function descendantIds(rootId) {
-    var out = {};
-    if (!S.detail) return out;
-    out[rootId] = true;
-    var changed = true;
-    while (changed) {
-      changed = false;
-      (S.detail.questions || []).forEach(function (q) {
-        if (out[q.parentId] && !out[q.id]) {
-          out[q.id] = true;
-          changed = true;
-        }
-      });
-    }
-    return out;
-  }
-
-  function visibleQuestions() {
-    var out = [];
-    var hideDepth = null;
-    (S.detail.questions || []).forEach(function (q) {
-      if (hideDepth !== null) {
-        if (q.depth > hideDepth) return;
-        hideDepth = null;
+    if (round.userInput) {
+      var mine = el('div', 'my-idea');
+      if (round.pickedIndex >= 0 && ideas[round.pickedIndex]) {
+        var idea = ideas[round.pickedIndex];
+        mine.appendChild(el('span', 'idea-picked-note',
+          '切入点：' + (idea.label || kindLabel(idea.type)) + ' · ' + idea.title));
       }
-      out.push(q);
-      if (q.hasChildren && S.collapsed[q.id]) hideDepth = q.depth;
-    });
-    return out;
+      mine.appendChild(document.createTextNode(round.userInput));
+      card.appendChild(mine);
+    }
+
+    if (round.feedback) {
+      card.appendChild(renderFeedback(round, round.feedback));
+    }
+    return card;
   }
 
-  function statusButton(q, key, label, cls) {
-    var b = btn(label, 'btn xs ' + cls + (q.status === key ? ' is-on' : ''),
-      function () { toggleQuestionStatus(q, key); });
-    b.title = q.status === key ? '再点一次恢复为待定' : ('标为' + label);
-    return b;
+  function fbList(title, items, cls) {
+    if (!items || !items.length) { return null; }
+    var sec = el('div', 'fb-sec');
+    sec.appendChild(el('div', 'fb-label ' + cls, title));
+    var ul = el('ul', 'fb-list');
+    items.forEach(function (text) { ul.appendChild(el('li', '', text)); });
+    sec.appendChild(ul);
+    return sec;
   }
 
-  function toggleQuestionStatus(q, key) {
-    var next = q.status === key ? 'open' : key;
-    api('/question-gym/api/questions/' + q.id, { method: 'PATCH', body: { patch: { status: next } } })
-      .then(function () { return refreshAll(); })
-      .catch(function (err) { toast(err.message, true); });
-  }
-
-  function askRowAngles(qid) {
-    if (!META.ai.ready) return;
-    if (S.rowAngles && S.rowAngles.spin) return;
-    S.rowAngles = { qid: qid, items: [], spin: true, err: '' };
-    renderWork();
-    api('/question-gym/api/ai/angles', { method: 'POST', body: { sid: S.sid, questionId: qid } })
-      .then(function (data) {
-        if (S.rowAngles && S.rowAngles.qid === qid) {
-          S.rowAngles.spin = false;
-          S.rowAngles.items = data.angles || [];
-        }
-        renderWork();
-      })
-      .catch(function (err) {
-        if (S.rowAngles && S.rowAngles.qid === qid) {
-          S.rowAngles.spin = false;
-          S.rowAngles.err = err.message;
-        }
-        renderWork();
+  function renderFeedback(round, fb) {
+    var box = el('div', 'fb-block');
+    box.appendChild(el('div', 'fb-head', 'AI 点评'));
+    var a = fbList('亮点', fb.highlights, 'hl');
+    if (a) { box.appendChild(a); }
+    var b = fbList('逻辑漏洞 / 可以追问的地方', fb.gaps, 'gap');
+    if (b) { box.appendChild(b); }
+    var c = fbList('具体建议', fb.suggestions, 'sug');
+    if (c) { box.appendChild(c); }
+    if (fb.followUp) {
+      var fsec = el('div', 'fb-sec');
+      fsec.appendChild(el('div', 'fb-label fu', '下一步追问'));
+      fsec.appendChild(el('div', 'fb-follow', fb.followUp));
+      box.appendChild(fsec);
+    }
+    var suggestNodes = fb.nodes || [];
+    if (suggestNodes.length) {
+      var nsec = el('div', 'fb-sec');
+      nsec.appendChild(el('div', 'fb-label sug', '可以放进思维树的节点'));
+      var wrap = el('div', 'fb-nodes');
+      suggestNodes.forEach(function (n) {
+        var pill = el('span', 'fb-node');
+        pill.dataset.text = n.text;
+        pill.appendChild(el('span', 'kind', n.label || kindLabel(n.kind)));
+        pill.appendChild(el('span', 'txt', n.text));
+        var exists = hasNodeText(n.text);
+        var add = btn(exists ? '已在树里' : '＋ 加入', '', function () {
+          addFeedbackNode(round, n, add);
+        });
+        add.disabled = exists;
+        pill.appendChild(add);
+        wrap.appendChild(pill);
       });
-  }
-
-  function rowAnglesBlock(q) {
-    var box = el('div', 'qangles');
-    box.appendChild(el('div', 'qangles-title', 'AI 追问方向 · 点一个视角，把子问题用自己的话写下来'));
-    if (S.rowAngles.spin) {
-      box.appendChild(el('div', 'ai-note', 'AI 正在想追问方向……'));
-    } else if (S.rowAngles.err) {
-      box.appendChild(el('p', 'ai-err', S.rowAngles.err));
-    } else if (S.rowAngles.items && S.rowAngles.items.length) {
-      var cards = el('div', 'angle-cards');
-      S.rowAngles.items.forEach(function (a) {
-        if (!ANGLE_LABEL[a.angle]) return;
-        cards.appendChild(angleCard(a.angle, a.hint, '点一下给这个问题加子问题', function () {
-          openQuestionDialog({
-            mode: 'create', parentId: q.id, angle: a.angle, hint: a.hint
-          });
-        }));
-      });
-      box.appendChild(cards);
+      nsec.appendChild(wrap);
+      box.appendChild(nsec);
     }
     return box;
   }
 
-  function questionRow(q) {
-    var row = el('div', 'qrow st-' + q.status);
-    row.style.paddingLeft = (10 + Math.min(q.depth || 0, 6) * 20) + 'px';
-    var top = el('div', 'qrow-top');
-    if (q.hasChildren) {
-      var tg = btn(S.collapsed[q.id] ? '▸' : '▾', 'qtoggle', function () {
-        S.collapsed[q.id] = !S.collapsed[q.id];
-        renderWork();
+  function onPickIdea(roundId, idx) {
+    if (S.busy) { return; }
+    var round = null;
+    roundsOf().forEach(function (r) { if (r.id === roundId) { round = r; } });
+    if (!round || round.userInput) { return; }
+    var cur = S.picked[roundId];
+    var next = (cur === idx) ? -1 : idx;
+    S.picked[roundId] = next;
+    var card = document.querySelector('.round-card[data-round-id="' + roundId + '"]');
+    if (card) {
+      var cards = card.querySelectorAll('.idea-card');
+      Array.prototype.forEach.call(cards, function (node) {
+        var on = next >= 0 && parseInt(node.dataset.idx, 10) === next;
+        node.classList.toggle('is-picked', on);
+        var tip = node.querySelector('.idea-pick-tip');
+        if (tip) { tip.textContent = on ? '已选' : ''; }
       });
-      tg.title = S.collapsed[q.id] ? '展开子问题' : '收起子问题';
-      top.appendChild(tg);
-    } else {
-      top.appendChild(el('span', 'qtoggle-ph', '·'));
     }
-    top.appendChild(el('span', 'qid', '#' + q.id));
-    top.appendChild(el('div', 'qtext', q.text));
-    var badges = el('div', 'qbadges');
-    if (q.angle && ANGLE_LABEL[q.angle]) {
-      badges.appendChild(el('span', 'badge angle', ANGLE_LABEL[q.angle]));
-    }
-    if (q.status !== 'open' && STATUS_LABEL[q.status]) {
-      badges.appendChild(el('span', 'badge st-' + q.status, STATUS_LABEL[q.status]));
-    }
-    if (badges.childNodes.length) top.appendChild(badges);
-    row.appendChild(top);
-
-    if (q.insight) {
-      var ins = el('div', 'qinsight');
-      ins.appendChild(el('b', '', '后续想法：'));
-      ins.appendChild(document.createTextNode(q.insight));
-      row.appendChild(ins);
-    }
-
-    var acts = el('div', 'qacts');
-    acts.appendChild(statusButton(q, 'keep', '保留', 'act-keep'));
-    acts.appendChild(statusButton(q, 'deep', '精选', 'act-deep'));
-    acts.appendChild(statusButton(q, 'drop', '舍弃', 'act-drop'));
-    acts.appendChild(el('span', 'spacer'));
-    acts.appendChild(btn('＋子问题', 'btn xs', function () {
-      openQuestionDialog({ mode: 'create', parentId: q.id });
-    }));
-    var aiBtn = btn(
-      (S.rowAngles && S.rowAngles.qid === q.id && S.rowAngles.spin) ? 'AI 正在想…' : '追问方向',
-      'btn xs', function () { askRowAngles(q.id); },
-      META.ai.ready ? '让 AI 给 2–3 个追问视角提示' : '未配置模型 Key');
-    aiBtn.disabled = !META.ai.ready || (S.rowAngles && S.rowAngles.qid === q.id && S.rowAngles.spin);
-    acts.appendChild(aiBtn);
-    acts.appendChild(btn('编辑', 'btn xs', function () { openQuestionDialog({ mode: 'edit', qid: q.id }); }));
-    acts.appendChild(btn('删除', 'btn xs danger', function () { deleteQuestion(q); }));
-    row.appendChild(acts);
-
-    if (S.rowAngles && S.rowAngles.qid === q.id) {
-      row.appendChild(rowAnglesBlock(q));
-    }
-    return row;
+    renderComposer();
   }
 
-  function addRootQuestion() {
-    if (S.addSpin) return;
-    var text = (S.addText || '').trim();
-    if (!text) {
-      S.addErr = '请先写下你的问题。';
-      S.focusId = 'addText';
-      renderWork();
+  /* ---------------- 底部输入区 ---------------- */
+  function renderComposer() {
+    var box = $('composerBox');
+    if (!box) { return; }
+    clear(box);
+    var wrap = el('div', 'composer');
+    var pending = pendingRound();
+    var s = sessionOf();
+
+    if (pending) {
+      var focus = el('div', 'focus-line');
+      focus.appendChild(el('span', '', '第 ' + pending.seq + ' 轮 · 围绕'));
+      focus.appendChild(el('b', '', pending.focusLabel || s.seed));
+      wrap.appendChild(focus);
+
+      var pickedIdx = pickedIndexOf(pending);
+      var ideas = pending.ideas || [];
+      if (pickedIdx >= 0 && ideas[pickedIdx]) {
+        var line = el('div', 'picked-line');
+        line.appendChild(document.createTextNode('切入点：'));
+        line.appendChild(el('b', '', (ideas[pickedIdx].label || kindLabel(ideas[pickedIdx].type)) +
+          ' · ' + ideas[pickedIdx].title));
+        line.appendChild(btn('取消选择', 'lnk', function () {
+          S.picked[pending.id] = -1;
+          renderWork();
+        }));
+        wrap.appendChild(line);
+      }
+
+      var busyRespond = S.busy === 'respond';
+      var busyRefresh = S.busy === 'refresh';
+      var submit = null;
+      var ta = document.createElement('textarea');
+      ta.maxLength = limits().userInput || 2000;
+      ta.placeholder = '顺着一个方向写写你的想法，或者直接写自己的观点、例子、疑问……AI 会引用你的话来点评。';
+      ta.value = S.draft || '';
+      ta.addEventListener('input', function () {
+        S.draft = ta.value;
+        if (submit) {
+          submit.disabled = busyRespond || busyRefresh || !aiReady() || !String(S.draft || '').trim();
+        }
+      });
+      wrap.appendChild(ta);
+
+      var acts = el('div', 'composer-acts');
+      submit = btn(busyRespond ? 'AI 正在点评…' : '交给 AI 点评', 'btn primary',
+        function () { submitRespond(pending); });
+      submit.disabled = busyRespond || busyRefresh || !aiReady() || !String(S.draft || '').trim();
+      acts.appendChild(submit);
+      var again = btn(busyRefresh ? '换方向中…' : '换一组方向', 'btn sm',
+        function () { refreshIdeas(pending); });
+      again.disabled = busyRespond || busyRefresh || !aiReady();
+      acts.appendChild(again);
+      acts.appendChild(el('span', 'hint', aiReady()
+        ? 'AI 会指出亮点、逻辑漏洞和具体建议；写完点左边提交。'
+        : '服务端没配文本模型 Key，AI 点评暂不可用。'));
+      wrap.appendChild(acts);
+      if (S.aiErr) { wrap.appendChild(el('p', 'ai-err', S.aiErr)); }
+      box.appendChild(wrap);
       return;
     }
-    S.addSpin = true;
-    S.addErr = '';
-    renderWork();
-    api('/question-gym/api/sessions/' + S.sid + '/questions', {
-      method: 'POST',
-      body: { text: text, angle: S.addAngle, parentId: 0 }
-    }).then(function () {
-      S.addSpin = false;
-      S.addText = '';
-      S.addErr = '';
-      S.addAngle = '';
-      S.pickedHint = '';
-      markReviewStale();
-      S.focusId = 'addText';
-      return refreshAll();
-    }).catch(function (err) {
-      S.addSpin = false;
-      S.addErr = err.message;
-      renderWork();
-    });
+
+    var cta = el('div', 'cta-box');
+    var line2 = el('div', 'focus-line');
+    line2.appendChild(el('span', '', '下一轮从'));
+    line2.appendChild(el('b', '', currentFocusLabel()));
+    line2.appendChild(el('span', '', '展开'));
+    if (S.focusNodeId) {
+      line2.appendChild(btn('回到根关键词', 'lnk', function () { selectFocus(0); }));
+    }
+    cta.appendChild(line2);
+    var busyIdeas = S.busy === 'ideas';
+    var rs = roundsOf();
+    cta.appendChild(el('p', '', rs.length
+      ? 'AI 会围绕当前焦点给 4 个新的具体方向，不重复已有节点；也可以在右侧点别的节点换焦点。'
+      : '让 AI 先从这个关键词展开 4 个具体方向，你挑一个或直接写下自己的想法。'));
+    var ctaActs = el('div', 'cta-acts');
+    var go = btn(busyIdeas ? 'AI 正在想方向…' : (rs.length ? '继续下一轮' : '让 AI 展开 4 个方向'),
+      'btn primary', function () { createRound(); });
+    go.disabled = busyIdeas || !aiReady();
+    ctaActs.appendChild(go);
+    if (!aiReady()) {
+      ctaActs.appendChild(el('span', 'hint', '服务端没配模型 Key，AI 方向暂不可用。'));
+    } else if (rs.length) {
+      ctaActs.appendChild(el('span', 'hint', '第 ' + (rs.length + 1) + ' 轮'));
+    }
+    cta.appendChild(ctaActs);
+    if (S.aiErr) { cta.appendChild(el('p', 'ai-err', S.aiErr)); }
+    wrap.appendChild(cta);
+    box.appendChild(wrap);
   }
 
-  function questionPanel(sum) {
-    var panel = el('section', 'panel');
-    var head = el('div', 'panel-head');
-    var titles = el('div', 'titles');
-    titles.appendChild(el('h3', '', '我的问题'));
-    titles.appendChild(el('p', 'desc', '先自己写，再慢慢往下追问。点「＋子问题」可以把追问挂到某一条下面；每点一次「追问方向」就多长一层。'));
-    head.appendChild(titles);
-    var acts = el('div', 'panel-acts');
-    acts.appendChild(el('span', 'chip', '共 ' + (sum.questions || 0) + ' 条'));
-    if (sum.tagged) acts.appendChild(el('span', 'chip acc', '已标角度 ' + sum.tagged));
-    head.appendChild(acts);
-    panel.appendChild(head);
-
-    var add = el('div', 'qadd');
-    var ta = document.createElement('textarea');
-    ta.id = 'addText';
-    ta.maxLength = 300;
-    ta.rows = 2;
-    ta.placeholder = '写下你自己想问的问题……比如：为什么我一坐下来就想先整理桌面？';
-    ta.value = S.addText;
-    ta.addEventListener('input', function () { S.addText = ta.value; });
-    ta.addEventListener('keydown', function (e) {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        addRootQuestion();
-      }
+  /* ---------------- 思维树 ---------------- */
+  function renderTreePanel() {
+    var pane = el('aside', 'panel tree-pane');
+    pane.id = 'treePane';
+    var head = el('div', 'tree-head');
+    head.appendChild(el('b', '', '思维树'));
+    head.appendChild(el('span', 'mini', nodesOf().length + ' 个节点'));
+    var toggle = btn('收起', 'lnk', function () {
+      pane.classList.toggle('tree-collapsed');
+      toggle.textContent = pane.classList.contains('tree-collapsed') ? '展开' : '收起';
     });
-    add.appendChild(ta);
-
-    var foot = el('div', 'qadd-foot');
-    var fld = el('label', 'inline-fld');
-    fld.appendChild(el('span', '', '角度'));
+    head.appendChild(toggle);
+    pane.appendChild(head);
+    var body = el('div', 'tree-body');
+    body.id = 'treeBody';
+    var root = el('button', 'tree-root');
+    root.id = 'treeRoot';
+    root.type = 'button';
+    root.addEventListener('click', function () { selectFocus(0); });
+    body.appendChild(root);
+    var list = el('div', 'tree-list');
+    list.id = 'treeList';
+    body.appendChild(list);
+    var add = el('div', 'tree-add');
+    var row = el('div', 'tree-add-row');
     var sel = document.createElement('select');
-    sel.id = 'addAngle';
-    sel.setAttribute('aria-label', '提问角度');
-    fillSelect(sel, optsFrom(META.angles, { v: '', n: '不标角度' }));
-    sel.value = S.addAngle || '';
-    sel.addEventListener('change', function () {
-      S.addAngle = sel.value;
-      S.pickedHint = '';
-      updateAddHint();
+    sel.id = 'treeKind';
+    ((S.meta && S.meta.kinds) || []).forEach(function (k) {
+      var opt = document.createElement('option');
+      opt.value = k.k;
+      opt.textContent = k.n;
+      sel.appendChild(opt);
     });
-    fld.appendChild(sel);
-    foot.appendChild(fld);
-    var hint = el('span', 'qadd-hint', addHintText());
-    hint.id = 'addHint';
-    foot.appendChild(hint);
-    var addBtn = btn(S.addSpin ? '添加中…' : '添加问题', 'btn primary sm', addRootQuestion);
-    addBtn.disabled = S.addSpin;
-    foot.appendChild(addBtn);
-    add.appendChild(foot);
-    if (S.addErr) add.appendChild(el('p', 'err-text', S.addErr));
-    panel.appendChild(add);
-
-    var tree = el('div', 'qtree');
-    var list = visibleQuestions();
-    if (!list.length) {
-      tree.appendChild(el('div', 'empty-hint',
-        '还没有问题。先在上面写下第一个你自己想问的问题——哪怕不完整也行。'));
-    } else {
-      list.forEach(function (q) { tree.appendChild(questionRow(q)); });
-    }
-    panel.appendChild(tree);
-    return panel;
-  }
-
-  // ---------------- AI 体检 ----------------
-  function runReview() {
-    if (!META.ai.ready || S.reviewSpin) return;
-    if (!S.detail || !(S.detail.summary && S.detail.summary.questions)) return;
-    S.reviewSpin = true;
-    S.reviewErr = '';
-    renderWork();
-    api('/question-gym/api/ai/review', { method: 'POST', body: { sid: S.sid } })
-      .then(function (data) {
-        S.reviewSpin = false;
-        S.review = data.review || {};
-        S.reviewStale = false;
-        renderWork();
-      })
-      .catch(function (err) {
-        S.reviewSpin = false;
-        S.reviewErr = err.message;
-        renderWork();
-      });
-  }
-
-  function reviewPanel(sum) {
-    var panel = el('section', 'panel review-panel');
-    var head = el('div', 'panel-head');
-    var titles = el('div', 'titles');
-    titles.appendChild(el('h3', '', 'AI 自问体检'));
-    titles.appendChild(el('p', 'desc', '只看你的「怎么问」：覆盖了哪些角度、漏了什么、有没有重复。不回答问题，也不改你的问题。'));
-    head.appendChild(titles);
-    var acts = el('div', 'panel-acts');
-    var reviewBtn = btn(
-      S.reviewSpin ? 'AI 正在看……' : (S.review ? '重新体检' : 'AI 帮我看看'),
-      'btn sm', runReview,
-      !META.ai.ready ? '未配置模型 Key' :
-        (!sum.questions ? '先写几个问题' : '让 AI 看看你的提问盲点'));
-    reviewBtn.disabled = !META.ai.ready || S.reviewSpin || !sum.questions;
-    acts.appendChild(reviewBtn);
-    head.appendChild(acts);
-    panel.appendChild(head);
-
-    var cov = coveredKeys();
-    var note;
-    if (localMode()) {
-      note = META.ai.ready
-        ? '本地统计：按你自选的角度标签，已覆盖 ' + cov.length + '/' + (ANGLE_ORDER.length || 10) +
-          '；未标角度的问题不计入。点右上角让 AI 按问题实际意图再看一遍。'
-        : '未配置模型 Key：下面是按你自选角度标签的本地统计；AI 体检不可用，未标角度的问题不计入。';
-    } else {
-      note = 'AI 按问题实际意图判断的覆盖：' + cov.length + '/' + (ANGLE_ORDER.length || 10) + ' 个角度。';
-    }
-    panel.appendChild(el('p', 'review-local', note));
-    var covBox = el('div', 'cov');
-    ANGLE_ORDER.forEach(function (k) {
-      covBox.appendChild(el('span', 'cov-chip' + (cov.indexOf(k) >= 0 ? ' on' : ''), ANGLE_LABEL[k] || k));
-    });
-    panel.appendChild(covBox);
-
-    if (S.reviewStale) {
-      panel.appendChild(el('div', 'stale', '问题有改动，这份体检可能已经过期，可以重新点「重新体检」。'));
-    }
-    if (S.reviewErr) panel.appendChild(el('p', 'ai-err', S.reviewErr));
-
-    var rv = S.review;
-    if (rv) {
-      if (rv.comment) {
-        var b1 = el('div', 'review-block');
-        b1.appendChild(el('h4', '', '总评'));
-        b1.appendChild(el('p', 'review-comment', rv.comment));
-        panel.appendChild(b1);
-      }
-      if (rv.blindSpots && rv.blindSpots.length) {
-        var b2 = el('div', 'review-block');
-        b2.appendChild(el('h4', '', '盲点与提醒'));
-        var ul = el('ul', 'review-list');
-        rv.blindSpots.forEach(function (t) { ul.appendChild(el('li', '', t)); });
-        b2.appendChild(ul);
-        panel.appendChild(b2);
-      }
-      if (rv.nextAngles && rv.nextAngles.length) {
-        var b3 = el('div', 'review-block');
-        b3.appendChild(el('h4', '', '下一步可以试的角度'));
-        var cards = el('div', 'angle-cards');
-        rv.nextAngles.forEach(function (a) {
-          if (!ANGLE_LABEL[a.angle]) return;
-          cards.appendChild(angleCard(a.angle, a.hint, 'AI 建议 · 点一下选中这个角度', function () {
-            pickAngleForAdd(a.angle, a.hint, true);
-          }));
-        });
-        b3.appendChild(cards);
-        panel.appendChild(b3);
-      }
-      if (rv.duplicates && rv.duplicates.length) {
-        var b4 = el('div', 'review-block');
-        b4.appendChild(el('h4', '', '可能重复的问题'));
-        rv.duplicates.forEach(function (d) {
-          var qa = questionById(d.a);
-          var qb = questionById(d.b);
-          var line = el('div', 'dup-item');
-          line.appendChild(el('b', '', '#' + d.a + ' ↔ #' + d.b));
-          line.appendChild(document.createTextNode('：' + (d.reason || '两条问题很接近')));
-          if (qa && qb) line.title = '#' + d.a + ' ' + qa.text + '\n#' + d.b + ' ' + qb.text;
-          b4.appendChild(line);
-        });
-        panel.appendChild(b4);
-      }
-    }
-    return panel;
-  }
-
-  // ---------------- 关键词 ----------------
-  function existingWordsLower() {
-    var out = {};
-    (S.detail.keywords || []).forEach(function (k) {
-      out[String(k.word || '').trim().toLowerCase()] = true;
-    });
-    return out;
-  }
-
-  function isExistingWord(word) {
-    return !!existingWordsLower()[String(word || '').trim().toLowerCase()];
-  }
-
-  function runExpand() {
-    var word = (S.expandWord || '').trim();
-    if (!word) {
-      S.expandErr = '先填一个要扩展的词。';
-      renderWork();
-      return;
-    }
-    if (!META.ai.ready || S.expandSpin) return;
-    S.expandSpin = true;
-    S.expandErr = '';
-    renderWork();
-    api('/question-gym/api/ai/expand', { method: 'POST', body: { sid: S.sid, keyword: word } })
-      .then(function (data) {
-        S.expandSpin = false;
-        S.expandResult = { keyword: data.keyword || word, groups: data.groups || [] };
-        S.expandWord = data.keyword || word;
-        renderWork();
-      })
-      .catch(function (err) {
-        S.expandSpin = false;
-        S.expandErr = err.message;
-        renderWork();
-      });
-  }
-
-  function addKeywordCandidate(rel, word, origin) {
-    if (!word) return;
-    api('/question-gym/api/sessions/' + S.sid + '/keywords', {
-      method: 'POST',
-      body: { word: word, relation: rel, source: 'ai', origin: origin || '' }
-    }).then(function () {
-      toast('已加入关键词：' + word);
-      return refreshAfterKeywordChange();
-    }).catch(function (err) { toast(err.message, true); });
-  }
-
-  // 关键词增删后刷新详情和列表，但保留扩展候选（方便连续点选）
-  function refreshAfterKeywordChange() {
-    return loadSessions().then(function () {
-      if (!S.sid) return null;
-      return loadDetail(S.sid).then(function () {
-        renderSidebar();
-        renderWork();
-      });
-    });
-  }
-
-  function addManualKeyword() {
-    var word = (S.manualWord || '').trim();
-    if (!word) { toast('先填一个关键词', true); return; }
-    api('/question-gym/api/sessions/' + S.sid + '/keywords', {
-      method: 'POST',
-      body: { word: word, relation: S.manualRel || 'related', source: 'self', origin: '' }
-    }).then(function () {
-      S.manualWord = '';
-      toast('已加入关键词：' + word);
-      return refreshAfterKeywordChange();
-    }).catch(function (err) { toast(err.message, true); });
-  }
-
-  function deleteKeyword(k) {
-    askConfirm('删除关键词', '删除「' + k.word + '」？不会删掉问题。', '删除').then(function (yes) {
-      if (!yes) return;
-      api('/question-gym/api/keywords/' + k.id, { method: 'DELETE' }).then(function () {
-        toast('关键词已删除');
-        if (S.expandWord === k.word) S.expandWord = '';
-        return refreshAfterKeywordChange();
-      }).catch(function (err) { toast(err.message, true); });
-    });
-  }
-
-  function keywordPanel(sess) {
-    var panel = el('section', 'panel kw-panel');
-    var head = el('div', 'panel-head');
-    var titles = el('div', 'titles');
-    titles.appendChild(el('h3', '', '关键词扩展'));
-    titles.appendChild(el('p', 'desc', '围绕一个词往外想：选一个要扩展的词，AI 给候选方向；候选点了才会加入。也可以自己加。'));
-    head.appendChild(titles);
-    panel.appendChild(head);
-
-    var dl = document.createElement('datalist');
-    dl.id = 'kwWordList';
-    var seen = {};
-    var lim = (META.limits && META.limits.keyword) || 24;
-    if (sess.seed.length <= lim) {
-      var o0 = document.createElement('option');
-      o0.value = sess.seed;
-      dl.appendChild(o0);
-      seen[sess.seed.toLowerCase()] = true;
-    }
-    (S.detail.keywords || []).forEach(function (k) {
-      var low = k.word.toLowerCase();
-      if (seen[low]) return;
-      seen[low] = true;
-      var o = document.createElement('option');
-      o.value = k.word;
-      dl.appendChild(o);
-    });
-    panel.appendChild(dl);
-
-    var kwRow = el('div', 'kw-row');
     var inp = document.createElement('input');
     inp.type = 'text';
-    inp.id = 'kwSourceInput';
-    inp.maxLength = lim;
-    inp.autocomplete = 'off';
-    inp.placeholder = '要扩展的词（种子或已有关键词）';
-    inp.value = S.expandWord;
-    inp.setAttribute('list', 'kwWordList');
-    inp.addEventListener('input', function () {
-      S.expandWord = inp.value;
-      var b = $('kwAiBtn');
-      if (b) b.disabled = S.expandSpin || !META.ai.ready || !S.expandWord.trim();
+    inp.id = 'treeInput';
+    inp.maxLength = limits().nodeText || 120;
+    inp.placeholder = '自己记一个节点…';
+    var addBtn = btn('加入', 'btn xs', addManualNode);
+    row.appendChild(sel);
+    row.appendChild(inp);
+    row.appendChild(addBtn);
+    add.appendChild(row);
+    add.appendChild(el('div', 'tree-hint', '新节点会挂在当前焦点下；点节点可切换下一次扩展的焦点。'));
+    body.appendChild(add);
+    pane.appendChild(body);
+    renderTree();
+    return pane;
+  }
+
+  function renderTree() {
+    var root = $('treeRoot');
+    var list = $('treeList');
+    if (!root || !list) { return; }
+    var s = sessionOf();
+    clear(root);
+    root.className = 'tree-root' + (S.focusNodeId === 0 ? ' is-on' : '');
+    root.appendChild(el('span', 'kind', '根'));
+    root.appendChild(el('span', '', s ? s.seed : ''));
+    clear(list);
+
+    var nodes = nodesOf();
+    if (!nodes.length) {
+      list.appendChild(el('div', 'tree-empty empty-hint',
+        '还没有节点：选一轮 AI 的方向，或把点评里的建议加进来。'));
+      return;
+    }
+    var ids = {};
+    nodes.forEach(function (n) { ids[n.id] = true; });
+    var children = {};
+    nodes.forEach(function (n) {
+      var p = (n.parentId && ids[n.parentId]) ? n.parentId : 0;
+      if (!children[p]) { children[p] = []; }
+      children[p].push(n);
     });
-    inp.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        runExpand();
+    var seen = {};
+    var ordered = [];
+    (function walk(pid, depth) {
+      (children[pid] || []).forEach(function (n) {
+        if (seen[n.id] || depth > 10) { return; }
+        seen[n.id] = true;
+        ordered.push({ node: n, depth: depth });
+        walk(n.id, depth + 1);
+      });
+    })(0, 1);
+
+    ordered.forEach(function (entry) {
+      var n = entry.node;
+      var item = el('div', 'tree-item' + (S.focusNodeId === n.id ? ' is-on' : ''));
+      item.dataset.nodeId = String(n.id);
+      item.style.marginLeft = String(Math.min(entry.depth, 5) * 10) + 'px';
+      var main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'tree-main';
+      main.title = n.note || n.text;
+      main.addEventListener('click', function () { selectFocus(n.id); });
+      var top = el('span', 'tree-top');
+      top.appendChild(el('span', 'tree-kind k-' + n.kind, n.kindLabel || kindLabel(n.kind)));
+      top.appendChild(el('span', 'tree-src', n.source === 'ai' ? 'AI' : '我'));
+      main.appendChild(top);
+      main.appendChild(el('span', 'tree-text', n.text));
+      if (n.note) { main.appendChild(el('span', 'tree-note', n.note)); }
+      item.appendChild(main);
+      item.appendChild(btn('×', 'tree-del', function () { deleteNode(n); }, '删除这个节点及其子节点'));
+      list.appendChild(item);
+    });
+  }
+
+  function selectFocus(nodeId) {
+    if (S.busy) { return; }
+    if (pendingRound()) {
+      toast('先把这一轮写完交给 AI 点评，再换焦点。');
+      return;
+    }
+    if (nodeId && !nodeById(nodeId)) { nodeId = 0; }
+    S.focusNodeId = nodeId;
+    var root = $('treeRoot');
+    if (root) { root.classList.toggle('is-on', nodeId === 0); }
+    var items = document.querySelectorAll('.tree-item');
+    Array.prototype.forEach.call(items, function (item) {
+      item.classList.toggle('is-on', parseInt(item.dataset.nodeId, 10) === nodeId);
+    });
+    renderFocusBarRefresh();
+    renderComposer();
+  }
+
+  function renderFocusBarRefresh() {
+    var bar = document.querySelector('.focus-bar');
+    if (!bar) { return; }
+    var chip = bar.querySelector('.focus-chip');
+    if (chip) { chip.textContent = currentFocusLabel(); }
+  }
+
+  function syncFbNodeButtons() {
+    var pills = document.querySelectorAll('.fb-node');
+    Array.prototype.forEach.call(pills, function (pill) {
+      var add = pill.querySelector('button');
+      if (!add) { return; }
+      if (hasNodeText(pill.dataset.text)) {
+        add.disabled = true;
+        add.textContent = '已在树里';
       }
     });
-    kwRow.appendChild(inp);
-    var aiBtn = btn(S.expandSpin ? 'AI 正在扩展…' : 'AI 扩展', 'btn sm', runExpand,
-      META.ai.ready ? '让 AI 围绕这个词给候选扩展词' : '未配置模型 Key');
-    aiBtn.id = 'kwAiBtn';
-    aiBtn.disabled = S.expandSpin || !META.ai.ready || !(S.expandWord || '').trim();
-    kwRow.appendChild(aiBtn);
-    panel.appendChild(kwRow);
-    if (S.expandErr) panel.appendChild(el('p', 'ai-err', S.expandErr));
+  }
 
-    if (!META.ai.ready) {
-      panel.appendChild(el('div', 'kw-cues',
-        '没有模型时也能自己按这些关系想：反向 / 反例、原因、影响、对象（谁受影响）、场景、' +
-        '指标（怎么衡量）、类比（别的领域像什么）、约束（什么条件下不成立）。把想到的词填到下面手动加入。'));
-    } else if (!S.expandResult) {
-      panel.appendChild(el('p', 'ai-note',
-        'AI 只给候选词和一句为什么相关，不会自己写进你的词库；点候选或手动添加才会加入。'));
-    }
+  function addFeedbackNode(round, n, button) {
+    if (S.nodeBusy) { return; }
+    var parentId = round.nodeId || round.focusNodeId || 0;
+    if (parentId && !nodeById(parentId)) { parentId = 0; }
+    S.nodeBusy = true;
+    button.disabled = true;
+    button.textContent = '加入中…';
+    api('/question-gym/api/sessions/' + S.currentId + '/nodes', {
+      method: 'POST',
+      body: JSON.stringify({
+        parentId: parentId, kind: n.kind || 'insight', text: n.text,
+        note: '', source: 'ai'
+      })
+    }).then(function (data) {
+      S.nodeBusy = false;
+      pushNode(data.item);
+      renderTree();
+      syncFbNodeButtons();
+      toast('已放进思维树');
+      refreshSessionsList();
+    }).catch(function (err) {
+      S.nodeBusy = false;
+      button.disabled = false;
+      button.textContent = '＋ 加入';
+      toast(err.message, true);
+    });
+  }
 
-    if (S.expandResult && S.expandResult.groups && S.expandResult.groups.length) {
-      var wrap = el('div', 'cand-wrap');
-      wrap.appendChild(el('p', 'cand-head', '围绕「' + S.expandResult.keyword +
-        '」的候选 — 点一个加入关键词，不会自动写进问题。'));
-      S.expandResult.groups.forEach(function (g) {
-        var box = el('div', 'cand-group');
-        box.appendChild(el('div', 'cand-title', g.label || RELATION_LABEL[g.relation] || g.relation));
-        var list = el('div', 'cand-list');
-        (g.items || []).forEach(function (it) {
-          var added = isExistingWord(it.word);
-          var c = el('button', 'cand');
-          c.type = 'button';
-          c.disabled = added;
-          c.appendChild(el('b', '', it.word));
-          c.appendChild(el('span', 'why', it.why || ''));
-          c.appendChild(el('span', 'plus', added ? '已加入' : '＋'));
-          c.addEventListener('click', function () {
-            if (isExistingWord(it.word)) return;
-            addKeywordCandidate(g.relation, it.word, S.expandResult.keyword);
+  function addManualNode() {
+    if (S.nodeBusy) { return; }
+    var sel = $('treeKind');
+    var inp = $('treeInput');
+    var text = inp ? inp.value.trim() : '';
+    if (!text) { toast('先写一个节点内容。', true); if (inp) { inp.focus(); } return; }
+    var parentId = S.focusNodeId || 0;
+    S.nodeBusy = true;
+    api('/question-gym/api/sessions/' + S.currentId + '/nodes', {
+      method: 'POST',
+      body: JSON.stringify({
+        parentId: parentId, kind: (sel && sel.value) || 'view', text: text,
+        note: '', source: 'user'
+      })
+    }).then(function (data) {
+      S.nodeBusy = false;
+      pushNode(data.item);
+      if (inp) { inp.value = ''; }
+      renderTree();
+      syncFbNodeButtons();
+      toast('已加入思维树');
+      refreshSessionsList();
+    }).catch(function (err) {
+      S.nodeBusy = false;
+      toast(err.message, true);
+    });
+  }
+
+  function deleteNode(node) {
+    askConfirm('删除节点', '删除「' + node.text + '」以及它下面的子节点？', '删除').then(function (ok) {
+      if (!ok) { return; }
+      api('/question-gym/api/nodes/' + node.id, { method: 'DELETE' }).then(function () {
+        var nodes = nodesOf();
+        var remove = {};
+        remove[node.id] = true;
+        var changed = true;
+        while (changed) {
+          changed = false;
+          nodes.forEach(function (n) {
+            if (!remove[n.id] && remove[n.parentId]) {
+              remove[n.id] = true;
+              changed = true;
+            }
           });
-          list.appendChild(c);
-        });
-        box.appendChild(list);
-        wrap.appendChild(box);
-      });
-      panel.appendChild(wrap);
-    }
-
-    var manual = el('div', 'kw-manual');
-    var mi = document.createElement('input');
-    mi.type = 'text';
-    mi.id = 'kwManualWord';
-    mi.maxLength = lim;
-    mi.autocomplete = 'off';
-    mi.placeholder = '自己加一个关键词';
-    mi.value = S.manualWord;
-    mi.addEventListener('input', function () { S.manualWord = mi.value; });
-    mi.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addManualKeyword();
-      }
-    });
-    manual.appendChild(mi);
-    var ms = document.createElement('select');
-    ms.id = 'kwManualRel';
-    ms.setAttribute('aria-label', '关键词关系');
-    fillSelect(ms, optsFrom(META.relations));
-    ms.value = S.manualRel || 'related';
-    ms.addEventListener('change', function () { S.manualRel = ms.value; });
-    manual.appendChild(ms);
-    manual.appendChild(btn('＋ 加入', 'btn sm', addManualKeyword));
-    panel.appendChild(manual);
-
-    var kws = S.detail.keywords || [];
-    if (!kws.length) {
-      panel.appendChild(el('div', 'empty-hint',
-        '还没有关键词。选一个词点「AI 扩展」，或手动加一个。'));
-      return panel;
-    }
-    var groups = el('div', 'kw-groups');
-    RELATION_ORDER.forEach(function (rel) {
-      var items = kws.filter(function (k) { return k.relation === rel; });
-      if (!items.length) return;
-      var g = el('div', 'kw-group');
-      g.appendChild(el('h5', '', (RELATION_LABEL[rel] || rel) + ' · ' + items.length));
-      var chips = el('div', 'kw-chips');
-      items.forEach(function (k) {
-        var chip = el('span', 'kw-chip' + (k.source === 'ai' ? ' ai' : ''));
-        if (k.origin) chip.title = '扩展自：' + k.origin;
-        chip.appendChild(el('span', '', k.word));
-        if (k.origin) chip.appendChild(el('span', 'origin', '← ' + k.origin));
-        if (k.source === 'ai') chip.appendChild(el('span', 'src', 'AI'));
-        var del = btn('×', '', function () { deleteKeyword(k); }, '删除这个关键词');
-        del.setAttribute('aria-label', '删除关键词 ' + k.word);
-        chip.appendChild(del);
-        chips.appendChild(chip);
-      });
-      g.appendChild(chips);
-      groups.appendChild(g);
-    });
-    panel.appendChild(groups);
-    return panel;
-  }
-
-  // ---------------- 小结 ----------------
-  function summaryPanel(sum) {
-    var panel = el('section', 'panel summary-panel');
-    var head = el('div', 'panel-head');
-    var titles = el('div', 'titles');
-    titles.appendChild(el('h3', '', '本轮小结'));
-    titles.appendChild(el('p', 'desc', '问题数量不是重点，能留下值得继续追的问题才是。'));
-    head.appendChild(titles);
-    panel.appendChild(head);
-
-    var covCount = coveredKeys().length;
-    var grid = el('div', 'summary-metrics');
-    [
-      ['问题', sum.questions || 0],
-      ['精选', sum.deep || 0],
-      ['已覆盖角度', covCount + '/' + (ANGLE_ORDER.length || 10)],
-      ['关键词', sum.keywords || 0]
-    ].forEach(function (pair) {
-      var m = el('div', 'smetric');
-      m.appendChild(el('div', 'v', pair[1]));
-      m.appendChild(el('div', 'k', pair[0]));
-      grid.appendChild(m);
-    });
-    panel.appendChild(grid);
-
-    var deeps = (S.detail.questions || []).filter(function (q) { return q.status === 'deep'; });
-    var blk = el('div', 'sum-block');
-    blk.appendChild(el('h4', '', '精选问题'));
-    if (!deeps.length) {
-      blk.appendChild(el('p', 'ai-note', '还没有精选。在问题行上点「精选」，把最值得继续追的标出来。'));
-    } else {
-      var list = el('div', 'deep-list');
-      deeps.forEach(function (q) {
-        var it = el('div', 'deep-item');
-        it.appendChild(el('span', 'qid', '#' + q.id));
-        it.appendChild(document.createTextNode(q.text));
-        list.appendChild(it);
-      });
-      blk.appendChild(list);
-    }
-    panel.appendChild(blk);
-
-    if (sum.open || sum.keep || sum.drop) {
-      var stats = el('div', 'phead-meta');
-      if (sum.open) stats.appendChild(el('span', 'chip', '待定 ' + sum.open));
-      if (sum.keep) stats.appendChild(el('span', 'chip', '保留 ' + sum.keep));
-      if (sum.drop) stats.appendChild(el('span', 'chip', '舍弃 ' + sum.drop));
-      panel.appendChild(stats);
-    }
-    return panel;
-  }
-
-  // ---------------- 弹窗与操作 ----------------
-  function openSessionDialog(mode) {
-    sessionEditing = { mode: mode };
-    hideErr('sessionErr');
-    $('sessionDlgTitle').textContent = mode === 'edit' ? '编辑训练' : '新建训练';
-    if (mode === 'edit' && S.detail) {
-      $('fSSeed').value = S.detail.session.seed;
-      $('fSMode').value = S.detail.session.mode;
-    } else {
-      $('fSSeed').value = '';
-      $('fSMode').value = 'expand';
-    }
-    openDlg('sessionDlg');
-    setTimeout(function () { try { $('fSSeed').focus(); } catch (e) {} }, 30);
-  }
-
-  function deleteSession() {
-    if (!S.detail) return;
-    var sess = S.detail.session;
-    var sum = S.detail.summary || {};
-    askConfirm('删除训练',
-      '删除「' + sess.seed + '」和它下面的 ' + (sum.questions || 0) + ' 个问题、' +
-      (sum.keywords || 0) + ' 个关键词？删除后不能恢复。', '删除')
-      .then(function (yes) {
-        if (!yes) return;
-        api('/question-gym/api/sessions/' + S.sid, { method: 'DELETE' }).then(function () {
-          toast('训练已删除');
-          S.sid = null;
-          S.detail = null;
-          resetSessionState();
-          return loadSessions().then(function () {
-            if (S.sessions.length) return selectSession(S.sessions[0].id);
-            renderSidebar();
-            renderWork();
-          });
-        }).catch(function (err) { toast(err.message, true); });
-      });
-  }
-
-  function fillParentSelect(currentId, parentId) {
-    var exclude = currentId ? descendantIds(currentId) : {};
-    var list = [{ v: '0', n: '顶层（直接挂在种子下）' }];
-    (S.detail.questions || []).forEach(function (q) {
-      if (exclude[q.id]) return;
-      var indent = new Array(Math.min(q.depth || 0, 4) + 1).join('　');
-      list.push({ v: q.id, n: indent + '#' + q.id + ' ' + truncate(q.text, 26) });
-    });
-    var sel = $('fQParent');
-    fillSelect(sel, list);
-    sel.value = String(parentId || 0);
-  }
-
-  function openQuestionDialog(opts) {
-    opts = opts || {};
-    var mode = opts.mode === 'edit' ? 'edit' : 'create';
-    qEditing = {
-      mode: mode,
-      qid: opts.qid || null,
-      parentId: opts.parentId || 0,
-      angle: opts.angle || '',
-      hint: opts.hint || ''
-    };
-    hideErr('questionErr');
-    $('questionSaveBtn').disabled = false;
-    var hintEl = $('qHint');
-
-    if (mode === 'edit') {
-      var q = questionById(qEditing.qid);
-      if (!q) return;
-      $('qDlgTitle').textContent = '编辑问题 #' + q.id;
-      $('fQText').value = q.text;
-      $('fQAngle').value = q.angle || '';
-      $('fQStatus').value = q.status || 'open';
-      fillParentSelect(q.id, q.parentId || 0);
-      $('fQInsight').value = q.insight || '';
-      hintEl.hidden = true;
-      hintEl.textContent = '';
-    } else {
-      var parent = qEditing.parentId ? questionById(qEditing.parentId) : null;
-      $('qDlgTitle').textContent = parent ? ('给 #' + parent.id + ' 添加子问题') : '新建问题';
-      $('fQText').value = '';
-      $('fQAngle').value = qEditing.angle && ANGLE_LABEL[qEditing.angle] ? qEditing.angle : '';
-      $('fQStatus').value = 'open';
-      fillParentSelect(null, qEditing.parentId || 0);
-      $('fQInsight').value = '';
-      if (qEditing.hint && qEditing.angle && ANGLE_LABEL[qEditing.angle]) {
-        hintEl.textContent = '参考角度：' + ANGLE_LABEL[qEditing.angle] + ' · ' +
-          qEditing.hint + '（只是提示，用你自己的话写）';
-        hintEl.hidden = false;
-      } else {
-        hintEl.hidden = true;
-        hintEl.textContent = '';
-      }
-    }
-    openDlg('questionDlg');
-    setTimeout(function () { try { $('fQText').focus(); } catch (e) {} }, 30);
-  }
-
-  function deleteQuestion(q) {
-    var count = Object.keys(descendantIds(q.id)).length;
-    var msg = count > 1
-      ? '删除 #' + q.id + ' 会连同它下面的子问题一起删掉（共 ' + count + ' 条），不能恢复。'
-      : '删除问题 #' + q.id + '？删除后不能恢复。';
-    askConfirm('删除问题', msg, '删除').then(function (yes) {
-      if (!yes) return;
-      api('/question-gym/api/questions/' + q.id, { method: 'DELETE' }).then(function (data) {
-        if (S.rowAngles) S.rowAngles = null;
-        Object.keys(S.collapsed).forEach(function (k) {
-          if (descendantIds(q.id)[k]) delete S.collapsed[k];
-        });
-        markReviewStale();
-        toast('已删除 ' + ((data && data.removed) || count) + ' 条问题');
-        return refreshAll();
+        }
+        S.detail.nodes = nodes.filter(function (n) { return !remove[n.id]; });
+        S.detail.session.nodes = S.detail.nodes.length;
+        if (remove[S.focusNodeId]) { S.focusNodeId = 0; }
+        var pending = pendingRound();
+        if (pending && remove[pending.focusNodeId]) { pending.focusNodeId = 0; }
+        renderWork();
+        toast('已删除节点');
+        refreshSessionsList();
       }).catch(function (err) { toast(err.message, true); });
     });
   }
 
-  // ---------------- 表单 ----------------
-  function bindForms() {
-    $('sessionForm').addEventListener('submit', function (e) {
-      e.preventDefault();
-      hideErr('sessionErr');
-      var seed = $('fSSeed').value.trim();
-      var mode = $('fSMode').value || 'expand';
-      if (!seed) { showErr('sessionErr', '请先填写种子。'); return; }
-      var isEdit = sessionEditing.mode === 'edit';
-      var saveBtn = $('sessionSaveBtn');
-      saveBtn.disabled = true;
-      var url = isEdit ? '/question-gym/api/sessions/' + S.sid : '/question-gym/api/sessions';
-      api(url, {
-        method: isEdit ? 'PATCH' : 'POST',
-        body: isEdit ? { patch: { seed: seed, mode: mode } } : { seed: seed, mode: mode }
-      }).then(function (data) {
-        saveBtn.disabled = false;
-        closeDlg('sessionDlg');
-        if (isEdit) {
-          toast('已保存');
-          return refreshAll();
-        }
-        toast('训练已创建');
-        var id = data.item && data.item.id;
-        return loadSessions().then(function () {
-          if (id) return selectSession(id);
-        });
-      }).catch(function (err) {
-        saveBtn.disabled = false;
-        showErr('sessionErr', err.message);
-      });
-    });
+  /* ---------------- 回合与 AI 动作 ---------------- */
+  function scrollToLastRound() {
+    var cards = document.querySelectorAll('.round-card');
+    if (!cards.length) { return; }
+    var last = cards[cards.length - 1];
+    try { if (last.scrollIntoView) { last.scrollIntoView({ block: 'nearest' }); } } catch (e) {}
+  }
 
-    $('questionForm').addEventListener('submit', function (e) {
-      e.preventDefault();
-      hideErr('questionErr');
-      var text = $('fQText').value.trim();
-      if (!text) { showErr('questionErr', '请先写下你的问题。'); return; }
-      var data = {
-        text: text,
-        angle: $('fQAngle').value || '',
-        status: $('fQStatus').value || 'open',
-        parentId: parseInt($('fQParent').value, 10) || 0,
-        insight: $('fQInsight').value || ''
-      };
-      var isEdit = qEditing.mode === 'edit';
-      var saveBtn = $('questionSaveBtn');
-      saveBtn.disabled = true;
-      var url = isEdit ? '/question-gym/api/questions/' + qEditing.qid :
-        '/question-gym/api/sessions/' + S.sid + '/questions';
-      api(url, {
-        method: isEdit ? 'PATCH' : 'POST',
-        body: isEdit ? { patch: data } : data
-      }).then(function () {
-        saveBtn.disabled = false;
-        closeDlg('questionDlg');
-        toast(isEdit ? '问题已更新' : '问题已添加');
-        if (S.rowAngles) S.rowAngles = null;
-        markReviewStale();
-        return refreshAll();
-      }).catch(function (err) {
-        saveBtn.disabled = false;
-        showErr('questionErr', err.message);
-      });
+  function createRound() {
+    if (S.busy || !aiReady()) { return; }
+    if (pendingRound()) { toast('先把上一轮的想法交给 AI 点评。', true); return; }
+    S.busy = 'ideas';
+    S.aiErr = '';
+    renderComposer();
+    api('/question-gym/api/sessions/' + S.currentId + '/rounds', {
+      method: 'POST',
+      body: JSON.stringify({ focusNodeId: S.focusNodeId || 0 })
+    }).then(function (data) {
+      S.busy = '';
+      replaceRound(data.round);
+      S.focusNodeId = data.round.focusNodeId || 0;
+      S.draft = '';
+      S.picked[data.round.id] = -1;
+      renderWork();
+      scrollToLastRound();
+      refreshSessionsList();
+    }).catch(function (err) {
+      S.busy = '';
+      S.aiErr = err.message;
+      renderComposer();
+      toast(err.message, true);
     });
   }
 
-  function bindStaticEvents() {
-    $('newSessionBtn').addEventListener('click', function () { openSessionDialog('create'); });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (b) {
-      b.addEventListener('click', function () { closeDlg(b.getAttribute('data-close')); });
+  function refreshIdeas(round) {
+    if (S.busy || !aiReady()) { return; }
+    S.busy = 'refresh';
+    S.aiErr = '';
+    renderComposer();
+    api('/question-gym/api/rounds/' + round.id + '/refresh', { method: 'POST' }).then(function (data) {
+      S.busy = '';
+      replaceRound(data.round);
+      S.picked[round.id] = -1;
+      renderWork();
+      toast('换了一组新方向');
+    }).catch(function (err) {
+      S.busy = '';
+      S.aiErr = err.message;
+      renderComposer();
+      toast(err.message, true);
     });
-    $('confirmCancelBtn').addEventListener('click', function () { settleConfirm(false); });
+  }
+
+  function submitRespond(round) {
+    if (S.busy || !aiReady()) { return; }
+    var text = String(S.draft || '').trim();
+    if (!text) { toast('先写几句你的想法，再交给 AI 点评。', true); return; }
+    var picked = S.picked[round.id];
+    var pickedIndex = (picked == null) ? -1 : picked;
+    if (pickedIndex >= (round.ideas || []).length) { pickedIndex = -1; }
+    S.busy = 'respond';
+    S.aiErr = '';
+    renderComposer();
+    api('/question-gym/api/rounds/' + round.id + '/respond', {
+      method: 'POST',
+      body: JSON.stringify({ userInput: text, pickedIndex: pickedIndex })
+    }).then(function (data) {
+      S.busy = '';
+      replaceRound(data.round);
+      if (data.node) { pushNode(data.node); }
+      S.draft = '';
+      S.picked[round.id] = -1;
+      renderWork();
+      scrollToLastRound();
+      toast('AI 点评好了');
+      refreshSessionsList();
+    }).catch(function (err) {
+      S.busy = '';
+      S.aiErr = err.message;
+      renderComposer();
+      toast(err.message, true);
+    });
+  }
+
+  /* ---------------- 复盘 ---------------- */
+  function summarySection(title, items) {
+    if (!items || !items.length) { return null; }
+    var sec = el('div', 'summary-sec');
+    sec.appendChild(el('h3', '', title));
+    var ul = el('ul', '');
+    items.forEach(function (t) { ul.appendChild(el('li', '', t)); });
+    sec.appendChild(ul);
+    return sec;
+  }
+
+  function renderSummaryBody(summary) {
+    var body = $('summaryBody');
+    if (!body) { return; }
+    body.className = 'summary-body';
+    clear(body);
+    if (!summary) {
+      body.appendChild(el('p', 'empty-hint', '还没有复盘。点「生成复盘」让 AI 把这次训练整理成一页。'));
+      return;
+    }
+    if (summary.overview) {
+      body.appendChild(el('p', 'summary-overview', summary.overview));
+    }
+    [
+      ['已经展开的主线', summary.branches],
+      ['最值得保留的想法', summary.bestIdeas],
+      ['还没验证的问题', summary.openQuestions],
+      ['下一步建议', summary.nextSteps]
+    ].forEach(function (pair) {
+      var sec = summarySection(pair[0], pair[1]);
+      if (sec) { body.appendChild(sec); }
+    });
+    if (!body.children.length) {
+      body.appendChild(el('p', 'empty-hint', '这次复盘没有可显示的内容。'));
+    }
+  }
+
+  function syncSummaryButtons() {
+    var regen = $('summaryRegenBtn');
+    if (regen) {
+      var busy = S.busy === 'summary';
+      regen.disabled = busy || !aiReady();
+      regen.textContent = busy ? '生成中…' : '重新生成复盘';
+    }
+  }
+
+  function openSummaryDialog() {
+    var summary = S.detail && S.detail.summary;
+    renderSummaryBody(summary);
+    syncSummaryButtons();
+    openDlg('summaryDlg');
+  }
+
+  function generateSummary(fromDialog) {
+    if (S.busy || !aiReady()) { return; }
+    S.busy = 'summary';
+    S.aiErr = '';
+    if (fromDialog) {
+      var body = $('summaryBody');
+      if (body) {
+        body.className = 'summary-body';
+        clear(body);
+        var loading = el('p', 'empty-hint');
+        loading.appendChild(el('span', 'spin-dot'));
+        loading.appendChild(document.createTextNode('AI 正在整理这次训练…'));
+        body.appendChild(loading);
+      }
+      syncSummaryButtons();
+    } else {
+      renderWork();
+    }
+    api('/question-gym/api/sessions/' + S.currentId + '/summary', { method: 'POST' }).then(function (data) {
+      S.busy = '';
+      if (S.detail) {
+        S.detail.summary = data.summary;
+        if (data.item) { S.detail.session = Object.assign({}, S.detail.session, data.item); }
+      }
+      if (fromDialog) {
+        renderSummaryBody(data.summary);
+        syncSummaryButtons();
+        toast('复盘已更新');
+      } else {
+        renderWork();
+        openSummaryDialog();
+        toast('复盘生成好了');
+      }
+      refreshSessionsList();
+    }).catch(function (err) {
+      S.busy = '';
+      if (fromDialog) {
+        renderSummaryBody(S.detail ? S.detail.summary : null);
+        syncSummaryButtons();
+      } else {
+        renderWork();
+      }
+      toast(err.message, true);
+    });
+  }
+
+  /* ---------------- 训练增删改 ---------------- */
+  function openSessionDlg(session) {
+    S.editingId = session ? session.id : 0;
+    var dlg = $('sessionDlg');
+    if ($('sessionDlgTitle')) { $('sessionDlgTitle').textContent = session ? '编辑训练' : '新建训练'; }
+    $('fSSeed').value = session ? session.seed : '';
+    $('fSGoal').value = session ? (session.goal || '') : '';
+    $('fSSeed').maxLength = limits().seed || 120;
+    $('fSGoal').maxLength = limits().goal || 400;
+    hideErr('sessionErr');
+    var save = $('sessionSaveBtn');
+    save.disabled = false;
+    save.textContent = session ? '保存' : '开始训练';
+    openDlg('sessionDlg');
+    window.setTimeout(function () { try { $('fSSeed').focus(); } catch (e) {} }, 30);
+  }
+
+  function submitSessionForm(e) {
+    if (e) { e.preventDefault(); }
+    var seed = String($('fSSeed').value || '').trim();
+    var goal = String($('fSGoal').value || '').trim();
+    if (!seed) { showErr('sessionErr', '给训练起个关键词。'); $('fSSeed').focus(); return; }
+    if (seed.length > (limits().seed || 120)) {
+      showErr('sessionErr', '关键词太长了。'); $('fSSeed').focus(); return;
+    }
+    if (goal.length > (limits().goal || 400)) {
+      showErr('sessionErr', '这段说明太长了。'); $('fSGoal').focus(); return;
+    }
+    var save = $('sessionSaveBtn');
+    save.disabled = true;
+    save.textContent = '保存中…';
+    hideErr('sessionErr');
+    var editing = S.editingId;
+    var req = editing
+      ? api('/question-gym/api/sessions/' + editing, {
+        method: 'PATCH', body: JSON.stringify({ seed: seed, goal: goal })
+      })
+      : api('/question-gym/api/sessions', {
+        method: 'POST', body: JSON.stringify({ seed: seed, goal: goal })
+      });
+    req.then(function (data) {
+      closeDlg('sessionDlg');
+      if (editing) {
+        toast('已保存');
+        loadSession(editing);
+      } else {
+        toast('训练建好了，可以让 AI 展开了');
+        S.currentId = data.item.id;
+        return refreshSessionsList().then(function () { loadSession(data.item.id); });
+      }
+    }).catch(function (err) {
+      save.disabled = false;
+      save.textContent = editing ? '保存' : '开始训练';
+      showErr('sessionErr', err.message);
+    });
+  }
+
+  function deleteSession(session) {
+    askConfirm('删除训练', '删除「' + session.seed + '」以及它的所有回合和思维树节点？', '删除').then(function (ok) {
+      if (!ok) { return; }
+      api('/question-gym/api/sessions/' + session.id, { method: 'DELETE' }).then(function () {
+        S.currentId = 0;
+        S.detail = null;
+        setUrlSession(0);
+        toast('已删除训练');
+        loadSessions();
+      }).catch(function (err) { toast(err.message, true); });
+    });
+  }
+
+  /* ---------------- 初始化与全局事件 ---------------- */
+  function bind() {
+    $('newSessionBtn').addEventListener('click', function () { openSessionDlg(null); });
+    $('sessionForm').addEventListener('submit', submitSessionForm);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (b) {
+      b.addEventListener('click', function () { closeDlg(b.dataset.close); });
+    });
+    $('sessionDlg').addEventListener('click', function (e) {
+      if (e.target === $('sessionDlg')) { closeDlg('sessionDlg'); }
+    });
     $('confirmOkBtn').addEventListener('click', function () { settleConfirm(true); });
-    $('confirmDlg').addEventListener('cancel', function (e) {
-      e.preventDefault();
-      settleConfirm(false);
+    $('confirmCancelBtn').addEventListener('click', function () { settleConfirm(false); });
+    $('confirmDlg').addEventListener('click', function (e) {
+      if (e.target === $('confirmDlg')) { settleConfirm(false); }
     });
     $('confirmDlg').addEventListener('close', function () {
-      if (confirmResolve) {
-        var r = confirmResolve;
-        confirmResolve = null;
-        r(false);
-      }
+      if (S.confirmResolve) { settleConfirm(false); }
     });
-    bindForms();
+    $('summaryCloseBtn').addEventListener('click', function () { closeDlg('summaryDlg'); });
+    $('summaryCloseBtn2').addEventListener('click', function () { closeDlg('summaryDlg'); });
+    $('summaryDlg').addEventListener('click', function (e) {
+      if (e.target === $('summaryDlg')) { closeDlg('summaryDlg'); }
+    });
+    $('summaryRegenBtn').addEventListener('click', function () { generateSummary(true); });
   }
 
-  // ---------------- 启动 ----------------
-  function boot() {
-    bindStaticEvents();
-    loadMeta()
-      .then(function () {
-        initFormSelects();
-        return loadSessions();
-      })
-      .then(function () {
-        var last = null;
-        try { last = parseInt(localStorage.getItem(LAST_KEY) || '', 10); } catch (e) {}
-        var found = S.sessions.some(function (x) { return x.id === last; });
-        if (!found) last = S.sessions.length ? S.sessions[0].id : null;
-        if (last) return selectSession(last);
-        renderSidebar();
-        renderWork();
-      })
-      .catch(function (e) {
-        var slist = $('slist');
-        clear(slist);
-        slist.appendChild(el('div', 'side-empty', '训练列表加载失败：' + e.message));
-        renderWorkError(e.message);
-      });
+  function init() {
+    bind();
+    api('/question-gym/api/meta').then(function (data) {
+      S.meta = data;
+      return loadSessions();
+    }).catch(function (err) {
+      var work = $('work');
+      if (!work) { return; }
+      clear(work);
+      var box = el('div', 'error-box');
+      box.appendChild(el('div', '', err.message || '初始化失败。'));
+      box.appendChild(btn('重试', 'btn sm', function () { window.location.reload(); }));
+      work.appendChild(box);
+    });
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f4f6fb">
-<title>提问训练场</title>
+<title>提问训练场 · 逻辑训练</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
-<link rel="stylesheet" href="/static/question-gym.css?v=1">
+<link rel="stylesheet" href="/static/question-gym.css?v=2">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
@@ -20,8 +20,8 @@
   <header class="top">
     <a class="back" href="/">← 工具箱</a>
     <div class="brand">
-      <h1>提问训练场 <span class="stat">先自己提问，再围绕关键词扩展</span></h1>
-      <p class="sub">选一个种子，先自己写下问题，再用角度卡和关键词往外扩。AI 只当陪练：给角度、找盲点、扩词，不替你写问题，也不回答问题。数据按账号存在自己的 SQLite 里。</p>
+      <h1>提问训练场 <span class="stat">关键词扩展 · 逻辑训练</span></h1>
+      <p class="sub">给一个关键词，AI 先展开 4 个具体方向；你写下自己的想法，它再帮你找亮点、挑逻辑漏洞、给建议和下一步追问，每一轮都长进右手边的思维树里。</p>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -51,57 +51,35 @@
   <form class="dlg-form" id="sessionForm" novalidate>
     <h2 id="sessionDlgTitle">新建训练</h2>
     <label class="fld">
-      <span class="lb">种子 <span class="req">*</span></span>
-      <input type="text" id="fSSeed" maxlength="120" autocomplete="off" placeholder="一个关键词、一句话，或今天遇到的事">
-      <span class="hint">比如：专注、为什么我总是拖延、今天开会被打断这件事。</span>
+      <span class="lb">关键词 / 话题 <span class="req">*</span></span>
+      <input type="text" id="fSSeed" maxlength="120" autocomplete="off" placeholder="比如：产品思维、复利、为什么我们会拖延">
+      <span class="hint">一次训练围绕一个关键词展开，每轮 AI 会给 4 个具体方向。</span>
     </label>
     <label class="fld">
-      <span class="lb">模式</span>
-      <select id="fSMode"></select>
+      <span class="lb">想解决什么 / 现在的理解 <small>可选</small></span>
+      <textarea id="fSGoal" maxlength="400" rows="2" placeholder="比如：想弄明白怎么判断一个需求值不值得做；我目前觉得……"></textarea>
     </label>
-    <p class="hint">模式只是提醒自己这次偏重什么：关键词扩展偏横向发散，自问训练偏先把自己的问题写出来。</p>
     <p class="err-text" id="sessionErr" hidden></p>
     <div class="dlg-actions">
       <button class="btn ghost" type="button" data-close="sessionDlg">取消</button>
-      <button class="btn primary" type="submit" id="sessionSaveBtn">保存</button>
+      <button class="btn primary" type="submit" id="sessionSaveBtn">开始训练</button>
     </div>
   </form>
 </dialog>
 
-<!-- 新建 / 编辑问题 -->
-<dialog id="questionDlg" class="wide" aria-labelledby="qDlgTitle">
-  <form class="dlg-form" id="questionForm" novalidate>
-    <h2 id="qDlgTitle">新建问题</h2>
-    <label class="fld">
-      <span class="lb">你的问题 <span class="req">*</span></span>
-      <textarea id="fQText" maxlength="300" rows="3" placeholder="用你自己的话写下来……"></textarea>
-    </label>
-    <p class="hint" id="qHint" hidden></p>
-    <div class="form-grid">
-      <label class="fld">
-        <span class="lb">提问角度</span>
-        <select id="fQAngle"></select>
-      </label>
-      <label class="fld">
-        <span class="lb">状态</span>
-        <select id="fQStatus"></select>
-      </label>
+<!-- 复盘弹窗 -->
+<dialog id="summaryDlg" class="wide" aria-labelledby="summaryTitle">
+  <div class="summary-panel">
+    <div class="summary-head">
+      <h2 id="summaryTitle">这次训练的复盘</h2>
+      <button class="icon-x" id="summaryCloseBtn" type="button" aria-label="关闭复盘">×</button>
     </div>
-    <label class="fld">
-      <span class="lb">挂在哪个问题下面</span>
-      <select id="fQParent"></select>
-      <span class="hint">选「顶层」就是直接挂在种子下；可以改成别的父问题，但一条问题不能挂到自己的子问题下面。</span>
-    </label>
-    <label class="fld">
-      <span class="lb">后续想法 <small>可选</small></span>
-      <textarea id="fQInsight" maxlength="1000" rows="3" placeholder="过几天回头想到的答案、要查的东西、补充……"></textarea>
-    </label>
-    <p class="err-text" id="questionErr" hidden></p>
+    <div id="summaryBody"></div>
     <div class="dlg-actions">
-      <button class="btn ghost" type="button" data-close="questionDlg">取消</button>
-      <button class="btn primary" type="submit" id="questionSaveBtn">保存</button>
+      <button class="btn ghost" id="summaryCloseBtn2" type="button">关闭</button>
+      <button class="btn primary" id="summaryRegenBtn" type="button">重新生成复盘</button>
     </div>
-  </form>
+  </div>
 </dialog>
 
 <!-- 通用确认框 -->
@@ -118,7 +96,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/question-gym.js?v=1" defer></script>
+<script src="/static/question-gym.js?v=2" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

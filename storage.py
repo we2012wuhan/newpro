@@ -986,6 +986,57 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_qg_keywords_session "
     "ON qg_keywords(session_id, user, id)",
+    # ---- 提问训练场 v2（逻辑训练）：训练 / 回合 / 思维树节点；旧 qg_* 表保留不动 ----
+    """
+    CREATE TABLE IF NOT EXISTS qg2_sessions(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        seed       TEXT NOT NULL,
+        goal       TEXT NOT NULL DEFAULT '',
+        summary    TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg2_sessions_user "
+    "ON qg2_sessions(user, updated_at DESC, id DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS qg2_rounds(
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        user          TEXT NOT NULL,
+        session_id    INTEGER NOT NULL REFERENCES qg2_sessions(id) ON DELETE CASCADE,
+        seq           INTEGER NOT NULL DEFAULT 1,
+        focus_node_id INTEGER NOT NULL DEFAULT 0,
+        focus_label   TEXT NOT NULL DEFAULT '',
+        ideas         TEXT NOT NULL DEFAULT '[]',
+        picked_index  INTEGER NOT NULL DEFAULT -1,
+        node_id       INTEGER NOT NULL DEFAULT 0,
+        user_input    TEXT NOT NULL DEFAULT '',
+        feedback      TEXT NOT NULL DEFAULT '',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg2_rounds_session "
+    "ON qg2_rounds(session_id, user, seq, id)",
+    """
+    CREATE TABLE IF NOT EXISTS qg2_nodes(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        session_id INTEGER NOT NULL REFERENCES qg2_sessions(id) ON DELETE CASCADE,
+        parent_id  INTEGER NOT NULL DEFAULT 0,
+        kind       TEXT NOT NULL DEFAULT 'view',
+        text       TEXT NOT NULL DEFAULT '',
+        note       TEXT NOT NULL DEFAULT '',
+        source     TEXT NOT NULL DEFAULT 'user',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_qg2_nodes_session "
+    "ON qg2_nodes(session_id, user, id)",
+    "CREATE INDEX IF NOT EXISTS idx_qg2_nodes_parent "
+    "ON qg2_nodes(parent_id, user, id)",
     # ---- 任务看板分类（/kanban）：内置分类当默认值，这张表只存改名 / 换色 / 自建 / 删除墓碑 ----
     """
     CREATE TABLE IF NOT EXISTS kanban_cats(
