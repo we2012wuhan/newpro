@@ -176,11 +176,15 @@
 | POST | `/quiz/api/fav/toggle` | `{quizId, index}` 切换收藏状态，返回 `{fav:true\|false}`；原题删除后可从错题快照继续切换；找不到题 `404` |
 | DELETE | `/quiz/api/fav/{id}` | 取消一条收藏；跨账号 `404` |
 | POST | `/quiz/api/analysis-brief` | `{sources: both\|wrong\|fav, days: 0\|30\|90, keyword?, purpose: review\|knowledge\|plan}`，合并当前账号的错题和收藏并按 `(quizId, index)` 去重，做时间 / 关键词筛选后返回确定性统计（来源数、重叠数、题型、考点、试卷分布、时间跨度）、代表题目和不超过 6000 字的 `digest`；`digest` 明确标注「当前遗留错题不是历史错误率」，可直接作为 `/article` 的参考资料；参数范围不合法 `400`，存储不可用 `503` |
-| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、标题 / 备注长度上限和 500 条上限；页面按 `day` 过滤成当天看板 |
-| POST | `/kanban/api/tasks` | `{title, note, status, priority, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；优先级不传默认 `p2`，代码不区分大小写，旧的 `high / normal / low` 分别归一为 `p1 / p2 / p3`；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 日期不合法 `400`，任务已满 `409` |
-| PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；优先级同样接受 `p0`~`p3`（及旧别名）；跨账号 `404` |
+| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、标题 / 备注长度上限和 500 条上限；还返回 `categories`（内置 + 自定义分类 `[{k,n,c}]`，`c` 是色板 key）、`catColors`（可选色板）、`catNameMax=12`、`catMax=20`；日视图按 `day` 过滤成当天看板，月视图在前端按 `day` 前缀（`YYYY-MM`）分月铺成月历，不另设接口 |
+| POST | `/kanban/api/tasks` | `{title, note, status, priority, cat, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；优先级不传默认 `p2`，代码不区分大小写，旧的 `high / normal / low` 分别归一为 `p1 / p2 / p3`；`cat` 不传或空字符串为未分类，非空必须是当前账号已有分类 key；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 分类 / 日期不合法 `400`，任务已满 `409` |
+| PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, cat?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；优先级同样接受 `p0`~`p3`（及旧别名）；`cat` 清空字符串表示取消分类，未知分类 `400`；跨账号 `404` |
 | DELETE | `/kanban/api/tasks/{id}` | 删除一条任务；跨账号 `404` |
 | POST | `/kanban/api/tasks/{id}/start` | 专注台开始计时时调用：待办 → 进行中；已是进行中返回 `changed:false`；已完成返回 `ok:false` 且状态不变；跨账号 `404` |
+| GET | `/kanban/api/cats` | 当前账号的可见分类列表（内置分类打底，叠加改名 / 换色 / 删除墓碑，再接自建分类）和可用色板 `blue / cyan / green / yellow / orange / red / pink / purple / gray` |
+| POST | `/kanban/api/cats` | `{name, color}` 新建自定义分类（key 为 `c_` + 8 位十六进制）；名称去重、≤12 字、色板内颜色，重名 `409`、空名 / 坏颜色 `400`、超过 20 个 `400`；返回 `{item, categories}` |
+| PATCH | `/kanban/api/cats/{key}` | `{name?, color?}` 改分类名 / 颜色，内置分类改名或换色会记覆盖行；重名 `409`，空名 / 坏颜色 `400`，找不到或已删除 `404`；返回 `{item, categories}` |
+| DELETE | `/kanban/api/cats/{key}` | 删分类：自建分类删行，内置分类写删除墓碑；同时把引用该分类的任务 `cat` 清空为未分类；返回 `{categories, cleared}` |
 | GET | `/study-assistant/api/maps` | 当前账号的导图摘要列表（`id / title / nodeCount / updatedAt / createdAt`），按最近修改倒序，最多 100 张；存储不可用 `503` |
 | POST | `/study-assistant/api/maps` | `{title?, nodes?}` 新建；标题缺省「未命名导图」，`nodes` 缺省一个空节点；标题超过 80 字或结构超限 `400`，满 100 张 `409` |
 | POST | `/study-assistant/api/maps/ai-generate` | `{topic, purpose?, depth?, breadth?}`，让大模型按主题生成一棵导图；`purpose` 取 `learning / project / writing / general`，`depth` 取 `brief / standard / deep`，`breadth` 取 3~6，非法值回落到默认；返回 `{ok, title, nodes, nodeCount, model, elapsed}`，**不落库**；空主题 / 超长主题 `400`，模型未配置 Key、超时、解析失败返回 `{ok:false, message}` |

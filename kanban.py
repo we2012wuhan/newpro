@@ -19,6 +19,8 @@
 # 浏览器访问 http://127.0.0.1:8000/kanban 即可使用。
 from __future__ import annotations
 
+import sqlite3
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -54,6 +56,30 @@ DEFAULT_PRIORITY = 'p2'
 STATUS_KEYS = tuple(k for k, _ in STATUSES)
 PRIORITY_KEYS = tuple(k for k, _ in PRIORITIES)
 PRIORITY_RANK = {k: idx for idx, k in enumerate(PRIORITY_KEYS)}
+
+# 分类：内置分类在代码里做默认值，kanban_cats 表只存用户改动（改名 / 换色 / 自建 / 删除墓碑）。
+CAT_KEY_MAX = 40
+CAT_NAME_MAX = 12
+CAT_MAX = 20
+CAT_COLORS = (
+    ('blue', '蓝'),
+    ('cyan', '青'),
+    ('green', '绿'),
+    ('yellow', '黄'),
+    ('orange', '橙'),
+    ('red', '红'),
+    ('pink', '粉'),
+    ('purple', '紫'),
+    ('gray', '灰'),
+)
+CAT_COLOR_KEYS = tuple(k for k, _ in CAT_COLORS)
+DEFAULT_CATS = (
+    ('study', '学习', 'blue'),
+    ('work', '工作', 'purple'),
+    ('life', '生活', 'green'),
+    ('health', '健康', 'orange'),
+    ('other', '其他', 'gray'),
+)
 
 
 def priority_key(value) -> str:
@@ -104,6 +130,95 @@ def _non_negative_int(value) -> int:
         return 0
 
 
+def _cat_name(value) -> str:
+    return ' '.join(str(value or '').split())[:CAT_NAME_MAX]
+
+
+def _cat_color(value) -> str:
+    color = str(value or '').strip().lower()
+    return color if color in CAT_COLOR_KEYS else ''
+
+
+def _cat_upsert(conn, user: str, key: str, name: str, color: str,
+                custom: int, hidden: int) -> None:
+    now = storage.now_str()
+    cur = conn.execute(
+        'UPDATE kanban_cats SET name = ?, color = ?, custom = ?, hidden = ?, updated_at = ? '
+        'WHERE user = ? AND ckey = ?', (name, color, custom, hidden, now, user, key))
+    if cur.rowcount == 0:
+        conn.execute(
+            'INSERT INTO kanban_cats(user, ckey, name, color, custom, hidden, created_at, updated_at) '
+            'VALUES (?,?,?,?,?,?,?,?)', (user, key, name, color, custom, hidden, now, now))
+
+
+def _cat_write(user: str, action):
+    """分类写操作走一个短连接；只读 / 磁盘错误统一成 StorageUnavailable。"""
+    conn = storage.connect()
+    try:
+        result = action(conn)
+        conn.commit()
+        return result
+    except sqlite3.OperationalError as exc:
+        raise storage.StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _cats(user: str) -> list:
+    """内置分类打底，叠加用户的改名 / 换色 / 删除，再接上自建分类。"""
+    conn = storage.connect()
+    try:
+        rows = conn.execute(
+            'SELECT ckey, name, color, custom, hidden FROM kanban_cats '
+            'WHERE user = ? ORDER BY id ASC', (user,)).fetchall()
+    except sqlite3.OperationalError as exc:
+        raise storage.StorageUnavailable('读取分类失败：%s' % exc) from exc
+    finally:
+        conn.close()
+
+    overrides = {}
+    customs = []
+    for row in rows:
+        key = str(row['ckey'] or '')
+        if not key:
+            continue
+        if row['custom']:
+            if row['hidden']:
+                continue
+            name = _cat_name(row['name'])
+            color = _cat_color(row['color']) or 'gray'
+            if name:
+                customs.append({'k': key, 'n': name, 'c': color})
+            continue
+        if row['hidden']:
+            overrides[key] = None
+            continue
+        overrides[key] = (str(row['name'] or ''), str(row['color'] or ''))
+
+    out = []
+    for key, name, color in DEFAULT_CATS:
+        if key in overrides:
+            if overrides[key] is None:
+                continue
+            raw_name, raw_color = overrides[key]
+            if raw_name:
+                name = raw_name
+            if _cat_color(raw_color):
+                color = _cat_color(raw_color)
+        out.append({'k': key, 'n': name, 'c': color})
+    out.extend(customs)
+    return out
+
+
+def _cat_keys(user: str) -> set:
+    return {c['k'] for c in _cats(user)}
+
+
+def _cat_name_taken(cats: list, name: str, exclude: str = '') -> bool:
+    low = name.casefold()
+    return any(c['k'] != exclude and c['n'].casefold() == low for c in cats)
+
+
 def _shape(payload) -> dict:
     """把库里存的 payload 归一化成完整字段：老记录或脏数据也能安全显示。"""
     payload = payload if isinstance(payload, dict) else {}
@@ -119,6 +234,7 @@ def _shape(payload) -> dict:
         'note': _note(payload.get('note'))[:NOTE_MAX],
         'status': status if status in STATUS_KEYS else 'todo',
         'priority': priority or DEFAULT_PRIORITY,
+        'cat': str(payload.get('cat') or '').strip()[:CAT_KEY_MAX],
         'day': day,
         'due': due,
         'focusMin': _non_negative_int(payload.get('focusMin')),
@@ -149,6 +265,8 @@ def _meta() -> dict:
         'titleMax': TITLE_MAX,
         'noteMax': NOTE_MAX,
         'limit': LIST_MAX,
+        'catNameMax': CAT_NAME_MAX,
+        'catMax': CAT_MAX,
     }
 
 
@@ -171,14 +289,18 @@ def kanban_page() -> HTMLResponse:
 # ---------------- 任务：四件套 ----------------
 @router.get('/kanban/api/tasks')
 def kanban_list(request: Request) -> JSONResponse:
+    user = _user(request)
     try:
-        rows = storage.list_records(TOOL, _user(request), LIST_MAX)
+        rows = storage.list_records(TOOL, user, LIST_MAX)
+        cats = _cats(user)
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'items': [], 'message': str(exc)}, status_code=503)
     data = _meta()
     data['ok'] = True
     data['items'] = [_out(row) for row in rows]
     data['count'] = len(data['items'])
+    data['categories'] = cats
+    data['catColors'] = [{'k': k, 'n': n} for k, n in CAT_COLORS]
     return JSONResponse(data)
 
 
@@ -209,7 +331,10 @@ async def kanban_create(request: Request) -> JSONResponse:
         return _error('截止日期格式不对，用 YYYY-MM-DD。')
 
     user = _user(request)
+    raw_cat = str(payload.get('cat') or '').strip()[:CAT_KEY_MAX]
     try:
+        if raw_cat and raw_cat not in _cat_keys(user):
+            return _error('分类不存在。')
         if len(storage.list_records(TOOL, user, LIST_MAX)) >= LIST_MAX:
             return _error('任务已经有 %d 条，先删掉一些再新建。' % LIST_MAX, 409)
         now = storage.now_str()
@@ -217,6 +342,7 @@ async def kanban_create(request: Request) -> JSONResponse:
             'note': note,
             'status': status,
             'priority': priority,
+            'cat': raw_cat,
             'day': day,
             'due': due,
             'updatedAt': now,
@@ -235,7 +361,7 @@ async def kanban_create(request: Request) -> JSONResponse:
 
 @router.patch('/kanban/api/tasks/{rid}')
 async def kanban_update(rid: int, request: Request) -> JSONResponse:
-    """只认标题 / 备注 / 状态 / 优先级 / 任务日期 / 截止日期，别让前端整包覆盖。"""
+    """只认标题 / 备注 / 状态 / 优先级 / 分类 / 任务日期 / 截止日期，别让前端整包覆盖。"""
     patch = (await _body(request)).get('patch')
     if not isinstance(patch, dict):
         return _error('没有要改的内容。')
@@ -285,6 +411,14 @@ async def kanban_update(rid: int, request: Request) -> JSONResponse:
                 data['priority'] = value
                 changed = True
 
+        if 'cat' in patch:
+            value = str(patch.get('cat') or '').strip()[:CAT_KEY_MAX]
+            if value and value not in _cat_keys(user):
+                return _error('分类不存在。')
+            if value != data['cat']:
+                data['cat'] = value
+                changed = True
+
         if 'day' in patch:
             value = str(patch.get('day') or '').strip()
             if not _valid_date(value):
@@ -331,6 +465,117 @@ def kanban_delete(rid: int, request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 500)
     return JSONResponse({'ok': True})
+
+
+# ---------------- 分类：内置 + 自定义 ----------------
+@router.get('/kanban/api/cats')
+def kanban_cats(request: Request) -> JSONResponse:
+    try:
+        cats = _cats(_user(request))
+    except storage.StorageUnavailable as exc:
+        return JSONResponse({'ok': False, 'categories': [], 'message': str(exc)}, status_code=503)
+    return JSONResponse({'ok': True, 'categories': cats,
+                         'colors': [{'k': k, 'n': n} for k, n in CAT_COLORS]})
+
+
+@router.post('/kanban/api/cats')
+async def kanban_cat_create(request: Request) -> JSONResponse:
+    payload = await _body(request)
+    name = _cat_name(payload.get('name'))
+    if not name:
+        return _error('给分类起个名字。')
+    raw_color = str(payload.get('color') or '').strip().lower()
+    color = raw_color or 'blue'
+    if color not in CAT_COLOR_KEYS:
+        return _error('颜色不在可选色板里。')
+    user = _user(request)
+    try:
+        cats = _cats(user)
+        if _cat_name_taken(cats, name):
+            return _error('已经有同名分类了。', 409)
+        if len(cats) >= CAT_MAX:
+            return _error('分类最多 %d 个，先删掉不用的。' % CAT_MAX)
+        key = 'c_' + uuid.uuid4().hex[:8]
+        _cat_write(user, lambda conn: _cat_upsert(conn, user, key, name, color, 1, 0))
+        cats2 = _cats(user)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 500)
+    item = next((c for c in cats2 if c['k'] == key), {'k': key, 'n': name, 'c': color})
+    return JSONResponse({'ok': True, 'item': item, 'categories': cats2})
+
+
+@router.patch('/kanban/api/cats/{ckey}')
+async def kanban_cat_update(ckey: str, request: Request) -> JSONResponse:
+    patch = await _body(request)
+    key = str(ckey or '').strip()[:CAT_KEY_MAX]
+    user = _user(request)
+    try:
+        cats = _cats(user)
+        cur = next((c for c in cats if c['k'] == key), None)
+        if not cur:
+            return _error('找不到这个分类。', 404)
+        name, color = cur['n'], cur['c']
+        changed = False
+        if 'name' in patch:
+            value = _cat_name(patch.get('name'))
+            if not value:
+                return _error('分类名字不能空着。')
+            if _cat_name_taken(cats, value, exclude=key):
+                return _error('已经有同名分类了。', 409)
+            if value != name:
+                name = value
+                changed = True
+        if 'color' in patch:
+            value = str(patch.get('color') or '').strip().lower()
+            if value not in CAT_COLOR_KEYS:
+                return _error('颜色不在可选色板里。')
+            if value != color:
+                color = value
+                changed = True
+        if changed:
+            custom = 1 if key.startswith('c_') else 0
+            _cat_write(user, lambda conn: _cat_upsert(conn, user, key, name, color, custom, 0))
+        cats2 = _cats(user)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 500)
+    item = next((c for c in cats2 if c['k'] == key), {'k': key, 'n': name, 'c': color})
+    return JSONResponse({'ok': True, 'item': item, 'categories': cats2})
+
+
+@router.delete('/kanban/api/cats/{ckey}')
+def kanban_cat_delete(ckey: str, request: Request) -> JSONResponse:
+    key = str(ckey or '').strip()[:CAT_KEY_MAX]
+    user = _user(request)
+    try:
+        cats = _cats(user)
+        if not any(c['k'] == key for c in cats):
+            return _error('找不到这个分类。', 404)
+        if key.startswith('c_'):
+            _cat_write(user, lambda conn: conn.execute(
+                'DELETE FROM kanban_cats WHERE user = ? AND ckey = ?', (user, key)))
+        else:
+            def mark_hidden(conn):
+                cur = conn.execute(
+                    'UPDATE kanban_cats SET hidden = 1, updated_at = ? WHERE user = ? AND ckey = ?',
+                    (storage.now_str(), user, key))
+                if cur.rowcount == 0:
+                    now = storage.now_str()
+                    conn.execute(
+                        'INSERT INTO kanban_cats(user, ckey, name, color, custom, hidden, created_at, updated_at) '
+                        "VALUES (?,?,'','',0,1,?,?)", (user, key, now, now))
+            _cat_write(user, mark_hidden)
+        cleared = 0
+        for row in storage.list_records(TOOL, user, LIST_MAX):
+            data = _shape(row.get('payload'))
+            if data.get('cat') != key:
+                continue
+            data['cat'] = ''
+            if storage.update_record(user, row['id'], payload=data):
+                cleared += 1
+        cats2 = _cats(user)
+    except storage.StorageUnavailable as exc:
+        return _error(str(exc), 500)
+    return JSONResponse({'ok': True, 'categories': cats2, 'cleared': cleared})
 
 
 # ---------------- 与专注台对接 ----------------

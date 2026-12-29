@@ -27,6 +27,17 @@
   --p1:#ea580c; --p1-bg:rgba(234,88,12,.10); --p1-line:rgba(234,88,12,.34);
   --p2:#2563eb; --p2-bg:rgba(37,99,235,.10); --p2-line:rgba(37,99,235,.32);
   --p3:#64748b; --p3-bg:rgba(100,116,139,.10); --p3-line:rgba(100,116,139,.30);
+  --heat-1:rgba(76,90,168,.05); --heat-2:rgba(76,90,168,.10);
+  --heat-3:rgba(76,90,168,.17); --heat-4:rgba(76,90,168,.25);
+  --kc-blue:#2563eb; --kc-blue-bg:rgba(37,99,235,.13); --kc-blue-line:rgba(37,99,235,.36);
+  --kc-cyan:#0891b2; --kc-cyan-bg:rgba(8,145,178,.13); --kc-cyan-line:rgba(8,145,178,.36);
+  --kc-green:#16a34a; --kc-green-bg:rgba(22,163,74,.13); --kc-green-line:rgba(22,163,74,.36);
+  --kc-yellow:#ca8a04; --kc-yellow-bg:rgba(202,138,4,.15); --kc-yellow-line:rgba(202,138,4,.38);
+  --kc-orange:#ea580c; --kc-orange-bg:rgba(234,88,12,.13); --kc-orange-line:rgba(234,88,12,.36);
+  --kc-red:#dc2626; --kc-red-bg:rgba(220,38,38,.12); --kc-red-line:rgba(220,38,38,.34);
+  --kc-pink:#db2777; --kc-pink-bg:rgba(219,39,119,.12); --kc-pink-line:rgba(219,39,119,.34);
+  --kc-purple:#7c3aed; --kc-purple-bg:rgba(124,58,237,.12); --kc-purple-line:rgba(124,58,237,.34);
+  --kc-gray:#64748b; --kc-gray-bg:rgba(100,116,139,.12); --kc-gray-line:rgba(100,116,139,.34);
 }
 [data-theme="dark"]{
   --acc:#9aa6ff; --acc-l:rgba(154,166,255,.14); --acc-line:rgba(154,166,255,.34);
@@ -36,8 +47,30 @@
   --p1:#fb923c; --p1-bg:rgba(251,146,60,.14); --p1-line:rgba(251,146,60,.42);
   --p2:#60a5fa; --p2-bg:rgba(96,165,250,.14); --p2-line:rgba(96,165,250,.42);
   --p3:#94a3b8; --p3-bg:rgba(148,163,184,.14); --p3-line:rgba(148,163,184,.40);
+  --heat-1:rgba(154,166,255,.08); --heat-2:rgba(154,166,255,.15);
+  --heat-3:rgba(154,166,255,.23); --heat-4:rgba(154,166,255,.32);
+  --kc-blue:#60a5fa; --kc-blue-bg:rgba(96,165,250,.20); --kc-blue-line:rgba(96,165,250,.46);
+  --kc-cyan:#22d3ee; --kc-cyan-bg:rgba(34,211,238,.18); --kc-cyan-line:rgba(34,211,238,.44);
+  --kc-green:#4ade80; --kc-green-bg:rgba(74,222,128,.18); --kc-green-line:rgba(74,222,128,.44);
+  --kc-yellow:#facc15; --kc-yellow-bg:rgba(250,204,21,.16); --kc-yellow-line:rgba(250,204,21,.42);
+  --kc-orange:#fb923c; --kc-orange-bg:rgba(251,146,60,.18); --kc-orange-line:rgba(251,146,60,.44);
+  --kc-red:#f87171; --kc-red-bg:rgba(248,113,113,.18); --kc-red-line:rgba(248,113,113,.44);
+  --kc-pink:#f472b6; --kc-pink-bg:rgba(244,114,182,.18); --kc-pink-line:rgba(244,114,182,.44);
+  --kc-purple:#a78bfa; --kc-purple-bg:rgba(167,139,250,.18); --kc-purple-line:rgba(167,139,250,.44);
+  --kc-gray:#94a3b8; --kc-gray-bg:rgba(148,163,184,.18); --kc-gray-line:rgba(148,163,184,.42);
 }
+.cat-blue{--cat-c:var(--kc-blue);--cat-bg:var(--kc-blue-bg);--cat-line:var(--kc-blue-line)}
+.cat-cyan{--cat-c:var(--kc-cyan);--cat-bg:var(--kc-cyan-bg);--cat-line:var(--kc-cyan-line)}
+.cat-green{--cat-c:var(--kc-green);--cat-bg:var(--kc-green-bg);--cat-line:var(--kc-green-line)}
+.cat-yellow{--cat-c:var(--kc-yellow);--cat-bg:var(--kc-yellow-bg);--cat-line:var(--kc-yellow-line)}
+.cat-orange{--cat-c:var(--kc-orange);--cat-bg:var(--kc-orange-bg);--cat-line:var(--kc-orange-line)}
+.cat-red{--cat-c:var(--kc-red);--cat-bg:var(--kc-red-bg);--cat-line:var(--kc-red-line)}
+.cat-pink{--cat-c:var(--kc-pink);--cat-bg:var(--kc-pink-bg);--cat-line:var(--kc-pink-line)}
+.cat-purple{--cat-c:var(--kc-purple);--cat-bg:var(--kc-purple-bg);--cat-line:var(--kc-purple-line)}
+.cat-gray{--cat-c:var(--kc-gray);--cat-bg:var(--kc-gray-bg);--cat-line:var(--kc-gray-line)}
+.cat-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--cat-c,var(--muted))}
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 body{margin:0;color:var(--text);
   font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
   font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
@@ -77,6 +110,70 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .daybar .btn.sm{min-height:36px}
 .day-hint{font-size:12.5px;color:var(--muted);line-height:1.6}
 .daybar .spacer{flex:1 1 auto}
+.view-switch{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line);
+  border-radius:11px;background:var(--field);flex:0 0 auto}
+.view-switch button{border:1px solid transparent;background:transparent;color:var(--muted);
+  font-family:inherit;font-size:13px;line-height:1.2;padding:0 12px;min-height:31px;
+  border-radius:8px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.view-switch button:hover{color:var(--ink)}
+.view-switch button.active{background:var(--card);color:var(--ink);border-color:var(--line2);
+  font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.daybar .bar-split{width:1px;height:24px;background:var(--line);flex:0 0 auto;margin:0 2px}
+.daybar .nav-group{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.daybar input[type=month]{width:auto;min-height:36px;padding:6px 10px;font-size:14px}
+
+.month-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:-6px 0 12px;min-height:26px}
+.legend-item{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.5;
+  color:var(--muted);border:1px solid var(--line);background:var(--card);border-radius:999px;padding:2px 9px}
+.legend-mgr{margin-left:auto;border:0;background:none;color:var(--acc);font-family:inherit;
+  font-size:12px;cursor:pointer;padding:2px 4px}
+.legend-mgr:hover{text-decoration:underline}
+.month-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;
+  background:var(--card);box-shadow:var(--tb-glow-soft)}
+.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;
+  background:var(--line);min-width:860px}
+.mweek{padding:9px 8px;text-align:center;font-size:12px;font-weight:600;color:var(--muted);
+  background:var(--field);letter-spacing:.02em}
+.mweek.weekend{color:var(--acc)}
+.mcell{min-height:152px;padding:6px;display:flex;flex-direction:column;gap:4px;
+  background:var(--cell-bg,var(--card));cursor:pointer;transition:outline-color .15s,box-shadow .15s}
+.mcell.heat-1{background:linear-gradient(var(--heat-1),var(--heat-1)),var(--card)}
+.mcell.heat-2{background:linear-gradient(var(--heat-2),var(--heat-2)),var(--card)}
+.mcell.heat-3{background:linear-gradient(var(--heat-3),var(--heat-3)),var(--card)}
+.mcell.heat-4{background:linear-gradient(var(--heat-4),var(--heat-4)),var(--card)}
+.mcell.is-out{background:var(--field);cursor:pointer}
+.mcell.is-out .mnum{color:var(--muted);font-weight:500}
+.mcell.is-today{box-shadow:inset 0 0 0 2px var(--acc)}
+.mcell.is-drop{outline:2px dashed var(--acc-line);outline-offset:-4px;background:var(--acc-l)}
+.mhead{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:24px}
+.mnum{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
+  border-radius:50%;font-size:13px;font-weight:600;color:var(--ink);flex:0 0 auto}
+.mcell.is-today .mnum{background:var(--acc);color:var(--tb-acc-on)}
+.mdue{font-size:10px;line-height:1.5;padding:0 5px;border-radius:999px;white-space:nowrap;
+  color:var(--p0);border:1px solid var(--p0-line);background:var(--p0-bg)}
+.mtasks{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
+.mtask{display:flex;align-items:center;gap:4px;width:100%;padding:2px 6px;
+  border:1px solid transparent;border-left:3px solid var(--line2);border-radius:6px;
+  background:var(--field);color:var(--text);font-family:inherit;font-size:11.5px;
+  line-height:1.55;text-align:left;cursor:grab;overflow:hidden;
+  transition:border-color .15s,opacity .15s}
+.mtask.p-p0{border-left-color:var(--p0);background:linear-gradient(var(--p0-bg),var(--p0-bg)),var(--field)}
+.mtask.p-p1{border-left-color:var(--p1);background:linear-gradient(var(--p1-bg),var(--p1-bg)),var(--field)}
+.mtask.p-p2{border-left-color:var(--p2);background:linear-gradient(var(--p2-bg),var(--p2-bg)),var(--field)}
+.mtask.p-p3{border-left-color:var(--p3);background:linear-gradient(var(--p3-bg),var(--p3-bg)),var(--field)}
+.mtask.has-cat{border-left-color:var(--cat-c);background:linear-gradient(var(--cat-bg),var(--cat-bg)),var(--field)}
+.mtask:hover{border-color:var(--acc-line)}
+.mtask:focus-visible{outline:2px solid var(--acc-line);outline-offset:1px}
+.mtask.dragging{opacity:.45;cursor:grabbing}
+.mtask.is-done{opacity:.68}
+.mtag{font-size:10px;font-weight:700;flex:0 0 auto;color:var(--muted)}
+.mtask.p-p0 .mtag{color:var(--p0)}
+.mtask.p-p1 .mtag{color:var(--p1)}
+.mtask.p-p2 .mtag{color:var(--p2)}
+.mtask.p-p3 .mtag{color:var(--p3)}
+.mtitle{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtask.is-done .mtitle{text-decoration:line-through;color:var(--muted)}
+.mmore{font-size:11px;color:var(--muted);padding:1px 4px;line-height:1.5}
 
 .board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
 .col{background:var(--card);border:1px solid var(--line);border-radius:16px;
@@ -119,6 +216,7 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .task.p-p1{border-left-color:var(--p1)}
 .task.p-p2{border-left-color:var(--p2)}
 .task.p-p3{border-left-color:var(--p3)}
+.task.has-cat{border-left-color:var(--cat-c)}
 .task h3{font-size:14.5px;font-weight:600;line-height:1.5;color:var(--ink);
   margin:0;word-break:break-word}
 .task.is-done h3{text-decoration:line-through;color:var(--muted);font-weight:500}
@@ -135,6 +233,7 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .chip.pri-p3{color:var(--p3);border-color:var(--p3-line);background:var(--p3-bg);font-weight:700}
 .chip.due.late{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 .chip.focus-stat{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
+.chip.cat-chip{color:var(--cat-c);border-color:var(--cat-line);background:var(--cat-bg);font-weight:600}
 .acts{display:flex;align-items:center;justify-content:flex-end;gap:3px;margin-top:8px;
   opacity:.72;transition:opacity .15s}
 .task:hover .acts,.task:focus-within .acts{opacity:1}
@@ -160,10 +259,40 @@ dialog::backdrop{background:rgba(15,23,42,.42)}
 [data-theme="dark"] dialog::backdrop{background:rgba(0,0,0,.62)}
 #form{padding:18px}
 #form h2{font-size:16px;margin:0 0 14px;color:var(--ink)}
+#catPanel{padding:18px}
+#catPanel h2{font-size:16px;margin:0 0 10px;color:var(--ink)}
+.lbl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 5px}
+.lbl-row .lbl{margin:0}
+.lnk-btn{border:0;background:none;color:var(--acc);font-family:inherit;font-size:12px;
+  cursor:pointer;padding:2px;line-height:1.4}
+.lnk-btn:hover{text-decoration:underline}
+.cat-picker{display:flex;flex-wrap:wrap;gap:6px}
+.cat-opt{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;
+  border-radius:999px;border:1px solid var(--line2);background:var(--field);color:var(--text);
+  font-family:inherit;font-size:12.5px;line-height:1;cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s}
+.cat-opt:hover{border-color:var(--cat-line,var(--acc-line));color:var(--ink)}
+.cat-opt.on{border-color:var(--cat-c,var(--acc-line));background:var(--cat-bg,var(--acc-l));
+  color:var(--cat-c,var(--acc));font-weight:600}
+.cat-hint{margin:0 0 10px}
+.cat-mgr-list{max-height:260px;overflow:auto;padding-right:2px}
+.cat-mgr-item{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.cat-mgr-item:last-child{border-bottom:0}
+.cat-mgr-item input.cat-name{flex:1;min-width:0;min-height:34px;padding:6px 8px;font-size:13px}
+.cat-mgr-item select.cat-color-sel{width:74px;flex:none;min-height:34px;padding:4px 6px;font-size:12.5px}
+.cat-del{flex:none;min-height:32px;padding:0 9px;border-radius:8px;border:1px solid var(--line2);
+  background:transparent;color:var(--muted);font-family:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.cat-del:hover{color:var(--err);border-color:var(--err-line)}
+.cat-del.confirm{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
+.cat-mgr-add{margin-top:12px;padding-top:2px;border-top:1px dashed var(--line)}
+.cat-mgr-row{display:flex;align-items:center;gap:6px}
+.cat-mgr-row input[type=text]{flex:1;min-width:0;min-height:36px;padding:6px 9px;font-size:13px}
+.cat-mgr-row select{width:74px;flex:none;min-height:36px;padding:4px 6px;font-size:12.5px}
+.cat-mgr-empty{font-size:12.5px;color:var(--muted);padding:10px 0}
 .lbl{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 5px}
 .lbl:first-of-type{margin-top:0}
 .req{color:var(--err)}
-input[type=text],input[type=date],textarea,select{width:100%;border:1px solid var(--line2);
+input[type=text],input[type=date],input[type=month],textarea,select{width:100%;border:1px solid var(--line2);
   border-radius:10px;padding:10px 11px;background:var(--field);color:var(--text);
   font-family:inherit;font-size:14.5px;line-height:1.6;outline:none;min-height:42px}
 textarea{resize:vertical;min-height:88px}
@@ -187,11 +316,20 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   .col{min-height:0}
   .col-body{min-height:96px}
 }
+@media (max-width:640px){
+  .daybar .bar-split{display:none}
+  .view-switch{width:100%}
+  .view-switch button{flex:1}
+  .month-grid{min-width:720px}
+  .mcell{min-height:128px}
+}
 @media (max-width:520px){
   .wrap{padding:12px 12px 56px}
   .top-actions{width:100%;margin-left:0}
   .top-actions .btn{flex:1}
   .row3{grid-template-columns:minmax(0,1fr)}
+  .cat-mgr-row{flex-wrap:wrap}
+  .cat-mgr-row input[type=text]{flex:1 1 100%}
   .acts{opacity:1}
   h1{font-size:18px}
 }
@@ -209,7 +347,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
     <a class="back" href="/">← 工具箱</a>
     <div class="brand">
       <h1>任务看板 <span class="stat" id="stat"></span></h1>
-      <p class="sub">每天的任务分开记录：上方切换日期查看当天看板，默认今天。新任务记在选中的日期；卡片按 P0 → P3 优先级从高到低排序，拖动卡片换状态，或用 ← → 按钮。</p>
+      <p class="sub">每天的任务分开记录：默认是日视图，按日期看当天三列看板；也可切到月视图，一个月里每天的任务按分类颜色和优先级（P0 → P3）铺在月历上，格子按当天任务的分类浅色渐变铺底，拖动任务可换日期、点日期回到当天日视图。</p>
     </div>
     <div class="top-actions">
       <button class="btn primary" id="newBtn" type="button">＋ 新建任务</button>
@@ -217,15 +355,33 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
     </div>
   </header>
   <div class="daybar">
-    <button class="nav-btn" id="dayPrev" type="button" title="前一天" aria-label="前一天">←</button>
-    <input type="date" id="dayPick" aria-label="查看哪一天的任务">
-    <button class="nav-btn" id="dayNext" type="button" title="后一天" aria-label="后一天">→</button>
-    <button class="btn sm" id="dayToday" type="button">今天</button>
-    <span class="day-hint" id="dayHint"></span>
+    <div class="view-switch" role="tablist" aria-label="视图切换">
+      <button id="viewDay" type="button" role="tab" aria-selected="true" class="active">日视图</button>
+      <button id="viewMonth" type="button" role="tab" aria-selected="false">月视图</button>
+    </div>
+    <span class="bar-split" aria-hidden="true"></span>
+    <div class="nav-group" id="dayNav">
+      <button class="nav-btn" id="dayPrev" type="button" title="前一天" aria-label="前一天">←</button>
+      <input type="date" id="dayPick" aria-label="查看哪一天的任务">
+      <button class="nav-btn" id="dayNext" type="button" title="后一天" aria-label="后一天">→</button>
+      <button class="btn sm" id="dayToday" type="button">今天</button>
+      <span class="day-hint" id="dayHint"></span>
+    </div>
+    <div class="nav-group" id="monthNav" hidden>
+      <button class="nav-btn" id="monthPrev" type="button" title="上个月" aria-label="上个月">←</button>
+      <input type="month" id="monthPick" aria-label="查看哪个月">
+      <button class="nav-btn" id="monthNext" type="button" title="下个月" aria-label="下个月">→</button>
+      <button class="btn sm" id="monthToday" type="button">本月</button>
+      <span class="day-hint" id="monthHint"></span>
+    </div>
   </div>
   <main class="board" id="board" aria-label="任务看板">
     <div class="loading">加载中……</div>
   </main>
+  <div class="month-legend" id="monthLegend" hidden></div>
+  <section class="month-wrap" id="monthView" aria-label="任务月视图" hidden>
+    <div class="month-grid" id="monthGrid"></div>
+  </section>
 </div>
 
 <dialog id="editor" aria-labelledby="editorTitle">
@@ -249,6 +405,8 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
         <input type="date" id="fDue">
       </div>
     </div>
+    <div class="lbl-row"><span class="lbl">分类</span><button type="button" class="lnk-btn" id="catMgrBtn">管理分类</button></div>
+    <div class="cat-picker" id="fCatPicker" role="radiogroup" aria-label="任务分类"></div>
     <p class="hint" id="editorDay"></p>
     <p class="err" id="fErr" hidden></p>
     <div class="modal-actions">
@@ -258,10 +416,30 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   </form>
 </dialog>
 
+<dialog id="catDialog" aria-labelledby="catTitle">
+  <div id="catPanel">
+    <h2 id="catTitle">管理分类</h2>
+    <p class="hint cat-hint">分类用来给任务和月视图上色；一条任务选一个分类，删除分类后里面的任务会变回「未分类」。</p>
+    <div class="cat-mgr-list" id="catList"></div>
+    <div class="cat-mgr-add">
+      <label class="lbl" for="catNewName">新建分类</label>
+      <div class="cat-mgr-row">
+        <input type="text" id="catNewName" maxlength="12" autocomplete="off" placeholder="比如：阅读、运动、副业">
+        <select id="catNewColor" aria-label="新分类的颜色"></select>
+        <button class="btn sm primary" id="catAddBtn" type="button">添加</button>
+      </div>
+    </div>
+    <p class="err" id="catErr" hidden></p>
+    <div class="modal-actions">
+      <button class="btn" id="catCloseBtn" type="button">关闭</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/kanban.js?v=4" defer></script>
-<script src="/static/focus-widget.js?v=9" defer></script>
+<script src="/static/kanban.js?v=7" defer></script>
+<script src="/static/focus-widget.js?v=10" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

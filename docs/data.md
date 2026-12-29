@@ -88,7 +88,9 @@ CREATE TABLE history(
 
 复盘分析不新建表：`POST /quiz/api/analysis-brief` 在读取时合并 `quiz_wrong` 和 `quiz_fav`，按 `(quiz_id, q_index)` 去重，用 `quiz_wrong.updated_at` / `quiz_fav.created_at` 做时间筛选，现算题型、考点、试卷分布和代表题目，生成不超过 6000 字的摘要。摘要只进入 `/article` 的表单和写作提示词，不落库；错题库是当前遗留状态，统计不能当作历史错误率。
 
-任务看板（`tool='kanban'`）也复用 `history`：每条任务占一行，`history.title` 是任务标题，`payload` 存 `note / status / priority / day / due / focusMin / focusCount / focusAt / updatedAt / doneAt`；`priority` 存 `p0` / `p1` / `p2` / `p3`（P0 紧急 … P3 低，默认 `p2`；历史数据里的 `high / normal / low` 读取时分别归一成 `p1 / p2 / p3`），`day` 是任务日期（不传时默认创建当天），`due` 是截止日期，`focusMin / focusCount / focusAt` 是专注台回写的累计分钟、段数和最近一次时间。换状态、改字段直接更新这一行的 `payload`，不保留历史版本；删除任务即删除该行。一个账号最多 500 条。
+任务看板（`tool='kanban'`）也复用 `history`：每条任务占一行，`history.title` 是任务标题，`payload` 存 `note / status / priority / cat / day / due / focusMin / focusCount / focusAt / updatedAt / doneAt`；`priority` 存 `p0` / `p1` / `p2` / `p3`（P0 紧急 … P3 低，默认 `p2`；历史数据里的 `high / normal / low` 读取时分别归一成 `p1 / p2 / p3`），`cat` 是分类 key（对应 `kanban_cats` 里的 `ckey`，空字符串表示未分类；老任务没有这个字段时按空处理），`day` 是任务日期（不传时默认创建当天），`due` 是截止日期，`focusMin / focusCount / focusAt` 是专注台回写的累计分钟、段数和最近一次时间。换状态、改字段直接更新这一行的 `payload`，不保留历史版本；删除任务即删除该行。一个账号最多 500 条。月视图与日视图共用同一批记录、不在库里另存视图状态：任务按 `day` 归到日期格，月视图里拖动改日期就是 PATCH `day`。
+
+任务看板的分类配置存独立表 `kanban_cats`：`ckey` 是分类 key（内置 `study / work / life / health / other`，自定义为 `c_` + 8 位随机串），`name / color` 存用户改过的名称和色板 key（`blue / cyan / green / yellow / orange / red / pink / purple / gray`），`custom` 区分自建分类（删除时真删行）与内置分类，`hidden` 是删内置分类的墓碑（避免删了又重新长出来）；`GET /kanban/api/cats`、`POST /kanban/api/cats`、`PATCH/DELETE /kanban/api/cats/{key}` 维护，按账号隔离，分类最多 20 个、名称 ≤12 字且不允许重名；删除分类会把引用它的任务 `cat` 清空为未分类。
 
 学习导图（`tool='study-map'`）同样一份一行：`history.title` 是导图标题，`payload` 存 `version / rev / nodes / updatedAt`。`nodes` 是嵌套森林，每个节点为 `{id,text,collapsed,children}`；`rev` 用于多标签页冲突检测，每次成功保存加一，`updatedAt` 是服务端时间。节点 `id` 只接受 `^[A-Za-z0-9_-]{1,64}$`，非法或重复由服务端重新生成。一个账号最多 100 张，单张最多 500 个节点、10 层、单节点 200 字、标题 80 字；这些行与思维导图助手的 `study-assistant` 行共用 `history` 表，但两边的接口都校验 `tool`，不会互相误改误删。
 

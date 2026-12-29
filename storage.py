@@ -986,6 +986,21 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_qg_keywords_session "
     "ON qg_keywords(session_id, user, id)",
+    # ---- 任务看板分类（/kanban）：内置分类当默认值，这张表只存改名 / 换色 / 自建 / 删除墓碑 ----
+    """
+    CREATE TABLE IF NOT EXISTS kanban_cats(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        ckey       TEXT NOT NULL,
+        name       TEXT NOT NULL DEFAULT '',
+        color      TEXT NOT NULL DEFAULT '',
+        custom     INTEGER NOT NULL DEFAULT 0,
+        hidden     INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_kanban_cats_key ON kanban_cats(user, ckey)",
 )
 
 

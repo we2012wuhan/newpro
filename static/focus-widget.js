@@ -727,6 +727,37 @@
     if (EMBED && S.open) { place(); }
   }
 
+  function kanbanSource(it) {
+    var id = parseInt(it && it.id, 10) || 0;
+    if (!id) { return null; }
+    return {
+      tool: 'kanban',
+      id: id,
+      task: clean(it.task, 120),
+      day: clean(it.day, 10),
+      status: clean(it.status, 16) || 'todo',
+      status_label: clean(it.status_label, 16),
+      due: clean(it.due, 10),
+      note: clean(it.note, 1000),
+      focus_min: parseInt(it.focus_min, 10) || 0,
+      focus_count: parseInt(it.focus_count, 10) || 0
+    };
+  }
+
+  function applyKanbanSource(src) {
+    S.source = src;
+    el.taskIn.value = src.task;
+    el.intentIn.value = '';
+    if (src.status === 'done') {
+      el.setupMsg.textContent = '这条看板任务已经完成；保存后只会把专注时长记到它上面，不会改状态。';
+    } else if (src.status === 'doing') {
+      el.setupMsg.textContent = '已关联看板任务，它现在就在「进行中」。';
+    } else {
+      el.setupMsg.textContent = '已关联今天的看板任务，开始后会把它移到「进行中」。';
+    }
+    el.setupMsg.className = 'msg';
+  }
+
   function chooseSource(key) {
     if (!key) {
       S.source = null;
@@ -735,29 +766,9 @@
     var it = findSource(key);
     if (!it) { S.source = null; return; }
     if (toolOf(it) === 'kanban') {
-      var id = parseInt(it.id, 10) || 0;
-      if (!id) { S.source = null; return; }
-      S.source = {
-        tool: 'kanban',
-        id: id,
-        task: clean(it.task, 120),
-        day: clean(it.day, 10),
-        status: clean(it.status, 16) || 'todo',
-        status_label: clean(it.status_label, 16),
-        due: clean(it.due, 10),
-        focus_min: parseInt(it.focus_min, 10) || 0,
-        focus_count: parseInt(it.focus_count, 10) || 0
-      };
-      el.taskIn.value = S.source.task;
-      el.intentIn.value = '';
-      if (S.source.status === 'done') {
-        el.setupMsg.textContent = '这条看板任务已经完成；保存后只会把专注时长记到它上面，不会改状态。';
-      } else if (S.source.status === 'doing') {
-        el.setupMsg.textContent = '已关联看板任务，它现在就在「进行中」。';
-      } else {
-        el.setupMsg.textContent = '已关联今天的看板任务，开始后会把它移到「进行中」。';
-      }
-      el.setupMsg.className = 'msg';
+      var src = kanbanSource(it);
+      if (!src) { S.source = null; return; }
+      applyKanbanSource(src);
       return;
     }
 
@@ -819,6 +830,45 @@
     renderSources();
     setOpen(true);
     if (finePointer()) { try { el.taskIn.focus(); } catch (e) {} }
+  }
+
+  // 任务看板卡片上的「开始专注」：跳过准备页，直接用上次的时长开一段
+  function startKanban(t) {
+    if (!t || typeof t !== 'object') { return false; }
+    var src = kanbanSource({
+      id: t.id,
+      task: t.task || t.title || '',
+      day: t.day,
+      status: t.status,
+      status_label: t.statusLabel || t.status_label,
+      due: t.due,
+      note: t.note,
+      focus_min: t.focusMin != null ? t.focusMin : t.focus_min,
+      focus_count: t.focusCount != null ? t.focusCount : t.focus_count
+    });
+    if (!src || !src.task) { return false; }
+    if (S.run) {
+      setOpen(true);
+      if (!(toolOf(S.run.source) === 'kanban' && String(S.run.source.id) === String(src.id))) {
+        notifyPanel('先结束现在这一段，再换任务。', true);
+      }
+      return true;
+    }
+    if (S.break) {
+      setOpen(true);
+      notifyPanel('先结束休息，再换任务。', true);
+      return true;
+    }
+    if (S.breakOver) { clearBreak(); S.breakOver = false; }
+    S.after = null;
+    applyKanbanSource(src);
+    S.pickedMin = clamp(S.pickedMin, 5, 180);
+    el.customMin.value = S.pickedMin;
+    renderChips();
+    unlockAudio();
+    startRun();
+    setOpen(true);
+    return true;
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -2370,6 +2420,7 @@
         applyAction(a);
         return true;
       },
+      startKanban: function (t) { return startKanban(t); },
       pip: function () { openPiP(); },
       closePip: function () { closePiP(); },
       getAnchor: getAnchor,

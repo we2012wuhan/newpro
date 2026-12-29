@@ -93,7 +93,14 @@ class PageTest(_EnvCase):
         for part in ('任务看板', '/static/kanban.js', '/static/theme.js', 'tb-mount',
                      'id="board"', 'id="editor"', 'id="newBtn"', 'id="dayPick"',
                      'id="dayPrev"', 'id="dayNext"', 'id="fDue"',
-                     '--doing:', '--done:', '--p0:', '--p1:', '--p2:', '--p3:'):
+                     'id="viewDay"', 'id="viewMonth"', 'id="monthNav"',
+                     'id="monthPick"', 'id="monthView"', 'id="monthGrid"',
+                     'id="monthLegend"', 'id="fCatPicker"', 'id="catMgrBtn"',
+                     'id="catDialog"', 'id="catList"', 'id="catNewName"',
+                     'id="catNewColor"', 'id="catAddBtn"',
+                     '--doing:', '--done:', '--p0:', '--p1:', '--p2:', '--p3:',
+                     '--heat-1:', '--heat-4:', '--kc-blue:', '--kc-gray-bg:',
+                     '.cat-blue{', '.mcell{', 'var(--cell-bg,var(--card))'):
             self.assertIn(part, resp.text)
 
     def test_priority_badges_and_sorting_script(self):
@@ -102,7 +109,9 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         html = client.get('/kanban').text
         for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
-                     '/static/kanban.js?v=4', 'P0 → P3'):
+                     '/static/kanban.js?v=7', 'P0 → P3',
+                     '.mcell.heat-1', '.mtask.p-p0', '日视图', '月视图',
+                     '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip'):
             self.assertIn(part, html, part)
         with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
             js = fh.read()
@@ -113,8 +122,37 @@ class PageTest(_EnvCase):
             "var pchip = metaChip(pl, 'pri-' + task.priority);",
             "opt.textContent = item.d ? item.n + ' · ' + item.d : item.n;",
             "fPriority.value = task ? task.priority : (meta.defaultPriority || 'p2');",
+            "function initialView()",
+            "get('view') === 'month'",
+            "function renderMonth()",
+            "function makeMonthCell(day, isOut, byDay, dueByDay)",
+            'function heatLevel(count)',
+            "function makeMonthTask(task)",
+            "function moveTaskDay(task, day)",
+            "function openDay(day)",
+            "body: JSON.stringify({ patch: { day: day } })",
+            "var showMonth = loaded && isMonth;",
+            "focusLink.textContent = '开始专注'",
+            "typeof w.startKanban !== 'function'",
+            "w.startKanban({",
+            "function renderCatPicker()",
+            "function renderCatMgr()",
+            "function cellCategoryColors(list)",
+            "cat: editCat",
+            "'--cell-bg'",
         ):
             self.assertIn(marker, js, marker)
+
+    def test_month_view_defaults_to_day(self):
+        """月视图只在显式 ?view=month 时打开；专注旋钮跳 /kanban 仍落在日视图。"""
+        with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        start = js.index('function initialView()')
+        block = js[start:start + 420]
+        self.assertIn("return new URLSearchParams(window.location.search).get('view') === 'month'", block)
+        self.assertIn("? 'month' : 'day'", block)
+        # 不把视图偏好写进 localStorage，避免下次进来不再是日视图
+        self.assertNotIn('tb_kanban_view', js)
 
 
 class ApplyFocusTest(_EnvCase):
@@ -273,6 +311,7 @@ class TaskApiTest(_ApiCase):
             ({'title': '坏优先级', 'priority': 'p4'}, 400),
             ({'title': '坏任务日期', 'day': '2026/12/01'}, 400),
             ({'title': '坏截止日期', 'due': '2026/12/01'}, 400),
+            ({'title': '坏分类', 'cat': 'no-such'}, 400),
         ]
         for payload, code in cases:
             resp = self.client.post('/kanban/api/tasks', json=payload)
@@ -284,7 +323,7 @@ class TaskApiTest(_ApiCase):
         for patch in ({'title': ''}, {'title': 'x' * (kanban.TITLE_MAX + 1)},
                       {'note': 'x' * (kanban.NOTE_MAX + 1)}, {'status': 'paused'},
                       {'priority': 'urgent'}, {'priority': 'p4'}, {'day': '2026/12/01'},
-                      {'due': '2026/12/01'}):
+                      {'due': '2026/12/01'}, {'cat': 'no-such'}):
             resp = self.client.patch('/kanban/api/tasks/%d' % rid, json={'patch': patch})
             self.assertEqual(resp.status_code, 400, patch)
         # 不存在的记录
@@ -348,6 +387,106 @@ class TaskApiTest(_ApiCase):
             self.assertIn('先删掉', resp.json()['message'])
         finally:
             kanban.LIST_MAX = old
+
+
+class CatApiTest(_ApiCase):
+    def test_default_categories(self):
+        data = self.client.get('/kanban/api/tasks').json()
+        cats = data['categories']
+        self.assertEqual([c['k'] for c in cats], ['study', 'work', 'life', 'health', 'other'])
+        self.assertEqual(cats[0], {'k': 'study', 'n': '学习', 'c': 'blue'})
+        self.assertEqual([c['k'] for c in data['catColors']],
+                         ['blue', 'cyan', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'gray'])
+        self.assertEqual(data['catNameMax'], 12)
+        cats2 = self.client.get('/kanban/api/cats').json()['categories']
+        self.assertEqual(cats2, cats)
+
+    def test_task_cat_create_patch_and_validation(self):
+        item = self._create(title='背单词', cat='study')
+        self.assertEqual(item['cat'], 'study')
+        listed = self.client.get('/kanban/api/tasks').json()['items'][0]
+        self.assertEqual(listed['cat'], 'study')
+        patched = self.client.patch('/kanban/api/tasks/%d' % item['id'],
+                                    json={'patch': {'cat': 'work'}}).json()['item']
+        self.assertEqual(patched['cat'], 'work')
+        cleared = self.client.patch('/kanban/api/tasks/%d' % item['id'],
+                                    json={'patch': {'cat': ''}}).json()['item']
+        self.assertEqual(cleared['cat'], '')
+        resp = self.client.post('/kanban/api/tasks', json={'title': 'x', 'cat': 'nope'})
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.patch('/kanban/api/tasks/%d' % item['id'],
+                                 json={'patch': {'cat': 'nope'}})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_custom_category_crud(self):
+        resp = self.client.post('/kanban/api/cats', json={'name': ' 阅读  计划 ', 'color': 'pink'})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        item = data['item']
+        self.assertTrue(item['k'].startswith('c_'))
+        self.assertEqual((item['n'], item['c']), ('阅读 计划', 'pink'))
+        self.assertEqual(data['categories'][-1], item)
+
+        # 重名 / 空名 / 坏颜色
+        self.assertEqual(self.client.post('/kanban/api/cats', json={'name': '阅读 计划'}).status_code, 409)
+        self.assertEqual(self.client.post('/kanban/api/cats', json={'name': '  '}).status_code, 400)
+        self.assertEqual(self.client.post('/kanban/api/cats',
+                                          json={'name': '新', 'color': 'black'}).status_code, 400)
+
+        key = item['k']
+        renamed = self.client.patch('/kanban/api/cats/%s' % key,
+                                    json={'name': '读书', 'color': 'cyan'}).json()
+        self.assertEqual(renamed['item'], {'k': key, 'n': '读书', 'c': 'cyan'})
+        self.assertEqual(self.client.patch('/kanban/api/cats/%s' % key,
+                                           json={'name': '学习'}).status_code, 409)
+        self.assertEqual(self.client.patch('/kanban/api/cats/%s' % key,
+                                           json={'color': 'black'}).status_code, 400)
+        self.assertEqual(self.client.patch('/kanban/api/cats/nope',
+                                           json={'name': 'x'}).status_code, 404)
+
+        # 用自定义分类建任务，再删除分类：任务退回未分类
+        task = self._create(title='读书一小时', cat=key)
+        self.assertEqual(task['cat'], key)
+        deleted = self.client.delete('/kanban/api/cats/%s' % key).json()
+        self.assertTrue(deleted['ok'])
+        self.assertEqual(deleted['cleared'], 1)
+        self.assertFalse(any(c['k'] == key for c in deleted['categories']))
+        task2 = self.client.get('/kanban/api/tasks').json()['items'][0]
+        self.assertEqual(task2['cat'], '')
+        self.assertEqual(self.client.delete('/kanban/api/cats/%s' % key).status_code, 404)
+
+    def test_builtin_rename_recolor_and_delete(self):
+        resp = self.client.patch('/kanban/api/cats/study',
+                                 json={'name': '读书', 'color': 'cyan'})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        cats = resp.json()['categories']
+        self.assertEqual(cats[0], {'k': 'study', 'n': '读书', 'c': 'cyan'})
+
+        task = self._create(title='看一章书', cat='study')
+        deleted = self.client.delete('/kanban/api/cats/study').json()
+        self.assertTrue(deleted['ok'])
+        self.assertFalse(any(c['k'] == 'study' for c in deleted['categories']))
+        self.assertEqual(deleted['cleared'], 1)
+        self.assertEqual(self.client.get('/kanban/api/tasks').json()['items'][0]['cat'], '')
+        # 删掉的内置分类不会因为重新读取又冒出来
+        cats2 = self.client.get('/kanban/api/cats').json()['categories']
+        self.assertEqual(cats2[0]['k'], 'work')
+
+    def test_categories_are_account_isolated(self):
+        created = self.client.post('/kanban/api/cats', json={'name': '副业', 'color': 'red'}).json()
+        key = created['item']['k']
+        self.user['name'] = 'u2'
+        cats = self.client.get('/kanban/api/cats').json()['categories']
+        self.assertEqual([c['n'] for c in cats], ['学习', '工作', '生活', '健康', '其他'])
+        self.assertEqual(self.client.patch('/kanban/api/cats/%s' % key,
+                                           json={'name': 'x'}).status_code, 404)
+        self.assertEqual(self.client.delete('/kanban/api/cats/%s' % key).status_code, 404)
+        # u2 重命名内置分类不影响 u1
+        self.client.patch('/kanban/api/cats/study', json={'name': 'u2学习'})
+        self.user['name'] = 'u1'
+        cats1 = self.client.get('/kanban/api/cats').json()['categories']
+        self.assertEqual(cats1[0]['n'], '学习')
+        self.assertIn(key, [c['k'] for c in cats1])
 
 
 if __name__ == '__main__':
