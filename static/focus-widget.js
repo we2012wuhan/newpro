@@ -1529,7 +1529,7 @@
     '*{box-sizing:border-box}',
     'html,body{height:100%;margin:0;background:var(--bg)}',
     'body{overflow:hidden;font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.35;color:var(--text)}',
-    '.pip{height:100%;padding:10px 12px;display:flex;flex-direction:column;gap:3px;background:var(--bg)}',
+    '.pip{height:100%;padding:9px 12px;display:flex;flex-direction:column;justify-content:center;gap:4px;background:var(--bg)}',
     '.top{display:flex;align-items:center;gap:6px;min-width:0;height:14px}',
     '.dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 3px var(--soft)}',
     '[data-mode=pause] .dot{background:var(--warn);box-shadow:0 0 0 3px rgba(217,164,65,.16)}',
@@ -1538,34 +1538,39 @@
     '.state{flex:none;font-size:10.5px;font-weight:720;color:var(--ink);letter-spacing:.01em}',
     '.task{min-width:0;flex:1;font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.task:empty{display:none}',
-    '.time{font-size:34px;font-weight:780;line-height:1;letter-spacing:-.035em;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px}',
-    '.sub{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:14px}',
-    '.bar{height:3px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:2px}',
+    '.mainrow{display:flex;align-items:center;gap:8px;min-width:0}',
+    '.clock{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}',
+    '.time{font-size:29px;font-weight:780;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}',
+    '.sub{font-size:10px;line-height:1.25;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}',
+    '.bar{height:3px;border-radius:999px;background:var(--track);overflow:hidden;flex:none}',
     '.bar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--acc);transition:width .45s linear}',
     '[data-mode=pause] .bar i{background:var(--warn)}',
     '[data-mode=break] .bar i{background:var(--blue)}',
-    '.actions{display:flex;gap:6px;margin-top:auto;padding-top:4px}',
-    '.actions button{min-height:29px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--muted);font-family:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap}',
+    '.actions{display:flex;align-items:center;gap:6px;flex:none}',
+    '.actions button{flex:none;height:30px;padding:0 11px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--muted);font-family:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap}',
     '.actions button:hover{color:var(--ink)}',
-    '.actions button:first-child{flex:1;min-height:30px;background:var(--acc);border-color:var(--acc);color:var(--acc-on)}',
+    '.actions button:first-child{min-width:56px;background:var(--acc);border-color:var(--acc);color:var(--acc-on)}',
     '[data-mode=break] .actions button:first-child{background:var(--blue);border-color:var(--blue);color:#fff}',
     '[data-mode=done] .actions button:first-child,[data-mode=saved] .actions button:first-child{background:var(--ok);border-color:var(--ok);color:#fff}',
     '[data-theme=dark] [data-mode=done] .actions button:first-child,[data-theme=dark] [data-mode=saved] .actions button:first-child{color:#10231a}',
     '[data-theme=dark] [data-mode=break] .actions button:first-child{color:#101b2e}',
     '.alert .time{color:var(--acc);animation:pipPulse 1.3s ease-in-out infinite}',
     '@keyframes pipPulse{0%,100%{opacity:1}50%{opacity:.45}}',
-    '@media (max-height:158px){.pip{padding:8px 10px;gap:2px}.time{font-size:28px}.sub{min-height:0}}',
-    '@media (max-height:130px){.sub{display:none}.time{font-size:25px}.actions button{min-height:26px}}',
+    '@media (max-height:92px){.pip{padding:6px 10px;gap:3px}.time{font-size:24px}.sub{font-size:9.5px;margin-top:1px}.actions button{height:27px;padding:0 9px}}',
+    '@media (max-height:78px){.sub{display:none}.top{height:12px}}',
+    '@media (max-width:250px){.sub{display:none}.actions button{padding:0 8px;font-size:10.5px}}',
+    '@media (max-width:210px){.time{font-size:23px}.actions{gap:4px}.actions button{padding:0 7px}.actions button:first-child{min-width:0}}',
     '@media (prefers-reduced-motion:reduce){.bar i{transition:none}.alert .time{animation:none}}'
   ].join('');
 
   var PIP_HTML = [
     '<div class="pip" id="root" data-mode="idle">',
     '<div class="top"><span class="dot"></span><span class="state" id="state">专注台</span><span class="task" id="task"></span></div>',
-    '<div class="time" id="time">--:--</div>',
-    '<div class="sub" id="sub"></div>',
-    '<div class="bar" id="barBox"><i id="bar"></i></div>',
+    '<div class="mainrow">',
+    '<div class="clock"><div class="time" id="time">--:--</div><div class="sub" id="sub"></div></div>',
     '<div class="actions"><button type="button" id="main">回到页面</button><button type="button" id="back" hidden>回到页面</button></div>',
+    '</div>',
+    '<div class="bar" id="barBox"><i id="bar"></i></div>',
     '</div>'
   ].join('');
 
@@ -1599,7 +1604,7 @@
     try {
       W.documentPictureInPicture.requestWindow({
         width: 300,
-        height: 176,
+        height: 104,
         disallowReturnToOpener: false
       }).then(function (win) {
         pipPending = false;

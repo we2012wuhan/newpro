@@ -32,7 +32,10 @@
     view: 'setup',
     saveBusy: false,
     deepLink: false,
-    sourcesLoaded: false
+    sourcesLoaded: false,
+    week: null,
+    weekDay: '',
+    weekReq: 0
   };
 
   function $(id) { return document.getElementById(id); }
@@ -444,6 +447,266 @@
       .catch(function () {});
   }
 
+  /* ---------------- 周统计 ---------------- */
+  function makeEl(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) { el.className = cls; }
+    if (text != null) { el.textContent = text; }
+    return el;
+  }
+
+  function fmtMinutesText(minutes) {
+    var m = Math.max(0, Math.round(+minutes || 0));
+    if (m < 60) { return m + ' 分钟'; }
+    var h = Math.floor(m / 60);
+    var r = m % 60;
+    return h + ' 小时' + (r ? ' ' + r + ' 分' : '');
+  }
+
+  function shortDate(iso) {
+    return String(iso || '').slice(5).replace('-', '.');
+  }
+
+  function weekSuffix(week) {
+    if (!week) { return ''; }
+    if (week.is_current) { return '本周'; }
+    var todayIso = String(week.today || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) { return ''; }
+    var cur = new Date(+todayIso.slice(0, 4), +todayIso.slice(5, 7) - 1, +todayIso.slice(8, 10));
+    cur.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
+    var curIso = cur.getFullYear() + '-' + pad(cur.getMonth() + 1) + '-' + pad(cur.getDate());
+    if (week.start === curIso) { return '本周'; }
+    if (String(week.start) > curIso) { return '未来周'; }
+    var startMs = new Date(week.start + 'T00:00:00').getTime();
+    var curMs = new Date(curIso + 'T00:00:00').getTime();
+    if (isNaN(startMs) || isNaN(curMs)) { return ''; }
+    var weeks = Math.round((curMs - startMs) / (7 * 86400000));
+    if (weeks === 1) { return '上周'; }
+    if (weeks > 1) { return weeks + ' 周前'; }
+    return '';
+  }
+
+  function weekRangeText(week) {
+    var s = String(week.start || '');
+    var e = String(week.end || '');
+    if (!s || !e) { return ''; }
+    var sameYear = s.slice(0, 4) === e.slice(0, 4);
+    var range = sameYear
+      ? s.slice(0, 4) + '.' + shortDate(s) + ' – ' + shortDate(e)
+      : s.slice(0, 4) + '.' + shortDate(s) + ' – ' + e.slice(0, 4) + '.' + shortDate(e);
+    var suffix = weekSuffix(week);
+    return range + (suffix ? ' · ' + suffix : '');
+  }
+
+  function weekDeltaText(cur, prev) {
+    cur = +cur || 0;
+    prev = +prev || 0;
+    if (prev <= 0) { return cur > 0 ? '上周还没有记录' : '与上周持平'; }
+    var pct = Math.round((cur - prev) * 100 / prev);
+    if (pct === 0) { return '与上周持平'; }
+    return '较上周 ' + (pct > 0 ? '+' : '') + pct + '%';
+  }
+
+  function weekTaskHref(item, day) {
+    if (!item) { return ''; }
+    if (item.source_tool === 'kanban' && item.source_id) {
+      var d = item.day || day || '';
+      return '/kanban' + (d ? '?day=' + encodeURIComponent(d) : '');
+    }
+    if (item.source_tool === 'goal-split' && item.source_id) {
+      return '/goal-split?r=' + encodeURIComponent(item.source_id);
+    }
+    return '';
+  }
+
+  function weekKpi(label, value, sub, accent) {
+    var box = makeEl('div', 'kpi' + (accent ? ' acc' : ''));
+    box.appendChild(makeEl('span', 'kpi-lbl', label));
+    box.appendChild(makeEl('b', '', value));
+    if (sub) { box.appendChild(makeEl('small', '', sub)); }
+    return box;
+  }
+
+  function weekDayOf(date) {
+    var days = (S.week && S.week.days) || [];
+    for (var i = 0; i < days.length; i++) {
+      if (days[i].date === date) { return days[i]; }
+    }
+    return null;
+  }
+
+  function renderWeekDayDetail() {
+    var w = S.week;
+    var box = $('weekDayDetail');
+    if (!box) { return; }
+    if (!w) { box.hidden = true; return; }
+    var d = weekDayOf(S.weekDay) || (w.days && w.days[0]);
+    if (!d) { box.hidden = true; return; }
+    S.weekDay = d.date;
+    box.hidden = false;
+    box.textContent = '';
+    var head = makeEl('div', 'week-day-head');
+    head.appendChild(makeEl('b', '', (d.label || '') + ' ' + shortDate(d.date)));
+    var bits = [(+d.minutes || 0) + ' 分钟'];
+    if (+d.completed) { bits.push('完成 ' + d.completed + ' 段'); }
+    if (+d.abandoned) { bits.push('中断 ' + d.abandoned + ' 段'); }
+    head.appendChild(makeEl('span', '', bits.join(' · ')));
+    box.appendChild(head);
+    var list = makeEl('div', 'week-day-list');
+    var tasks = d.tasks || [];
+    if (!tasks.length) {
+      list.appendChild(makeEl('span', 'empty-mini',
+        d.sessions ? '这天有记录，但没有任务明细。' : '这天没有专注记录。'));
+    } else {
+      tasks.forEach(function (t) {
+        var href = weekTaskHref(t, d.date);
+        var pill = makeEl(href ? 'a' : 'span', 'day-task');
+        if (href) { pill.href = href; }
+        pill.appendChild(makeEl('b', '', t.task || '（没写内容）'));
+        var mins = +t.minutes || 0;
+        pill.appendChild(makeEl('span', '', mins + ' 分钟' +
+          (+t.sessions > 1 ? ' · ' + t.sessions + ' 段' : '')));
+        list.appendChild(pill);
+      });
+    }
+    box.appendChild(list);
+  }
+
+  function selectWeekDay(date) {
+    if (!S.week || !date) { return; }
+    S.weekDay = date;
+    var nodes = $('weekBarsFull').querySelectorAll('.wk-day');
+    Array.prototype.forEach.call(nodes, function (node) {
+      var on = node.dataset.date === date;
+      node.classList.toggle('selected', on);
+      node.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    renderWeekDayDetail();
+  }
+
+  function renderWeekly() {
+    var w = S.week;
+    if (!w) { return; }
+    $('weeklyRange').textContent = weekRangeText(w);
+    $('weekPrev').disabled = !w.prev_week;
+    $('weekNext').disabled = !w.next_week;
+    $('weekToday').disabled = !!w.is_current;
+
+    var kpis = $('weekKpis');
+    kpis.textContent = '';
+    var prevMin = (w.prev && w.prev.total_minutes) || 0;
+    var avg = w.active_days ? Math.round((+w.total_minutes || 0) / w.active_days) : 0;
+    kpis.appendChild(weekKpi('专注时长', fmtMinutesText(w.total_minutes),
+      weekDeltaText(w.total_minutes, prevMin), true));
+    kpis.appendChild(weekKpi('完成段数', (+w.completed || 0) + ' 段',
+      +w.abandoned ? ('中断 ' + w.abandoned + ' 段 · 共 ' + (+w.sessions || 0) + ' 段')
+        : ((+w.sessions || 0) ? '这周没有中断' : '这一周还没有记录'), false));
+    kpis.appendChild(weekKpi('专注天数', (+w.active_days || 0) + ' / 7 天',
+      +w.active_days ? ('有记录的日均 ' + avg + ' 分钟') : '这一周还没有记录', false));
+    kpis.appendChild(weekKpi('最佳专注日', w.best_day ? w.best_day.label : '—',
+      w.best_day ? ((+w.best_day.minutes || 0) + ' 分钟 · ' + shortDate(w.best_day.date))
+        : '这一周还没有记录', false));
+
+    var bars = $('weekBarsFull');
+    bars.textContent = '';
+    var days = w.days || [];
+    var maxMin = 1;
+    days.forEach(function (d) { maxMin = Math.max(maxMin, +d.minutes || 0); });
+    days.forEach(function (d) {
+      var mins = +d.minutes || 0;
+      var btn = makeEl('button', 'wk-day' +
+        (d.date === w.today ? ' today' : '') +
+        (mins > 0 ? '' : ' empty') +
+        (d.date === S.weekDay ? ' selected' : ''));
+      btn.type = 'button';
+      btn.dataset.date = d.date;
+      btn.setAttribute('aria-pressed', d.date === S.weekDay ? 'true' : 'false');
+      btn.setAttribute('aria-label', d.date + ' ' + (d.label || '') + '，专注 ' + mins +
+        ' 分钟，完成 ' + (+d.completed || 0) + ' 段');
+      btn.title = d.date + ' · ' + mins + ' 分钟 · 完成 ' + (+d.completed || 0) + ' 段' +
+        (+d.abandoned ? ' · 中断 ' + d.abandoned + ' 段' : '');
+      btn.appendChild(makeEl('span', 'wk-day-val', mins ? String(mins) : '0'));
+      var track = makeEl('span', 'wk-day-track');
+      var fill = document.createElement('i');
+      fill.style.height = mins > 0 ? Math.max(6, Math.round(mins * 100 / maxMin)) + '%' : '0%';
+      track.appendChild(fill);
+      btn.appendChild(track);
+      btn.appendChild(makeEl('span', 'wk-day-lbl', d.label || ''));
+      btn.appendChild(makeEl('span', 'wk-day-date', shortDate(d.date)));
+      btn.addEventListener('click', function () { selectWeekDay(d.date); });
+      bars.appendChild(btn);
+    });
+
+    var taskBox = $('weekTasks');
+    taskBox.textContent = '';
+    var tasks = w.tasks || [];
+    if (!tasks.length) {
+      taskBox.appendChild(makeEl('div', 'empty-mini',
+        '这一周还没有专注记录。开始并保存一段后，这里会列出时间花在哪。'));
+    } else {
+      var maxTask = 1;
+      tasks.forEach(function (t) { maxTask = Math.max(maxTask, +t.minutes || 0); });
+      tasks.forEach(function (t) {
+        var href = weekTaskHref(t);
+        var row = makeEl(href ? 'a' : 'div', 'wk-task');
+        if (href) { row.href = href; }
+        var top = makeEl('div', 'wk-task-top');
+        top.appendChild(makeEl('span', 'wk-task-name', t.task || '（没写内容）'));
+        var mins = +t.minutes || 0;
+        top.appendChild(makeEl('span', 'wk-task-min',
+          mins > 0 ? mins + ' 分钟' : (+t.sessions || 0) + ' 段'));
+        row.appendChild(top);
+        var bar = makeEl('div', 'wk-task-bar');
+        var fill = document.createElement('i');
+        fill.style.width = mins > 0 ? Math.max(4, Math.round(mins * 100 / maxTask)) + '%' : '0%';
+        bar.appendChild(fill);
+        row.appendChild(bar);
+        if (+t.sessions > 1) {
+          row.title = (t.task || '') + ' · 共 ' + (+t.sessions) + ' 段 · ' + mins + ' 分钟';
+        }
+        taskBox.appendChild(row);
+      });
+    }
+    renderWeekDayDetail();
+  }
+
+  function loadWeekly(weekDate) {
+    S.weekReq = (S.weekReq || 0) + 1;
+    var req = S.weekReq;
+    var url = '/focus/api/weekly' + (weekDate ? '?week=' + encodeURIComponent(weekDate) : '');
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.json().catch(function () { return null; }); })
+      .then(function (d) {
+        if (req !== S.weekReq) { return; }
+        if (!d || !d.ok || !d.week) {
+          $('weeklyRange').textContent = (d && d.message) || '周统计暂时读不出来。';
+          return;
+        }
+        var w = d.week;
+        S.week = w;
+        var keep = false;
+        (w.days || []).forEach(function (day) { if (day.date === S.weekDay) { keep = true; } });
+        if (!keep) {
+          var inWeek = false;
+          (w.days || []).forEach(function (day) { if (day.date === w.today) { inWeek = true; } });
+          if (inWeek) { S.weekDay = w.today; }
+          else if (w.best_day && w.best_day.date) { S.weekDay = w.best_day.date; }
+          else { S.weekDay = w.start; }
+        }
+        renderWeekly();
+      })
+      .catch(function () {
+        if (req === S.weekReq) { $('weeklyRange').textContent = '周统计暂时读不出来。'; }
+      });
+  }
+
+  function openWeekly() {
+    var dlg = $('weeklyDialog');
+    if (!dlg) { return; }
+    if (!dlg.open) { dlg.showModal(); }
+    loadWeekly(S.week ? S.week.start : '');
+  }
+
   /* ---------------- 视图切换 ---------------- */
   function setView(name) {
     S.view = name;
@@ -796,6 +1059,7 @@
       }
       var wb = d.writeback || null;
       if (d.stats) { renderStats(d.stats); }
+      loadWeekly(S.week ? S.week.start : '');
       var savedNext = (d.item && d.item.next_step) || payload.next_step || '';
       S.nextStep = savedNext;
       clearActive();
@@ -1162,6 +1426,23 @@
       if (e.key === KANBAN_SYNC_KEY) { loadSources(); }
     });
     document.addEventListener('pointerdown', unlockAudio, { passive: true });
+    $('weekPrev').addEventListener('click', function () {
+      if (S.week && S.week.prev_week) { loadWeekly(S.week.prev_week); }
+    });
+    $('weekNext').addEventListener('click', function () {
+      if (S.week && S.week.next_week) { loadWeekly(S.week.next_week); }
+    });
+    $('weekToday').addEventListener('click', function () {
+      if (!S.week || !S.week.is_current) { S.weekDay = ''; loadWeekly(''); }
+    });
+    $('weeklyBtn').addEventListener('click', openWeekly);
+    $('weekClose').addEventListener('click', function () {
+      var dlg = $('weeklyDialog');
+      if (dlg) { dlg.close(); }
+    });
+    $('weeklyDialog').addEventListener('click', function (e) {
+      if (e.target === this) { this.close(); }
+    });
   }
 
   function init() {
@@ -1186,6 +1467,7 @@
     }
 
     loadStats();
+    loadWeekly();
     loadSources();
     setInterval(tick, 250);
   }

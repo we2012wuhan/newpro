@@ -268,6 +268,137 @@ class SaveTest(_ApiCase):
         self.assertEqual(row['focusMin'], 0)
 
 
+class WeeklyTest(_ApiCase):
+    def _free(self, started, minutes=25, task='写周报', status='completed'):
+        body = {
+            'task': task,
+            'status': status,
+            'planned_min': 25,
+            'actual_min': minutes,
+            'started_at': started + ' 09:00:00',
+            'ended_at': started + ' 09:25:00',
+        }
+        resp = self.client.post('/focus/api/sessions', json=body)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def _kanban_session(self, task_id, started, minutes=25, task='写周报'):
+        body = {
+            'task': task,
+            'status': 'completed',
+            'planned_min': 25,
+            'actual_min': minutes,
+            'source_tool': 'kanban',
+            'source_id': task_id,
+            'source_title': task,
+            'started_at': started + ' 08:00:00',
+            'ended_at': started + ' 08:25:00',
+        }
+        resp = self.client.post('/focus/api/sessions', json=body)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return resp.json()
+
+    def test_week_summary_days_tasks_and_prev(self):
+        today = date.today()
+        cur0 = today - timedelta(days=today.weekday())
+        week0 = cur0 - timedelta(days=21)
+        prev0 = week0 - timedelta(days=7)
+        mon = week0.isoformat()
+        wed = (week0 + timedelta(days=2)).isoformat()
+        task = self._task(title='写周报')
+        self._kanban_session(task['id'], mon, 25, '写周报')
+        self._free(mon, 15, '读书', 'abandoned')
+        self._free(wed, 40, '读书')
+        tue_prev = prev0 + timedelta(days=1)
+        self._save(task['id'], actual_min=30, status='completed',
+                   started_at=tue_prev.isoformat() + ' 10:00:00',
+                   ended_at=tue_prev.isoformat() + ' 10:30:00',
+                   client_id='prev-week')
+        self._free((week0 - timedelta(days=14)).isoformat(), 60, '更早的任务')
+
+        resp = self.client.get('/focus/api/weekly?week=' + mon)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()['week']
+        self.assertEqual(data['start'], mon)
+        self.assertEqual(data['end'], (week0 + timedelta(days=6)).isoformat())
+        self.assertFalse(data['is_current'])
+        self.assertEqual(data['prev_week'], prev0.isoformat())
+        self.assertEqual(data['next_week'], (week0 + timedelta(days=7)).isoformat())
+        self.assertEqual(data['total_minutes'], 80)
+        self.assertEqual((data['completed'], data['abandoned'], data['sessions']), (2, 1, 3))
+        self.assertEqual(data['active_days'], 2)
+        self.assertEqual(data['best_day'], {'date': mon, 'label': '周一', 'minutes': 40})
+        self.assertEqual(len(data['days']), 7)
+        self.assertEqual([d['label'] for d in data['days']],
+                         ['周一', '周二', '周三', '周四', '周五', '周六', '周日'])
+        self.assertEqual(data['days'][0]['minutes'], 40)
+        self.assertEqual(data['days'][0]['completed'], 1)
+        self.assertEqual(data['days'][0]['abandoned'], 1)
+        self.assertEqual(data['days'][0]['tasks'][0]['task'], '写周报')
+        self.assertEqual(data['days'][2]['minutes'], 40)
+        self.assertEqual(data['tasks'][0]['task'], '读书')
+        self.assertEqual(data['tasks'][0]['minutes'], 55)
+        paper = [t for t in data['tasks'] if t['task'] == '写周报'][0]
+        self.assertEqual(paper['source_tool'], 'kanban')
+        self.assertEqual(paper['source_id'], task['id'])
+        self.assertEqual(paper['day'], mon)
+        self.assertEqual(data['prev']['total_minutes'], 30)
+        self.assertEqual(data['prev']['completed'], 1)
+        self.assertEqual(data['prev']['active_days'], 1)
+
+    def test_default_and_invalid_week(self):
+        today = date.today()
+        monday = today - timedelta(days=today.weekday())
+        data = self.client.get('/focus/api/weekly').json()['week']
+        self.assertEqual(data['start'], monday.isoformat())
+        self.assertTrue(data['is_current'])
+        self.assertEqual(data['next_week'], '')
+        self.assertEqual(data['total_minutes'], 0)
+        self.assertIsNone(data['best_day'])
+        wed = monday + timedelta(days=2)
+        same = self.client.get('/focus/api/weekly?week=' + wed.isoformat()).json()['week']
+        self.assertEqual(same['start'], monday.isoformat())
+        bad = self.client.get('/focus/api/weekly?week=2026/01/01')
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()['ok'])
+
+    def test_week_isolation_between_accounts(self):
+        today = date.today()
+        monday = today - timedelta(days=today.weekday())
+        self._free(monday.isoformat(), 25)
+        self.assertEqual(
+            self.client.get('/focus/api/weekly').json()['week']['total_minutes'], 25)
+        self.user['name'] = 'u2'
+        data = self.client.get('/focus/api/weekly').json()['week']
+        self.assertEqual(data['total_minutes'], 0)
+        self.assertEqual(data['tasks'], [])
+
+
+class WeeklyPageTest(unittest.TestCase):
+    def test_page_has_weekly_card_and_script(self):
+        app = FastAPI()
+        app.include_router(focus.router)
+        client = TestClient(app)
+        html = client.get('/focus').text
+        for part in ('id="weeklyDialog"', 'id="weeklyBtn"', 'id="weekClose"',
+                     'id="weekKpis"', 'id="weekBarsFull"',
+                     'id="weekTasks"', 'id="weekDayDetail"', 'id="weekPrev"',
+                     'id="weekNext"', 'id="weekToday"',
+                     '/static/focus.js?v=5'):
+            self.assertIn(part, html)
+        self.assertNotIn('先坐完这一段', html)
+        self.assertNotIn('专注 · 执行层', html)
+        self.assertNotIn('id="weeklyCard"', html)
+        with open(os.path.join(_BASE, 'static', 'focus.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in ('/focus/api/weekly', 'function renderWeekly()',
+                       'function selectWeekDay(date)', 'function renderWeekDayDetail()',
+                       'function loadWeekly(weekDate)', 'function openWeekly()',
+                       "$('weeklyBtn').addEventListener('click', openWeekly)",
+                       "loadWeekly(S.week ? S.week.start : '')"):
+            self.assertIn(marker, js)
+
+
 class NormSessionTest(unittest.TestCase):
     def test_kanban_keeps_source_without_action_id(self):
         data = focus._norm_session({

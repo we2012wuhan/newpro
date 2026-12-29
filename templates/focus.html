@@ -58,12 +58,6 @@ a{color:var(--acc)}
   font-size:12.5px;white-space:nowrap}
 .back:hover{color:var(--ink);border-color:var(--acc-line)}
 .wrap{max-width:1120px;margin:0 auto;padding:20px 18px calc(46px + env(safe-area-inset-bottom))}
-.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:14px}
-h1{margin:0;font-size:25px;line-height:1.35;color:var(--ink);letter-spacing:-.01em}
-.hero p{margin:6px 0 0;color:var(--muted);font-size:12.5px;line-height:1.7;max-width:720px}
-.hero-badge{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
-  border:1px solid var(--acc-line);background:var(--acc-l);color:var(--acc);font-size:11.5px;white-space:nowrap}
-.hero-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
 .stage{padding:18px 20px 20px;min-height:560px}
@@ -229,6 +223,73 @@ textarea{resize:vertical;min-height:86px}
 .empty-mini{font-size:11px;color:var(--muted);line-height:1.7;padding:6px 2px}
 .guide-card p{margin:0 0 9px;font-size:11.5px;color:var(--muted);line-height:1.75}
 .guide-card .links{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px}
+/* ---------- 专注周报 ---------- */
+.weekly-card{padding:18px 20px 20px}
+.weekly-dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);
+  padding:0;width:min(960px,calc(100vw - 32px));max-width:none;max-height:min(90vh,860px);overflow:auto;
+  box-shadow:0 26px 70px -24px rgba(0,0,0,.55)}
+.weekly-dialog::backdrop{background:rgba(15,23,42,.42)}
+[data-theme="dark"] .weekly-dialog::backdrop{background:rgba(0,0,0,.62)}
+.weekly-dialog .weekly-card{margin:0;border:0;border-radius:18px;box-shadow:none;background:var(--card)}
+.weekly-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.week-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.week-close{min-width:34px;padding:0 10px;font-size:16px;line-height:1}
+.card-h-right{display:inline-flex;align-items:center;gap:8px}
+.card-h-right .lnk{text-decoration:none}
+.week-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpi{border:1px solid var(--line);background:var(--soft);border-radius:13px;padding:12px 13px;min-width:0}
+.kpi.acc{border-color:var(--acc-line);background:var(--acc-l)}
+.kpi-lbl{display:block;font-size:11px;font-weight:650;color:var(--muted);line-height:1.4;margin-bottom:4px}
+.kpi b{display:block;font-size:22px;line-height:1.25;color:var(--ink);font-weight:760;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi.acc b{color:var(--acc)}
+.kpi small{display:block;margin-top:4px;font-size:10.5px;color:var(--muted);line-height:1.5}
+.week-panels{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px}
+.week-panel{border:1px solid var(--line);background:var(--field);border-radius:14px;padding:12px 14px;min-width:0}
+.panel-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.panel-h b{font-size:12.5px;color:var(--ink)}
+.wk-bars{display:flex;align-items:stretch;gap:6px;height:176px}
+.wk-day{flex:1;min-width:0;border:1px solid transparent;background:transparent;border-radius:9px;
+  padding:4px 2px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;
+  color:var(--text);font-family:inherit}
+.wk-day:hover{background:var(--soft)}
+.wk-day.selected{background:var(--acc-l);border-color:var(--acc-line)}
+.wk-day-val{font-size:10px;line-height:14px;height:14px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wk-day.selected .wk-day-val{color:var(--acc);font-weight:700}
+.wk-day-track{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;min-height:0}
+.wk-day-track i{display:block;width:min(30px,100%);border-radius:7px 7px 3px 3px;min-height:3px;
+  background:linear-gradient(180deg,var(--acc),var(--acc-d));opacity:.55;
+  transition:height .25s ease,opacity .15s}
+.wk-day.today .wk-day-track i{opacity:.85}
+.wk-day.selected .wk-day-track i{opacity:1}
+.wk-day.empty .wk-day-track i{background:var(--line);opacity:1}
+.wk-day-lbl{font-size:10.5px;line-height:1.3;color:var(--text);white-space:nowrap}
+.wk-day.today .wk-day-lbl{color:var(--acc);font-weight:700}
+.wk-day-date{font-size:9.5px;line-height:1.2;color:var(--muted);white-space:nowrap}
+.wk-tasks{display:flex;flex-direction:column;max-height:204px;overflow:auto;padding-right:2px}
+.wk-task{display:flex;flex-direction:column;gap:4px;padding:7px 0;border-bottom:1px dashed var(--line);
+  text-decoration:none;color:inherit;min-width:0}
+.wk-task:first-child{padding-top:0}
+.wk-task:last-child{border-bottom:0;padding-bottom:0}
+.wk-task:hover .wk-task-name{color:var(--acc)}
+.wk-task-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.wk-task-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;
+  font-weight:650;color:var(--ink)}
+.wk-task-min{flex:none;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wk-task-bar{height:5px;border-radius:999px;background:var(--ring);overflow:hidden}
+.wk-task-bar i{display:block;height:100%;border-radius:inherit;
+  background:linear-gradient(90deg,var(--acc),var(--acc-d));opacity:.78}
+.week-day{margin-top:12px;padding:10px 12px;border:1px solid var(--line);background:var(--soft);border-radius:12px}
+.week-day-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+.week-day-head b{font-size:12px;color:var(--ink)}
+.week-day-head span{font-size:11px;color:var(--muted)}
+.week-day-list{display:flex;flex-wrap:wrap;gap:6px}
+.day-task{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--line);
+  background:var(--card);border-radius:999px;padding:4px 10px;font-size:11.5px;color:var(--text);text-decoration:none}
+.day-task:hover{border-color:var(--acc-line);color:var(--acc)}
+.day-task b{font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.day-task:hover b{color:var(--acc)}
+.day-task span{color:var(--muted);font-size:10.5px;white-space:nowrap}
 .toast{position:fixed;left:50%;bottom:20px;z-index:60;max-width:calc(100% - 32px);
   padding:8px 14px;border-radius:999px;background:#23262f;color:#fff;font-size:12px;
   opacity:0;pointer-events:none;transform:translate(-50%,8px);transition:opacity .18s,transform .18s;
@@ -242,11 +303,13 @@ textarea{resize:vertical;min-height:86px}
   .side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;min-width:0}
   .guide-card{grid-column:1 / -1}
 }
+@media(max-width:760px){
+  .week-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .week-panels{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:640px){
   .topbar-in{padding:9px 12px}
   .wrap{padding:14px 12px calc(38px + env(safe-area-inset-bottom))}
-  h1{font-size:21px}
-  .hero p{font-size:12px}
   .back span{display:none}
   .tb-mount{display:none}
   .stage{padding:14px 13px 16px}
@@ -259,6 +322,10 @@ textarea{resize:vertical;min-height:86px}
   .run-task{font-size:16px}
   .btn.big{width:100%}
   .start-row{gap:9px}
+  .weekly-card{padding:14px 13px 16px}
+  .weekly-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 24px);border-radius:16px}
+  .wk-bars{height:158px}
+  .kpi b{font-size:19px}
 }
 @media(prefers-reduced-motion:reduce){
   .toast,.ring-fg{transition:none}
@@ -281,15 +348,6 @@ textarea{resize:vertical;min-height:86px}
 </header>
 
 <main class="wrap">
-  <section class="hero">
-    <div>
-      <h1>先坐完这一段，别的事等响铃。</h1>
-      <p>从目标拆解器或任务看板挑一条今天该做的事，也可以直接写。计时按时间戳走，
-        切标签页、刷新都不会少算；结束后实际分钟会写回来源，下一次计划就不再只靠估。</p>
-    </div>
-    <span class="hero-badge">专注 · 执行层</span>
-  </section>
-
   <div class="layout">
     <section class="card stage">
       <div class="stage-head">
@@ -451,7 +509,7 @@ textarea{resize:vertical;min-height:86px}
 
     <aside class="side">
       <section class="card side-card">
-        <div class="card-h">今天 <span class="mini" id="todayLabel"></span></div>
+        <div class="card-h">今天 <span class="card-h-right"><span class="mini" id="todayLabel"></span><button class="lnk" type="button" id="weeklyBtn" title="查看专注周报">周报</button></span></div>
         <div class="big-stat"><b id="todayMin">0</b><span>分钟专注</span></div>
         <div class="sub-stat">
           <span id="todayCount">0 段完成</span>
@@ -493,11 +551,40 @@ textarea{resize:vertical;min-height:86px}
   </div>
 </main>
 
+<dialog class="weekly-dialog" id="weeklyDialog" aria-labelledby="weeklyTitle">
+  <div class="weekly-card">
+    <div class="weekly-head">
+      <div>
+        <div class="eyebrow" id="weeklyTitle">专注周报</div>
+        <div class="stage-sub" id="weeklyRange">正在读取这周的专注记录…</div>
+      </div>
+      <div class="week-nav">
+        <button class="btn sm" id="weekPrev" type="button">‹ 上一周</button>
+        <button class="btn sm" id="weekToday" type="button">本周</button>
+        <button class="btn sm" id="weekNext" type="button">下一周 ›</button>
+        <button class="btn sm week-close" id="weekClose" type="button" aria-label="关闭周报" title="关闭">×</button>
+      </div>
+    </div>
+    <div class="week-kpis" id="weekKpis"></div>
+    <div class="week-panels">
+      <div class="week-panel">
+        <div class="panel-h"><b>每日专注时长</b><span class="mini">单位：分钟 · 点柱子看当天</span></div>
+        <div class="wk-bars" id="weekBarsFull"></div>
+      </div>
+      <div class="week-panel">
+        <div class="panel-h"><b>时间去向</b><span class="mini">按任务汇总</span></div>
+        <div class="wk-tasks" id="weekTasks"></div>
+      </div>
+    </div>
+    <div class="week-day" id="weekDayDetail" hidden></div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/usage.js" defer></script>
 <script src="/static/quick-ai.js?v=3" defer></script>
 <script src="/static/fish-mascot.js?v=4" defer></script>
-<script src="/static/focus.js?v=3" defer></script>
+<script src="/static/focus.js?v=5" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

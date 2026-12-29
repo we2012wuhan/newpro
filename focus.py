@@ -36,6 +36,7 @@ _TEMPLATE_FILE = _BASE_DIR / 'templates' / 'focus.html'
 
 TOOL = 'focus'
 LIST_MAX = 60
+STATS_LIMIT = 500
 TASK_MAX = 120
 INTENT_MAX = 200
 NOTE_MAX = 600
@@ -200,7 +201,7 @@ def _title(plan: dict) -> str:
 # 统计：今日 / 近七天 / 连续天数 / 最近记录
 # =============================================================
 def _stats(user: str) -> dict:
-    rows = storage.list_records(TOOL, user, 500)
+    rows = storage.list_records(TOOL, user, STATS_LIMIT)
     sessions = [_row_session(r) for r in rows]
     today = _today()
 
@@ -266,6 +267,175 @@ def _stats(user: str) -> dict:
         'last_next_step': last_next,
         'recent': sessions[:12],
         'total_sessions': len(sessions),
+    }
+
+
+# =============================================================
+# 周统计：按自然周（周一 → 周日）汇总每天的专注
+# =============================================================
+WEEKDAYS = '一二三四五六日'
+
+
+def _week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _parse_week(raw) -> date:
+    """把 ?week=YYYY-MM-DD 归一到那一周的周一；空值 / 非法值返回 None。"""
+    text = str(raw or '').strip()
+    if not text:
+        return _week_start(date.today())
+    if len(text) < 10:
+        return None
+    try:
+        d = date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+    return _week_start(d)
+
+
+def _session_day(s: dict):
+    d = _day_of(s.get('started_at')) or _day_of(s.get('created_at'))
+    if not d:
+        return None
+    try:
+        return date.fromisoformat(d)
+    except ValueError:
+        return None
+
+
+def _task_key(s: dict):
+    tool = s.get('source_tool') or ''
+    sid = _int(s.get('source_id'), 0, 10 ** 9, 0)
+    if tool and sid:
+        return ('src', tool, sid)
+    text = ' '.join(str(s.get('task') or '').split()).lower()
+    if not text or text == '（没写内容）':
+        return None
+    return ('text', text)
+
+
+def _bump_task(bucket: dict, key, label: str, tool: str, sid: int,
+               minutes: int, bad: bool, day: str = '') -> None:
+    item = bucket.get(key)
+    if not item:
+        item = {
+            'task': label, 'minutes': 0, 'sessions': 0, 'completed': 0,
+            'source_tool': tool, 'source_id': sid,
+        }
+        if day:
+            item['day'] = day
+        bucket[key] = item
+    item['minutes'] += minutes
+    item['sessions'] += 1
+    if not bad:
+        item['completed'] += 1
+    if day and day > str(item.get('day') or ''):
+        item['day'] = day
+
+
+def _collect_week(sessions: list, start: date, end: date) -> dict:
+    """把落在 start~end 内的专注按天 / 按任务聚合。"""
+    day_rows = {}
+    task_rows = {}
+    total = completed = abandoned = 0
+    for s in sessions:
+        sd = _session_day(s)
+        if not sd or sd < start or sd > end:
+            continue
+        minutes = _int(s.get('actual_min'), 0, ACTUAL_MAX, 0)
+        bad = s.get('status') == 'abandoned'
+        total += minutes
+        if bad:
+            abandoned += 1
+        else:
+            completed += 1
+        day = day_rows.setdefault(sd.isoformat(), {
+            'minutes': 0, 'completed': 0, 'abandoned': 0, 'sessions': 0, 'tasks': {},
+        })
+        day['minutes'] += minutes
+        day['sessions'] += 1
+        if bad:
+            day['abandoned'] += 1
+        else:
+            day['completed'] += 1
+
+        tkey = _task_key(s)
+        if tkey is None:
+            continue
+        label = _clean(s.get('task'), TASK_MAX) or '（没写内容）'
+        tool = s.get('source_tool') or ''
+        sid = _int(s.get('source_id'), 0, 10 ** 9, 0) if tool else 0
+        _bump_task(day['tasks'], tkey, label, tool, sid, minutes, bad)
+        _bump_task(task_rows, tkey, label, tool, sid, minutes, bad, sd.isoformat())
+
+    active_days = len([1 for b in day_rows.values() if b['minutes'] > 0])
+    tasks = sorted(task_rows.values(),
+                   key=lambda x: (-x['minutes'], -x['sessions'], x['task']))
+    return {
+        'total_minutes': total,
+        'completed': completed,
+        'abandoned': abandoned,
+        'sessions': completed + abandoned,
+        'active_days': active_days,
+        'day_rows': day_rows,
+        'tasks': tasks,
+    }
+
+
+def _week_stats(sessions: list, start: date) -> dict:
+    """一周（周一到周日）的专注汇总、每天明细、任务去向和上一周对比。"""
+    end = start + timedelta(days=6)
+    today = date.today()
+    cur_start = _week_start(today)
+    cur = _collect_week(sessions, start, end)
+    prev_start = start - timedelta(days=7)
+    prev_end = prev_start + timedelta(days=6)
+    prev = _collect_week(sessions, prev_start, prev_end)
+
+    days = []
+    best = None
+    for i in range(7):
+        d = start + timedelta(days=i)
+        row = cur['day_rows'].get(d.isoformat(), {})
+        tasks = sorted((row.get('tasks') or {}).values(),
+                       key=lambda x: (-x['minutes'], -x['sessions'], x['task']))[:6]
+        item = {
+            'date': d.isoformat(),
+            'label': '周' + WEEKDAYS[d.weekday()],
+            'minutes': int(row.get('minutes') or 0),
+            'completed': int(row.get('completed') or 0),
+            'abandoned': int(row.get('abandoned') or 0),
+            'sessions': int(row.get('sessions') or 0),
+            'tasks': tasks,
+        }
+        days.append(item)
+        if item['minutes'] > 0 and (best is None or item['minutes'] > best['minutes']):
+            best = {'date': item['date'], 'label': item['label'], 'minutes': item['minutes']}
+
+    return {
+        'start': start.isoformat(),
+        'end': end.isoformat(),
+        'today': today.isoformat(),
+        'is_current': start == cur_start,
+        'prev_week': prev_start.isoformat(),
+        'next_week': (start + timedelta(days=7)).isoformat() if start < cur_start else '',
+        'total_minutes': cur['total_minutes'],
+        'completed': cur['completed'],
+        'abandoned': cur['abandoned'],
+        'sessions': cur['sessions'],
+        'active_days': cur['active_days'],
+        'best_day': best,
+        'days': days,
+        'tasks': cur['tasks'][:6],
+        'prev': {
+            'start': prev_start.isoformat(),
+            'end': prev_end.isoformat(),
+            'total_minutes': prev['total_minutes'],
+            'completed': prev['completed'],
+            'abandoned': prev['abandoned'],
+            'active_days': prev['active_days'],
+        },
     }
 
 
@@ -450,6 +620,20 @@ def focus_status(request: Request) -> JSONResponse:
     except storage.StorageUnavailable as exc:
         return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
     return JSONResponse({'ok': True, 'stats': data})
+
+
+@router.get('/focus/api/weekly')
+def focus_weekly(request: Request, week: str = '') -> JSONResponse:
+    start = _parse_week(week)
+    if start is None:
+        return JSONResponse({'ok': False, 'message': '周日期格式不对，用 YYYY-MM-DD。'}, status_code=400)
+    user = _user(request)
+    try:
+        rows = storage.list_records(TOOL, user, STATS_LIMIT)
+    except storage.StorageUnavailable as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    sessions = [_row_session(r) for r in rows]
+    return JSONResponse({'ok': True, 'week': _week_stats(sessions, start)})
 
 
 @router.get('/focus/api/sources')

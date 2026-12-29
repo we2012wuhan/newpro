@@ -219,7 +219,8 @@
 | DELETE | `/writing-ideas/api/history/{id}` | 删除当前账号的某一批选题；不存在的记录返回 `404` |
 | GET | `/beat-em-up` | 夜巷清场游戏页面 |
 | POST | `/goal-split/api/goals` | 保存目标 |
-| GET | `/focus/api/status` | 今日 / 近七天 / 连续天数统计与最近专注 |
+| GET | `/focus/api/status` | 今日 / 近七天 / 连续天数统计与最近专注（原有字段与含义不变） |
+| GET | `/focus/api/weekly?week=YYYY-MM-DD` | 按自然周（周一 → 周日）统计专注，`week` 可传该周任意一天，不传默认本周；返回 `week`：`start / end / today / is_current / prev_week / next_week`、`total_minutes / completed / abandoned / sessions / active_days`、`days`（7 天，每天带分钟 / 完成 / 中断 / 任务明细）、`best_day`、`tasks`（按任务汇总的时间去向，带来源与最近日期）、`prev`（上一周对比）；格式不对 `400`，存储不可用 `503`；跨账号自然隔离 |
 | GET | `/focus/api/sources` | 今天能开始的来源：目标拆解器今天到期、未完成的动作 + 看板里未完成且不是未来日期的任务；每条带 `tool`（`goal-split` / `kanban`） |
 | GET | `/focus/api/sessions` | 最近 60 条专注记录 |
 | POST | `/focus/api/sessions` | 保存一段专注；同一 `client_id` 去重；`source_tool=goal-split` 回写动作实际分钟，`source_tool=kanban` 累计任务专注分钟并可按 `mark_done` 标完成 |
