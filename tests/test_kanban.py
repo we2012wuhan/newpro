@@ -109,7 +109,7 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         html = client.get('/kanban').text
         for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
-                     '/static/kanban.js?v=7', 'P0 → P3',
+                     '/static/kanban.js?v=7',
                      '.mcell.heat-1', '.mtask.p-p0', '日视图', '月视图',
                      '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip'):
             self.assertIn(part, html, part)

@@ -37,6 +37,8 @@
   --fmt-red:#f87171; --fmt-orange:#fb923c; --fmt-green:#4ade80; --fmt-blue:#60a5fa;
 }
 *{box-sizing:border-box}
+/* 始终给滚动条留位置：切日期后列表变长变短时，整个页面不会左右跳一下 */
+html{scrollbar-gutter:stable}
 body{margin:0;color:var(--text);
   font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
   font-size:15px;line-height:1.65;-webkit-font-smoothing:antialiased}
@@ -133,7 +135,6 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .hm-foot{display:flex;justify-content:flex-end;margin-top:8px;font-size:10px;color:var(--muted)}
 .hm-legend{display:inline-flex;align-items:center;gap:3px}
 .hm-key{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--hm-0)}
-.usage{margin-top:auto;font-size:11.5px;color:var(--muted);line-height:1.6}
 .panel-title .panel-link{margin-left:auto;border:0;background:none;color:var(--acc);font-family:inherit;
   font-size:11.5px;cursor:pointer;padding:0 2px;line-height:1.4}
 .panel-title .panel-link:hover{text-decoration:underline}
@@ -158,7 +159,10 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .tb-btn:hover{color:var(--acc);text-decoration:underline}
 .main{min-width:0;display:flex;flex-direction:column;gap:13px}
 [hidden]{display:none!important}
-.view-switch{display:inline-flex;align-self:flex-start;padding:3px;gap:3px;
+/* 视图切换和日期条同排：左侧切换，右侧翻日期 */
+.main-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.main-head .daybar{flex:1 1 320px;min-width:0}
+.view-switch{display:inline-flex;flex:0 0 auto;padding:3px;gap:3px;
   border:1px solid var(--line);border-radius:12px;background:var(--field)}
 .view-switch button{border:0;background:transparent;color:var(--muted);border-radius:9px;
   padding:7px 15px;font-size:13.5px;line-height:1.2;cursor:pointer;min-height:34px}
@@ -410,7 +414,6 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   .main{order:1}
   .side{order:2;position:static;max-height:none;flex-direction:row;flex-wrap:wrap;gap:10px}
   .side .panel{flex:1 1 240px;min-width:0}
-  .usage{margin:0;flex-basis:100%}
   .note-actions{opacity:1}
 }
 @media (max-width:600px){
@@ -429,7 +432,6 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
   .hm-cell{font-size:10px;border-radius:5px}
   .hm-key{width:12px;height:12px;border-radius:3px}
   .hm-foot{margin-top:8px}
-  .usage{margin:0}
   .daybar{gap:6px}
   .day-title{flex:1 1 auto;font-size:16px;margin:0;min-width:0}
   #prevDay{order:1} #dayTitle{order:2} #nextDay{order:3}
@@ -521,7 +523,6 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
         <p class="panel-title">标签</p>
         <div class="tag-cloud" id="tagCloud"><span class="side-empty">还没有标签</span></div>
       </section>
-      <div class="usage" id="usage"></div>
       <section class="panel prompt-panel" id="promptPanel">
         <p class="panel-title">今天写点什么 <button class="panel-link" id="promptNext" type="button" title="换一个写作提示">换一个</button></p>
         <button class="prompt-text" id="promptText" type="button"></button>
@@ -534,21 +535,23 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
     </aside>
 
     <main class="main">
-      <div class="view-switch" id="viewSwitch" role="tablist" aria-label="切换记录或分析">
-        <button type="button" data-view="notes" class="on" role="tab" aria-selected="true">记录</button>
-        <button type="button" data-view="analysis" role="tab" aria-selected="false">AI 分析</button>
+      <div class="main-head">
+        <div class="view-switch" id="viewSwitch" role="tablist" aria-label="切换记录或分析">
+          <button type="button" data-view="notes" class="on" role="tab" aria-selected="true">记录</button>
+          <button type="button" data-view="analysis" role="tab" aria-selected="false">AI 分析</button>
+        </div>
+
+        <div class="daybar" id="daybar">
+          <button class="iconbtn" id="prevDay" type="button" title="前一天" aria-label="前一天">←</button>
+          <div class="day-title" id="dayTitle">今天</div>
+          <input class="date-input" id="dayInput" type="date" aria-label="选择日期">
+          <button class="iconbtn" id="nextDay" type="button" title="后一天" aria-label="后一天">→</button>
+        </div>
       </div>
 
       <div class="searchbar" id="searchBar">
         <span id="searchText"></span>
         <button class="btn sm ghost" id="searchBack" type="button">返回日期</button>
-      </div>
-
-      <div class="daybar" id="daybar">
-        <button class="iconbtn" id="prevDay" type="button" title="前一天" aria-label="前一天">←</button>
-        <div class="day-title" id="dayTitle">今天</div>
-        <input class="date-input" id="dayInput" type="date" aria-label="选择日期">
-        <button class="iconbtn" id="nextDay" type="button" title="后一天" aria-label="后一天">→</button>
       </div>
 
       <section class="composer" id="composer" aria-label="快速记录">
@@ -678,7 +681,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/notes.js?v=7" defer></script>
+<script src="/static/notes.js?v=10" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

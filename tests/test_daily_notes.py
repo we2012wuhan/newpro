@@ -95,7 +95,7 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         resp = client.get('/notes')
         self.assertEqual(resp.status_code, 200)
-        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=7', '/static/theme.js', 'tb-mount',
+        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=10', '/static/theme.js', 'tb-mount',
                      'id="composer"', 'id="timeline"', 'id="editor"',
                      'id="lightbox"', 'id="searchInput"', 'id="heatmap"', 'id="recordDays"',
                      'hm-legend', 'id="viewSwitch"', 'id="analysisView"',

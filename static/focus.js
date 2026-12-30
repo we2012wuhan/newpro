@@ -707,6 +707,12 @@
     loadWeekly(S.week ? S.week.start : '');
   }
 
+  function openDaily() {
+    var dlg = $('dailyDialog');
+    if (!dlg) { return; }
+    if (!dlg.open) { dlg.showModal(); }
+  }
+
   /* ---------------- 视图切换 ---------------- */
   function setView(name) {
     S.view = name;
@@ -715,14 +721,8 @@
     renderChip();
   }
 
-  function setPhase(label, sub) {
-    $('phaseLabel').textContent = label || '';
-    $('phaseSub').textContent = sub || '';
-  }
-
   function renderSetup() {
     setView('setup');
-    setPhase('准备开始', '选一段时间，坐下就是赢一半。');
     $('setupMsg').textContent = '';
     $('taskIn').value = '';
     $('intentIn').value = '';
@@ -779,8 +779,6 @@
     var run = S.run;
     if (!run) { return; }
     setView('run');
-    setPhase(run.status === 'paused' ? '已暂停' : '专注中',
-      run.status === 'paused' ? '计时停住了，点「继续」接着走。' : '这段时间只做这一件事。');
     $('runTask').textContent = run.task;
     var intent = $('runIntent');
     intent.textContent = run.intent || '';
@@ -987,8 +985,6 @@
     var actual = actualOf(run);
     var bad = run.status === 'abandoned';
     setView('done');
-    setPhase(bad ? '这一段中断了' : '这一段结束了',
-      bad ? '中断也记一笔，下一次好判断是时间不够还是被别的事拉走。' : '把刚才实际发生的事记一句，下一段会更好开始。');
     $('doneIco').textContent = bad ? '!' : '✓';
     $('doneIco').className = 'done-ico' + (bad ? ' bad' : '');
     $('doneTitle').textContent = bad ? '先停在这里' : '这一段结束了';
@@ -1084,7 +1080,6 @@
     };
     S.source = null;
     setView('break');
-    setPhase('已保存', '这段已经进记录，下一段可以更小一点。');
     $('breakIco').textContent = '✓';
     $('breakTitle').textContent = '这一段已经保存';
     $('breakSub').textContent = actual + ' 分钟已经记下。' +
@@ -1142,7 +1137,6 @@
     unlockAudio();
     S.view = 'break';
     setView('break');
-    setPhase('休息中', '计时在走，离开屏幕也行。');
     $('breakIco').textContent = '☕';
     $('breakTitle').textContent = '休息中';
     $('breakSub').textContent = '离开屏幕，站起来走两步。休息不算浪费，是下一段的本钱。';
@@ -1161,7 +1155,6 @@
     maybeNotify('休息结束', '回来吧，下一段从一个更小的地方开始。');
     S.view = 'break';
     setView('break');
-    setPhase('休息结束', '回来吧，下一段从一个更小的地方开始。');
     $('breakIco').textContent = '☀';
     $('breakTitle').textContent = '休息结束';
     $('breakSub').textContent = '回来吧，下一段从一个更小的地方开始。';
@@ -1186,7 +1179,6 @@
     S.source = null;
     S.after = null;
     setView('setup');
-    setPhase('准备开始', '选一段时间，坐下就是赢一半。');
     $('taskIn').value = next;
     $('intentIn').value = '';
     $('setupMsg').textContent = next ? '下一步已经填好，直接开始就行。' : '';
@@ -1283,7 +1275,6 @@
 
   function startBreakViewFromStorage() {
     setView('break');
-    setPhase('休息中', '计时在走，离开屏幕也行。');
     $('breakIco').textContent = '☕';
     $('breakTitle').textContent = '休息中';
     $('breakSub').textContent = '离开屏幕，站起来走两步。休息不算浪费，是下一段的本钱。';
@@ -1436,11 +1427,19 @@
       if (!S.week || !S.week.is_current) { S.weekDay = ''; loadWeekly(''); }
     });
     $('weeklyBtn').addEventListener('click', openWeekly);
+    $('dailyBtn').addEventListener('click', openDaily);
     $('weekClose').addEventListener('click', function () {
       var dlg = $('weeklyDialog');
       if (dlg) { dlg.close(); }
     });
     $('weeklyDialog').addEventListener('click', function (e) {
+      if (e.target === this) { this.close(); }
+    });
+    $('dailyClose').addEventListener('click', function () {
+      var dlg = $('dailyDialog');
+      if (dlg) { dlg.close(); }
+    });
+    $('dailyDialog').addEventListener('click', function (e) {
       if (e.target === this) { this.close(); }
     });
   }

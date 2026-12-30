@@ -61,8 +61,10 @@ a{color:var(--acc)}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
 .stage{padding:18px 20px 20px;min-height:560px}
-.stage-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+.stage-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
   padding-bottom:13px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.stat-btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stat-btn{font-weight:650}
 .eyebrow{font-size:13px;font-weight:720;color:var(--ink)}
 .stage-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
 .src-chip{display:inline-flex;align-items:center;gap:7px;max-width:52%;padding:5px 6px 5px 11px;
@@ -198,6 +200,10 @@ textarea{resize:vertical;min-height:86px}
 .week-grid b{display:block;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums}
 .week-grid span{display:block;font-size:10px;color:var(--muted)}
 .bars{display:flex;align-items:flex-end;justify-content:space-between;gap:5px;height:66px;margin-top:12px}
+/* 每日统计已移到周报弹窗：左边今日 / 近 7 天数字，右边近 7 天柱状图 */
+.week-today{margin-top:14px}
+.today-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:12px 18px;align-items:end}
+.week-today .bars{margin-top:0;height:84px}
 .bar-day{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
   gap:4px;height:100%;min-width:0}
 .bar-day i{display:block;width:100%;max-width:22px;border-radius:5px 5px 2px 2px;
@@ -236,6 +242,7 @@ textarea{resize:vertical;min-height:86px}
 .week-close{min-width:34px;padding:0 10px;font-size:16px;line-height:1}
 .card-h-right{display:inline-flex;align-items:center;gap:8px}
 .card-h-right .lnk{text-decoration:none}
+.daily-dialog{width:min(620px,calc(100vw - 32px))}
 .week-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .kpi{border:1px solid var(--line);background:var(--soft);border-radius:13px;padding:12px 13px;min-width:0}
 .kpi.acc{border-color:var(--acc-line);background:var(--acc-l)}
@@ -306,6 +313,8 @@ textarea{resize:vertical;min-height:86px}
 @media(max-width:760px){
   .week-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .week-panels{grid-template-columns:minmax(0,1fr)}
+  .today-body{grid-template-columns:minmax(0,1fr)}
+  .week-today .bars{margin-top:10px;height:72px}
 }
 @media(max-width:640px){
   .topbar-in{padding:9px 12px}
@@ -351,9 +360,9 @@ textarea{resize:vertical;min-height:86px}
   <div class="layout">
     <section class="card stage">
       <div class="stage-head">
-        <div>
-          <div class="eyebrow" id="phaseLabel">准备开始</div>
-          <div class="stage-sub" id="phaseSub">选一段时间，坐下就是赢一半。</div>
+        <div class="stat-btns" role="group" aria-label="查看专注统计">
+          <button class="btn stat-btn" id="dailyBtn" type="button">日报统计</button>
+          <button class="btn stat-btn" id="weeklyBtn" type="button" title="查看专注周报">周报统计</button>
         </div>
         <span class="src-chip" id="srcChip" hidden>
           <span id="srcChipText"></span>
@@ -508,19 +517,16 @@ textarea{resize:vertical;min-height:86px}
     </section>
 
     <aside class="side">
-      <section class="card side-card">
-        <div class="card-h">今天 <span class="card-h-right"><span class="mini" id="todayLabel"></span><button class="lnk" type="button" id="weeklyBtn" title="查看专注周报">周报</button></span></div>
-        <div class="big-stat"><b id="todayMin">0</b><span>分钟专注</span></div>
-        <div class="sub-stat">
-          <span id="todayCount">0 段完成</span>
-          <span id="todayAbandon">0 段中断</span>
+      <section class="card side-card guide-card">
+        <div class="card-h">它和别的工具怎么接</div>
+        <p>「目标拆解器」的动作和「任务看板」里今天该做的任务都能直接带进来。看板任务开始后会移到
+          进行中；保存后实际分钟累计到任务上，勾选还能顺手标完成。</p>
+        <div class="links">
+          <a href="/goal-split">目标拆解器</a>
+          <a href="/kanban">任务看板</a>
+          <a href="/reading-practice">读书落地</a>
+          <a href="/overview">记录总览</a>
         </div>
-        <div class="week-grid">
-          <div><b id="weekMin">0</b><span>近 7 天分钟</span></div>
-          <div><b id="weekCount">0</b><span>近 7 天完成</span></div>
-          <div><b id="streak">0</b><span>连续天数</span></div>
-        </div>
-        <div class="bars" id="weekBars"></div>
       </section>
 
       <section class="card side-card next-card" id="nextCard" hidden>
@@ -533,18 +539,6 @@ textarea{resize:vertical;min-height:86px}
         <div class="card-h">最近的专注 <span class="mini" id="recentCount"></span></div>
         <div id="recentList" class="recent-list">
           <div class="empty-mini">还没有记录。第一段保存之后，这里会长出东西。</div>
-        </div>
-      </section>
-
-      <section class="card side-card guide-card">
-        <div class="card-h">它和别的工具怎么接</div>
-        <p>「目标拆解器」的动作和「任务看板」里今天该做的任务都能直接带进来。看板任务开始后会移到
-          进行中；保存后实际分钟累计到任务上，勾选还能顺手标完成。</p>
-        <div class="links">
-          <a href="/goal-split">目标拆解器</a>
-          <a href="/kanban">任务看板</a>
-          <a href="/reading-practice">读书落地</a>
-          <a href="/overview">记录总览</a>
         </div>
       </section>
     </aside>
@@ -580,11 +574,43 @@ textarea{resize:vertical;min-height:86px}
   </div>
 </dialog>
 
+<dialog class="weekly-dialog daily-dialog" id="dailyDialog" aria-labelledby="dailyTitle">
+  <div class="weekly-card">
+    <div class="weekly-head">
+      <div>
+        <div class="eyebrow" id="dailyTitle">每日统计</div>
+        <div class="stage-sub">今天和近 7 天的专注情况</div>
+      </div>
+      <div class="week-nav">
+        <button class="btn sm week-close" id="dailyClose" type="button" aria-label="关闭每日统计" title="关闭">×</button>
+      </div>
+    </div>
+    <div class="week-panel week-today">
+      <div class="panel-h"><b>今天</b><span class="mini" id="todayLabel"></span></div>
+      <div class="today-body">
+        <div>
+          <div class="big-stat"><b id="todayMin">0</b><span>分钟专注</span></div>
+          <div class="sub-stat">
+            <span id="todayCount">0 段完成</span>
+            <span id="todayAbandon">0 段中断</span>
+          </div>
+          <div class="week-grid">
+            <div><b id="weekMin">0</b><span>近 7 天分钟</span></div>
+            <div><b id="weekCount">0</b><span>近 7 天完成</span></div>
+            <div><b id="streak">0</b><span>连续天数</span></div>
+          </div>
+        </div>
+        <div class="bars" id="weekBars"></div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/usage.js" defer></script>
 <script src="/static/quick-ai.js?v=3" defer></script>
 <script src="/static/fish-mascot.js?v=4" defer></script>
-<script src="/static/focus.js?v=5" defer></script>
+<script src="/static/focus.js?v=6" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

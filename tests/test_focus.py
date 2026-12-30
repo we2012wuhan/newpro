@@ -384,7 +384,8 @@ class WeeklyPageTest(unittest.TestCase):
                      'id="weekKpis"', 'id="weekBarsFull"',
                      'id="weekTasks"', 'id="weekDayDetail"', 'id="weekPrev"',
                      'id="weekNext"', 'id="weekToday"',
-                     '/static/focus.js?v=5'):
+                     'id="dailyDialog"', 'id="dailyBtn"', 'id="dailyClose"',
+                     '/static/focus.js?v=6'):
             self.assertIn(part, html)
         self.assertNotIn('先坐完这一段', html)
         self.assertNotIn('专注 · 执行层', html)
@@ -395,8 +396,36 @@ class WeeklyPageTest(unittest.TestCase):
                        'function selectWeekDay(date)', 'function renderWeekDayDetail()',
                        'function loadWeekly(weekDate)', 'function openWeekly()',
                        "$('weeklyBtn').addEventListener('click', openWeekly)",
+                       "$('dailyBtn').addEventListener('click', openDaily)",
                        "loadWeekly(S.week ? S.week.start : '')"):
             self.assertIn(marker, js)
+
+    def test_stats_buttons_in_stage_head_and_daily_dialog(self):
+        app = FastAPI()
+        app.include_router(focus.router)
+        client = TestClient(app)
+        html = client.get('/focus').text
+        aside = html[html.index('<aside class="side">'):html.index('</aside>')]
+        stage = html[html.index('<section class="card stage">'):html.index('<aside class="side">')]
+        weekly = html[html.index('id="weeklyDialog"'):html.index('id="dailyDialog"')]
+        daily_start = html.index('id="dailyDialog"')
+        daily = html[daily_start:html.index('</dialog>', daily_start)]
+        # 「它和别的工具怎么接」在右栏最上面
+        self.assertLess(aside.index('guide-card'), aside.index('id="nextCard"'))
+        self.assertLess(aside.index('guide-card'), aside.index('id="recentList"'))
+        # 日报 / 周报两个统计按钮放在「准备开始」的位置，原来的文字去掉
+        self.assertIn('id="dailyBtn"', stage)
+        self.assertIn('id="weeklyBtn"', stage)
+        self.assertNotIn('id="weeklyBtn"', aside)
+        for gone in ('准备开始', '坐下就是赢一半', 'phaseLabel', 'phaseSub'):
+            self.assertNotIn(gone, html, gone)
+        # 每日统计在日报弹窗里，周报弹窗只剩周报内容
+        for part in ('week-today', 'id="todayLabel"', 'id="todayMin"', 'id="todayCount"',
+                     'id="todayAbandon"', 'id="weekMin"', 'id="weekCount"',
+                     'id="streak"', 'id="weekBars"'):
+            self.assertIn(part, daily, part)
+            self.assertNotIn(part, weekly, part)
+            self.assertNotIn(part, aside, part)
 
 
 class NormSessionTest(unittest.TestCase):

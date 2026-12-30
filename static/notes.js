@@ -55,6 +55,7 @@
     edit: null,
     light: null,
     saving: false,
+    notesLoading: false,
     loadSeq: 0,
     hmMonth: '',
     hmSeq: 0,
@@ -210,14 +211,6 @@
     return dayStr(d);
   }
 
-  function formatBytes(bytes) {
-    bytes = Number(bytes || 0);
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-  }
-
   function toast(message, bad) {
     var box = $('toast');
     if (!box) return;
@@ -338,12 +331,6 @@
     $('editText').maxLength = state.limits.contentMax;
     $('tagInput').placeholder = '标签：空格或逗号分隔，最多 ' + state.limits.tagsMax + ' 个';
     $('editTags').placeholder = $('tagInput').placeholder;
-  }
-
-  function renderUsage(data) {
-    var box = $('usage');
-    if (!box) return;
-    box.textContent = '图片 ' + formatBytes(data.usedBytes) + ' / ' + formatBytes(data.totalBytes);
   }
 
   // ---------------- 今天写点什么 ----------------
@@ -663,7 +650,6 @@
       loadHeatmap(state.hmMonth);
       renderRecordDays(data.recordDays || {});
       renderTags(data.tags || []);
-      renderUsage(data);
     });
   }
 
@@ -686,7 +672,7 @@
     box.appendChild(wrap);
   }
 
-  function loadNotes() {
+  function loadNotes(keepCurrent) {
     var seq = ++state.loadSeq;
     var searching = !!(state.q || state.tag);
     var url = '/notes/api/notes?limit=300';
@@ -697,13 +683,17 @@
     } else {
       url += '&day=' + encodeURIComponent(state.day);
     }
-    showLoading();
+    state.notesLoading = true;
+    // 翻日期时不把旧内容换成「加载中……」：页面高度不变，滚动条不会一显一隐
+    if (!keepCurrent) showLoading();
     return api(url).then(function (data) {
       if (seq !== state.loadSeq) return;
+      state.notesLoading = false;
       state.notes = data.items || [];
       renderNotes();
     }).catch(function (err) {
       if (seq !== state.loadSeq) return;
+      state.notesLoading = false;
       state.notes = [];
       showLoadError(err.message || '加载失败。');
       updateDayHeader();
@@ -715,7 +705,7 @@
     $('dayInput').value = state.day;
     var title = dayLong(state.day);
     $('dayTitle').textContent = title;
-    if (!search && state.notes.length) {
+    if (!search && !state.notesLoading && state.notes.length) {
       var count = state.notes.length + ' 条';
       if (state.level !== '') count += ' · ' + levelName(state.level);
       $('dayTitle').appendChild(el('small', '', count));
@@ -1057,11 +1047,12 @@
     loadDraft(day);
     applySearchMode();
     updateURLDay(day);
+    state.notesLoading = true;
     updateDayHeader();
     if (monthChanged) loadHeatmap(targetMonth);
     renderTags(state.status ? state.status.tags || [] : []);
-    loadNotes();
-    loadThrowback(day, false, 0, true);
+    loadNotes(true);
+    loadThrowback(day, false, 0, false);
   }
 
   function setTag(tag) {
@@ -1650,6 +1641,15 @@
     });
   }
 
+  function syncViewSwitch() {
+    var buttons = document.querySelectorAll('#viewSwitch button');
+    Array.prototype.forEach.call(buttons, function (button) {
+      var on = button.getAttribute('data-view') === state.view;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
   function resetDeleteButton() {
     var button = $('analysisDelete');
     if (!button) return;
@@ -2069,11 +2069,7 @@
       !!(data && data.quota && Number(data.quota.remaining || 0) <= 0) ||
       !!(data && data.stats && !data.stats.textCount);
 
-    document.querySelectorAll('#viewSwitch button').forEach(function (button) {
-      var on = button.getAttribute('data-view') === state.view;
-      button.classList.toggle('on', on);
-      button.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
+    syncViewSwitch();
     markActiveHeatmap();
     renderAnalysisBody();
   }
@@ -2270,6 +2266,7 @@
     if (state.view === 'notes') persistDraft();
     state.view = view;
     document.body.classList.toggle('view-analysis', view === 'analysis');
+    syncViewSwitch();
     $('analysisView').hidden = view !== 'analysis';
     if (view === 'analysis') {
       $('analysisDate').value = state.analysis.date;
