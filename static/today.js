@@ -56,7 +56,7 @@
 
   var SOURCES = [
     {
-      key: 'jt_cases_v2', icon: '🧠', name: '判断力教练', href: '/judgement-trainer',
+      key: 'jt_cases_v2', icon: '🧠', name: '判断力教练', href: '/question-gym?tab=judge',
       due:  function (r) { return r.due; },
       done: function (r) { return !!r.outcome; },
       text: function (r) { return r.text; },

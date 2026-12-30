@@ -418,7 +418,7 @@ function jtHTML(){
           : '还没到日子（' + esc(c.jt.due || a.ae_due || '') + '）';
   var cls = st === 'yes' ? 'g' : (st === 'no' ? 'o' : 'n');
   return '<div class="it-m"><span class="badge ' + cls + '">' + txt + '</span>' +
-         '<a class="lnk" href="/judgement-trainer" target="_blank" rel="noopener">去对答案 ↗</a></div>';
+         '<a class="lnk" href="/question-gym?tab=judge" target="_blank" rel="noopener">去对答案 ↗</a></div>';
 }
 
 function bindWorkbench(){

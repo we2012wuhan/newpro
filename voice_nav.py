@@ -122,7 +122,7 @@ TOOLS = [
      'aliases': ['文生视频', 'ai视频', '生成视频', '做视频', 'seedance', '即梦视频',
                  '视频生成', '提示词导演台'],
      'keywords': ['视频', '提示词', '镜头', '时长', '480p', '720p', '画面比例']},
-    {'name': '判断力教练', 'path': '/judgement-trainer',
+    {'name': '判断力教练', 'path': '/question-gym?tab=judge',
      'aliases': ['判断力', '判断', '教练'],
      'keywords': ['决策', '判断']},
     {'name': '贝叶斯日记', 'path': '/predict-diary',

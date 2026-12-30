@@ -2,7 +2,7 @@
 """
 智能写作（服务端 Markdown 文档 + 选区 AI 改写）
 ===============================================
-页面在 /article 的「智能写作」页签，接口都在 /article/api/docs/*。
+页面是独立页 /smart-writing（入口在 /notes 的「智能写作」按钮），接口都在 /article/api/docs/*。
 
 和「写作」页签的区别
 --------------------
@@ -29,13 +29,16 @@ from pathlib import Path
 
 import requests
 from fastapi import APIRouter, File, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 import model_config
 import storage
 
 router = APIRouter()
+
+_BASE_DIR = Path(__file__).resolve().parent
+_TEMPLATE_FILE = _BASE_DIR / 'templates' / 'smart-writing.html'
 
 MAX_DOCS = 100
 TITLE_MAX = 120
@@ -303,6 +306,19 @@ def _llm_refine(action: str, selected: str, instruction: str,
     raw = _chat(messages, temperature=0.35,
                 max_tokens=_max_tokens(action, selected))
     return _clean_replacement(raw)
+
+
+# ---------------- 页面 ----------------
+@router.get('/smart-writing', response_class=HTMLResponse)
+def smart_writing_page() -> HTMLResponse:
+    """智能写作独立页；模板丢了也不白屏，给一句人话。"""
+    if _TEMPLATE_FILE.exists():
+        return HTMLResponse(_TEMPLATE_FILE.read_text(encoding='utf-8'))
+    return HTMLResponse(
+        '<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8">'
+        '<body style="font-family:system-ui;padding:24px">'
+        '<h2>模板文件缺失</h2><p>请确认 templates/smart-writing.html 存在。</p>'
+        '</body></html>')
 
 
 # ---------------------------------------------------------------

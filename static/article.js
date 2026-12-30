@@ -42,7 +42,6 @@ const ideaBannerText = $('ideaBannerText');
 const ideaBannerClose = $('ideaBannerClose');
 const writeView = $('writeView');
 const ideasView = $('ideasView');
-const smartView = $('smartView');
 const modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
 const histFold = $('histFold');
 const histReopen = $('histReopen');
@@ -270,11 +269,10 @@ function applyIdeaData(idea) {
 }
 
 function setMode(mode, { updateUrl = true, scroll = true } = {}) {
-  const next = mode === 'ideas' || mode === 'smart' ? mode : 'write';
+  const next = mode === 'ideas' ? 'ideas' : 'write';
   state.mode = next;
   if (writeView) writeView.hidden = next !== 'write';
   if (ideasView) ideasView.hidden = next !== 'ideas';
-  if (smartView) smartView.hidden = next !== 'smart';
   // 「最近文章」的贴边标签只属于写作区，切走时先藏起来。
   if (histReopen) histReopen.hidden = next !== 'write';
   modeTabs.forEach((button) => {
@@ -283,29 +281,16 @@ function setMode(mode, { updateUrl = true, scroll = true } = {}) {
     button.setAttribute('aria-selected', on ? 'true' : 'false');
     button.tabIndex = on ? 0 : -1;
   });
-  document.title = next === 'ideas' ? '选题 · AI 文章写作'
-    : next === 'smart' ? '智能写作 · AI 文章写作' : 'AI 文章写作';
+  document.title = next === 'ideas' ? '选题 · AI 文章写作' : 'AI 文章写作';
   if (updateUrl) {
     const url = new URL(window.location.href);
     if (next === 'write') {
       url.searchParams.delete('tab');
-      url.searchParams.delete('d');
     } else {
       url.searchParams.set('tab', next);
-      if (next === 'smart') {
-        const activeId = window.TBSmartEditor && window.TBSmartEditor.activeId();
-        if (activeId) url.searchParams.set('d', activeId);
-        else url.searchParams.delete('d');
-      } else {
-        url.searchParams.delete('d');
-      }
     }
+    url.searchParams.delete('d');
     window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-  }
-  if (next === 'smart') {
-    if (window.TBSmartEditor) window.TBSmartEditor.show();
-  } else if (window.TBSmartEditor) {
-    window.TBSmartEditor.hide();
   }
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1477,9 +1462,15 @@ document.addEventListener('keydown', (event) => {
 });
 
 setHistFold(document.documentElement.getAttribute('data-hist-fold') === 'on', false);
-const initialTab = new URLSearchParams(window.location.search).get('tab');
-setMode(initialTab === 'ideas' ? 'ideas' : initialTab === 'smart' ? 'smart' : 'write',
-  { updateUrl: false, scroll: false });
+const initialParams = new URLSearchParams(window.location.search);
+const initialTab = initialParams.get('tab');
+if (initialTab === 'smart') {
+  // 智能写作已搬到 /smart-writing；旧链接（/article?tab=smart&d=xxx）自动跳过去
+  const docId = initialParams.get('d');
+  window.location.replace('/smart-writing' + (docId ? '?d=' + encodeURIComponent(docId) : ''));
+} else {
+  setMode(initialTab === 'ideas' ? 'ideas' : 'write', { updateUrl: false, scroll: false });
+}
 applyIdeaHandoff();
 applyQuizHandoff();
 updateCounts();

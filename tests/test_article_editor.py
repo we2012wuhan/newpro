@@ -332,33 +332,49 @@ class CleanTest(unittest.TestCase):
 
 
 class PageTest(_ApiCase):
-    def test_page_has_three_tabs_and_smart_panel(self):
+    def test_article_page_has_two_tabs_without_smart(self):
         response = self.client.get('/article')
         self.assertEqual(response.status_code, 200)
         html = response.text
         self.assertIn('data-mode="ideas"', html)
         self.assertIn('data-mode="write"', html)
-        self.assertIn('data-mode="smart"', html)
-        self.assertIn('id="smartView"', html)
-        self.assertIn('id="smartEditor"', html)
-        self.assertIn('id="smartSuggest"', html)
-        self.assertIn('id="smartCollapse"', html)
-        self.assertIn('id="smartHeadingPop"', html)
-        self.assertIn('data-md="h5"', html)
-        self.assertIn('id="smartExport"', html)
-        self.assertIn('id="smartMax"', html)
-        self.assertIn('id="smartDivider"', html)
-        self.assertIn('id="smartColorPop"', html)
-        self.assertIn('id="smartImageInput"', html)
-        self.assertIn('id="smartMapBtn"', html)
-        self.assertIn('id="smartMap"', html)
-        self.assertIn('id="smartMapGenerate"', html)
-        self.assertIn('id="smartMapPreview"', html)
-        self.assertIn('id="smartMapOutline"', html)
-        self.assertIn('id="smartMapImage"', html)
-        self.assertIn('id="smartMapSave"', html)
-        self.assertIn('/static/article-smart.js', html)
+        self.assertNotIn('data-mode="smart"', html)
+        self.assertNotIn('id="tabSmart"', html)
+        self.assertNotIn('id="smartView"', html)
+        self.assertNotIn('/static/article-smart.js', html)
         self.assertIn('/static/article.js', html)
+        with open(os.path.join(_BASE, 'static', 'article.js'),
+                  encoding='utf-8') as handle:
+            js = handle.read()
+        # 旧链接 /article?tab=smart 自动跳到新页面，d 参数原样带过去
+        self.assertIn("location.replace('/smart-writing'", js)
+        self.assertNotIn('TBSmartEditor', js)
+
+    def test_smart_writing_is_standalone_page(self):
+        response = self.client.get('/smart-writing')
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn('<title>智能写作</title>', html)
+        self.assertIn('href="/notes"', html)
+        for part in ('/static/theme.css', '/static/theme.js', '/static/particles.js',
+                     '/static/auth-guard.js'):
+            self.assertIn(part, html, part)
+        for el_id in ('smartView', 'smartEditor', 'smartSuggest', 'smartCollapse',
+                      'smartHeadingPop', 'smartExport', 'smartMax', 'smartDivider',
+                      'smartColorPop', 'smartImageInput', 'smartMapBtn', 'smartMap',
+                      'smartMapGenerate', 'smartMapPreview', 'smartMapOutline',
+                      'smartMapImage', 'smartMapSave', 'status'):
+            self.assertIn('id="%s"' % el_id, html, el_id)
+        self.assertIn('data-md="h5"', html)
+        self.assertIn('/static/article-smart.js', html)
+        self.assertNotIn('id="tabSmart"', html)
+        # 入口挂在每日笔记的「笔记簿」按钮旁边
+        with open(os.path.join(_BASE, 'templates', 'notes.html'),
+                  encoding='utf-8') as handle:
+            notes = handle.read()
+        self.assertIn('id="notebookLink"', notes)
+        self.assertIn('id="smartLink" href="/smart-writing"', notes)
+        self.assertLess(notes.index('id="notebookLink"'), notes.index('id="smartLink"'))
 
     def test_smart_map_wiring(self):
         with open(os.path.join(_BASE, 'static', 'article-smart.js'),

@@ -7,6 +7,9 @@
 <title>判断力教练</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<script>/* 被 /question-gym 用 iframe 嵌进来时（?embed=1）：外层已经有标题栏和背景了，
+   这里就藏掉自己的顶栏、也不再铺一层粒子，免得两层叠在一起又丑又费电。 */
+try{if(/[?&]embed=1/.test(location.search)){document.documentElement.setAttribute('data-embed','1');window.TB_NO_FX=true;}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
@@ -182,6 +185,14 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
   .wrap{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:22px;align-items:start}
   .col-side{position:sticky;top:78px}
 }
+/* ===== embed 模式（被 /question-gym 嵌进 iframe）：外层已经有顶栏和底色，
+   自己的顶栏藏掉，底色透明让外层背景透上来（theme.css 给 html 铺的那层渐变也盖掉），
+   接缝才不会多出一道边 ===== */
+html[data-embed]{background:transparent}
+html[data-embed] body{background:transparent}
+html[data-embed] .topbar{display:none}
+html[data-embed] .wrap{padding-top:4px}
+html[data-embed] .col-side{top:16px}
 </style>
 <script src="/static/quick-ai.js?v=3" defer></script>
 <script src="/static/fish-mascot.js?v=4" defer></script>

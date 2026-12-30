@@ -31,7 +31,7 @@ ITEM_MAX = 300          # 一次最多汇总多少条
 # deep=True 表示这个工具的页面认 `?r=<记录 id>`，能从这一页直接跳到那一条。
 # 将来哪个工具真的没有可回看的记录，把它标成 False，就不要「直接打开这一条」了，免得点了没反应。
 TOOL_META = {
-    'judgement-trainer': {'name': '判断力教练', 'ico': '🎯', 'href': '/judgement-trainer', 'deep': True},
+    'judgement-trainer': {'name': '判断力教练', 'ico': '🎯', 'href': '/question-gym?tab=judge', 'deep': True},
     # five_why 和 socratic 已经并到一页了（/ask-hub），但库里始终是两个 tool 名，各存各的。
     # 所以这里保持两条、分开筛；href 指到合并页并把 tab 带上，点进去正好落在那一页。
     'five_why': {'name': '5Why 分析法', 'ico': '🔎', 'href': '/ask-hub?tab=why', 'deep': True},

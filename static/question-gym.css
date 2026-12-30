@@ -318,3 +318,24 @@ dialog::backdrop{background:rgba(15,23,42,.42)}
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
 }
+
+/* ---------- 顶部切换：提问训练场 / 判断力教练 ---------- */
+.hub-tabs{display:inline-flex;gap:3px;padding:3px;margin:0 0 14px;max-width:100%;
+  border:1px solid var(--line);border-radius:12px;background:var(--field)}
+.hub-tab{border:0;background:transparent;color:var(--muted);border-radius:9px;
+  padding:7px 15px;font-size:13.5px;line-height:1.2;cursor:pointer;min-height:34px;white-space:nowrap}
+.hub-tab:hover{color:var(--ink)}
+.hub-tab.on{background:var(--card);color:var(--acc);font-weight:650;
+  box-shadow:0 1px 4px rgba(20,25,40,.12)}
+
+/* 切到判断力教练：外壳配色向 iframe 里的页面看齐，外层页面不自己滚，滚动交给 iframe */
+html[data-tab="judge"]{background-color:#F5F8F7;background-image:none}
+html[data-theme="dark"][data-tab="judge"]{background-color:#0B1416}
+html[data-tab="judge"],html[data-tab="judge"] body{height:100%;overflow:hidden}
+html[data-tab="judge"] body{display:flex;flex-direction:column}
+html[data-tab="judge"] .wrap{flex:0 0 auto;width:100%;padding-bottom:8px}
+html[data-tab="judge"] .layout{display:none}
+html[data-tab="judge"] #tb-fx{display:none}
+.judge-stage{flex:1 1 auto;min-height:0;width:100%;display:flex}
+.judge-stage[hidden]{display:none}
+.judge-frame{flex:1 1 auto;width:100%;height:100%;border:0;display:block;background:transparent}

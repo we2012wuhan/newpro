@@ -1088,6 +1088,78 @@
     });
   }
 
+  /* ---------------- 顶部切换：提问训练场 / 判断力教练 ----------------
+   * 判断力教练是另一个完整页面，装在 iframe 里（它有自己的配色和 DOM id，硬拼进同一个文件会互相污染）。
+   * 切 tab 只是显示 / 隐藏，iframe 第一次要显示时才设 src，切回来不重新加载。 */
+  var HUB_COPY = {
+    qg: {
+      title: '提问训练场',
+      stat: '关键词扩展 · 逻辑训练',
+      sub: '给一个关键词，AI 先展开 4 个具体方向；你写下自己的想法，它再帮你找亮点、挑逻辑漏洞、给建议和下一步追问，每一轮都长进右手边的思维树里。',
+      doc: '提问训练场 · 逻辑训练'
+    },
+    judge: {
+      title: '判断力教练',
+      stat: '先押注 · 再看牌 · 到期对答案',
+      sub: '写下正在犹豫的真事、你的打算和几成把握；AI 摊开事实、猜测和你在赌什么，到日子回来对答案。',
+      doc: '判断力教练'
+    }
+  };
+
+  function initHubTabs() {
+    var tabs = document.querySelectorAll('.hub-tab[data-tab]');
+    var stage = $('judgeStage');
+    var frame = $('judgeFrame');
+    if (!tabs.length || !stage || !frame) { return; }
+    var lastScroll = 0;
+
+    function recParam() {
+      var m = /[?&]r=([0-9]+)/.exec(location.search || '');
+      return m ? m[1] : '';
+    }
+
+    function show(key, keepScroll) {
+      key = key === 'judge' ? 'judge' : 'qg';
+      var wasJudge = document.documentElement.getAttribute('data-tab') === 'judge';
+      if (key === 'judge' && !wasJudge) { lastScroll = window.scrollY || 0; }
+      document.body.classList.toggle('tab-judge', key === 'judge');
+      document.documentElement.setAttribute('data-tab', key);
+      Array.prototype.forEach.call(tabs, function (b) {
+        var on = b.getAttribute('data-tab') === key;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      stage.hidden = key !== 'judge';
+      if (key === 'judge' && !frame.getAttribute('src')) {
+        var r = recParam();
+        frame.setAttribute('src', '/judgement-trainer?embed=1' +
+          (r ? '&r=' + encodeURIComponent(r) : ''));
+      }
+      var copy = HUB_COPY[key];
+      if ($('brandTitle')) { $('brandTitle').textContent = copy.title; }
+      if ($('brandStat')) { $('brandStat').textContent = copy.stat; }
+      if ($('brandSub')) { $('brandSub').textContent = copy.sub; }
+      document.title = copy.doc;
+      try {
+        var url = new URL(location.href);
+        if (key === 'judge') { url.searchParams.set('tab', 'judge'); }
+        else { url.searchParams.delete('tab'); }
+        history.replaceState(null, '', url.pathname +
+          (url.search ? '?' + url.searchParams.toString() : ''));
+      } catch (e) {}
+      if (key === 'qg' && !keepScroll) {
+        var y = lastScroll || 0;
+        if (y) { window.requestAnimationFrame(function () { window.scrollTo(0, y); }); }
+      }
+    }
+
+    Array.prototype.forEach.call(tabs, function (b) {
+      b.addEventListener('click', function () { show(b.getAttribute('data-tab')); });
+    });
+    var m = /[?&]tab=(judge|qg)/.exec(location.search || '');
+    show(m ? m[1] : 'qg', true);
+  }
+
   /* ---------------- 初始化与全局事件 ---------------- */
   function bind() {
     $('newSessionBtn').addEventListener('click', function () { openSessionDlg(null); });
@@ -1115,6 +1187,7 @@
   }
 
   function init() {
+    initHubTabs();
     bind();
     api('/question-gym/api/meta').then(function (data) {
       S.meta = data;

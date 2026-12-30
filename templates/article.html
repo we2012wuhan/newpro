@@ -643,7 +643,7 @@ body.smart-maxed{overflow:hidden}
     <div class="mark" aria-hidden="true">文</div>
     <div class="brand-text">
       <div class="ttl">AI 文章写作</div>
-      <div class="sub">先定选题 · 再写正文 · 智能写作 · 自动配图</div>
+      <div class="sub">先定选题 · 再写正文 · 自动配图</div>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -652,10 +652,7 @@ body.smart-maxed{overflow:hidden}
           aria-selected="false" aria-controls="ideasView" data-mode="ideas" tabindex="-1">选题</button>
         <button class="mode-tab on" id="tabWrite" type="button" role="tab"
           aria-selected="true" aria-controls="writeView" data-mode="write">写作</button>
-        <button class="mode-tab" id="tabSmart" type="button" role="tab"
-          aria-selected="false" aria-controls="smartView" data-mode="smart"
-          tabindex="-1">智能写作</button>
-      </nav>
+        </nav>
       <a class="back" href="/">← <span>返回工具箱</span></a>
     </div>
   </div>
@@ -828,223 +825,7 @@ body.smart-maxed{overflow:hidden}
     <div id="wiMineWrap"></div>
   </section>
 
-  <section class="smart" id="smartView" role="tabpanel" aria-labelledby="tabSmart" hidden>
-    <aside class="smart-side">
-      <div class="smart-side-head">
-        <b>我的文档</b>
-        <div class="smart-side-actions">
-          <button class="btn mini" id="smartNew" type="button">＋ 新建</button>
-          <button class="btn mini smart-side-collapse" id="smartCollapse" type="button"
-            title="收起文档列表" aria-label="收起文档列表" aria-expanded="true">‹</button>
-        </div>
-      </div>
-      <div class="smart-doc-list" id="smartDocList" role="list">
-        <div class="smart-list-empty">正在加载…</div>
-      </div>
-      <div class="smart-side-foot" id="smartDocCount"></div>
-    </aside>
-
-    <section class="smart-main" id="smartMain" aria-label="智能写作编辑器">
-      <button class="btn mini smart-side-reopen" id="smartSideOpen" type="button"
-        title="展开文档列表" aria-label="展开文档列表" hidden>☰</button>
-      <div class="smart-empty-state" id="smartEmpty" hidden>
-        <b>还没有智能写作文档</b>
-        新建一份，开始写 Markdown；选中一段文字后，可以让 AI 润色、改写、扩写或缩写。
-        <div style="margin-top:14px">
-          <button class="btn primary" id="smartEmptyNew" type="button">新建文档</button>
-        </div>
-      </div>
-
-      <div class="smart-work" id="smartWork" hidden>
-        <div class="smart-bar">
-          <input type="text" class="smart-title" id="smartTitle" maxlength="120"
-            placeholder="未命名文档" aria-label="文档标题" autocomplete="off">
-          <span class="smart-status" id="smartSaveState" role="status"
-            aria-live="polite">已保存</span>
-          <button class="btn mini" id="smartMax" type="button"
-            title="放大编辑区到全屏" aria-pressed="false">放大</button>
-          <button class="btn mini" id="smartPreviewToggle" type="button"
-            aria-pressed="false">预览</button>
-          <button class="btn mini" id="smartExport" type="button"
-            title="把当前文档下载为 Markdown 文件">导出 MD</button>
-          <button class="btn mini" id="smartDelete" type="button">删除</button>
-        </div>
-
-        <div class="smart-tools" id="smartTools" role="toolbar" aria-label="Markdown 与 AI 工具">
-          <div class="smart-tool-group">
-            <div class="smart-h-wrap">
-              <button type="button" class="smart-h-btn" id="smartHeadingBtn"
-                title="标题级别" aria-label="标题级别" aria-haspopup="true"
-                aria-expanded="false"><span>标题</span><i>▾</i></button>
-              <div class="smart-h-pop" id="smartHeadingPop" hidden role="menu"
-                aria-label="标题级别">
-                <button type="button" data-md="h1" role="menuitem">H1<span>一级标题</span></button>
-                <button type="button" data-md="h2" role="menuitem">H2<span>二级标题</span></button>
-                <button type="button" data-md="h3" role="menuitem">H3<span>三级标题</span></button>
-                <button type="button" data-md="h4" role="menuitem">H4<span>四级标题</span></button>
-                <button type="button" data-md="h5" role="menuitem">H5<span>五级标题</span></button>
-                <button type="button" class="clear" data-md="body" role="menuitem">正文（清除标题）</button>
-              </div>
-            </div>
-            <button type="button" data-md="bold" title="加粗"><b>B</b></button>
-            <button type="button" data-md="italic" title="斜体"><i>I</i></button>
-            <button type="button" data-md="ul" title="无序列表">• 列表</button>
-            <button type="button" data-md="ol" title="有序列表">1. 列表</button>
-            <button type="button" data-md="quote" title="引用">❝</button>
-            <button type="button" data-md="code" title="行内代码">&lt;/&gt;</button>
-            <button type="button" data-md="hr" title="分隔线">—</button>
-          </div>
-          <div class="smart-color-wrap">
-            <button type="button" class="smart-color-btn" id="smartColorBtn"
-              title="文字颜色" aria-label="文字颜色" aria-haspopup="true"
-              aria-expanded="false"><span>A</span><i>▾</i></button>
-            <div class="smart-color-pop" id="smartColorPop" hidden role="menu"
-              aria-label="文字颜色">
-              <button type="button" data-color="#c0392b" style="--c:#c0392b"
-                title="红色" aria-label="红色"></button>
-              <button type="button" data-color="#d35400" style="--c:#d35400"
-                title="橙色" aria-label="橙色"></button>
-              <button type="button" data-color="#b7791f" style="--c:#b7791f"
-                title="金色" aria-label="金色"></button>
-              <button type="button" data-color="#2e7d32" style="--c:#2e7d32"
-                title="绿色" aria-label="绿色"></button>
-              <button type="button" data-color="#0f766e" style="--c:#0f766e"
-                title="青色" aria-label="青色"></button>
-              <button type="button" data-color="#2563eb" style="--c:#2563eb"
-                title="蓝色" aria-label="蓝色"></button>
-              <button type="button" data-color="#7c3aed" style="--c:#7c3aed"
-                title="紫色" aria-label="紫色"></button>
-              <button type="button" data-color="#6b7280" style="--c:#6b7280"
-                title="灰色" aria-label="灰色"></button>
-              <button type="button" class="clear" data-color=""
-                title="清除颜色">默认</button>
-            </div>
-          </div>
-          <button type="button" id="smartImageBtn" title="上传图片，也可直接粘贴截图">图片</button>
-          <input type="file" id="smartImageInput" accept="image/png,image/jpeg,image/webp,image/gif"
-            hidden>
-          <button type="button" id="smartMapBtn"
-            title="用 AI 把主题拆成思维导图：可插入大纲、插入图片，或存到导图助手">导图</button>
-          <div class="smart-tool-group ai">
-            <span class="smart-tool-label">AI</span>
-            <button type="button" data-ai="polish">润色</button>
-            <button type="button" data-ai="rewrite">改写</button>
-            <button type="button" data-ai="expand">扩写</button>
-            <button type="button" data-ai="shorten">缩写</button>
-            <button type="button" data-ai="custom">自定义</button>
-          </div>
-          <span class="smart-words" id="smartWords">0 字</span>
-        </div>
-
-        <div class="smart-custom" id="smartCustom" hidden>
-          <input type="text" id="smartCustomInput" maxlength="200"
-            placeholder="例如：改得更口语化，保留原有数字和链接" autocomplete="off">
-          <button class="btn primary mini" id="smartCustomGo" type="button">生成建议</button>
-          <button class="btn mini" id="smartCustomCancel" type="button">取消</button>
-        </div>
-
-        <div class="smart-split" id="smartSplit">
-          <div class="smart-pane smart-edit-pane">
-            <textarea id="smartEditor" class="smart-editor" spellcheck="false"
-              placeholder="开始写，或粘贴一段 Markdown。选中文字后可以用上方 AI 润色、改写、扩写或缩写。"></textarea>
-          </div>
-          <div class="smart-divider" id="smartDivider" role="separator"
-            aria-orientation="vertical" aria-label="拖动调整编辑区和预览区宽度"
-            title="拖动调整编辑区和预览区宽度" tabindex="0"></div>
-          <div class="smart-pane smart-preview-pane">
-            <div class="smart-md" id="smartPreview">
-              <p class="smart-md-empty">预览会显示在这里。</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </section>
 </main>
-
-<div class="smart-suggest" id="smartSuggest" hidden role="dialog"
-  aria-labelledby="smartSuggestTitle">
-  <div class="smart-suggest-head">
-    <b id="smartSuggestTitle">润色建议</b>
-    <span id="smartSuggestMeta"></span>
-    <button type="button" id="smartSuggestClose" aria-label="关闭建议">×</button>
-  </div>
-  <div class="smart-suggest-body">
-    <div class="smart-suggest-col">
-      <span>选中文字</span>
-      <p id="smartSuggestBefore"></p>
-    </div>
-    <div class="smart-suggest-col">
-      <span>AI 建议</span>
-      <p class="after" id="smartSuggestAfter"></p>
-    </div>
-  </div>
-  <div class="smart-suggest-note" id="smartSuggestNote"></div>
-  <div class="smart-suggest-actions">
-    <button class="btn" id="smartSuggestCancel" type="button">放弃</button>
-    <button class="btn gold" id="smartSuggestApply" type="button" disabled>替换选中</button>
-  </div>
-</div>
-
-<div class="smart-map" id="smartMap" hidden role="dialog" aria-modal="true"
-  aria-labelledby="smartMapTitle" aria-describedby="smartMapNote">
-  <div class="smart-map-card">
-    <div class="smart-map-head">
-      <b id="smartMapTitle">AI 思维导图</b>
-      <span>生成后可以插入大纲、插入图片，或存到思维导图助手</span>
-      <button type="button" id="smartMapClose" aria-label="关闭">×</button>
-    </div>
-    <div class="smart-map-body">
-      <div class="smart-map-form">
-        <label for="smartMapTopic">主题</label>
-        <input type="text" id="smartMapTopic" maxlength="800" autocomplete="off"
-          placeholder="默认用文档标题；也可以写一句想拆解的内容">
-        <div class="smart-map-row">
-          <div>
-            <label for="smartMapPurpose">用途</label>
-            <select id="smartMapPurpose">
-              <option value="writing" selected>写作大纲</option>
-              <option value="learning">学习路线</option>
-              <option value="project">项目拆解</option>
-              <option value="general">通用结构</option>
-            </select>
-          </div>
-          <div>
-            <label for="smartMapDepth">深度</label>
-            <select id="smartMapDepth">
-              <option value="brief">简要</option>
-              <option value="standard" selected>标准</option>
-              <option value="deep">深入</option>
-            </select>
-          </div>
-          <div>
-            <label for="smartMapBreadth">一级分支</label>
-            <select id="smartMapBreadth">
-              <option value="3">3</option>
-              <option value="4" selected>4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-            </select>
-          </div>
-        </div>
-        <div class="smart-map-actions">
-          <button class="btn primary" id="smartMapGenerate" type="button">生成导图</button>
-          <span class="smart-map-note" id="smartMapNote" role="status" aria-live="polite">
-            会调用一次文本模型
-          </span>
-        </div>
-      </div>
-      <div class="smart-map-preview" id="smartMapPreview">
-        <p class="smart-map-empty">生成后会在这里预览导图。</p>
-      </div>
-    </div>
-    <div class="smart-map-foot">
-      <button class="btn" id="smartMapOutline" type="button" disabled>插入大纲</button>
-      <button class="btn" id="smartMapImage" type="button" disabled>插入图片</button>
-      <button class="btn" id="smartMapSave" type="button" disabled>存到导图助手</button>
-    </div>
-  </div>
-</div>
 
 <button class="hist-reopen" id="histReopen" type="button" aria-controls="historyList">
   最近文章
@@ -1086,7 +867,6 @@ body.smart-maxed{overflow:hidden}
 <div class="status" id="status" role="status" aria-live="polite"></div>
 <script type="module" src="/static/article.js"></script>
 <script type="module" src="/static/article-ideas.js"></script>
-<script type="module" src="/static/article-smart.js"></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
