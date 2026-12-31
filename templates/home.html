@@ -465,9 +465,9 @@ body.is-dragging .tool:not(.dragging){transition:none}
   <div class="quotes" id="quotes" aria-label="每日名言"></div>
   <aside class="qside q-l" aria-label="名言（左）"><div class="q-card" id="qSideL"></div></aside>
   <aside class="qside q-r" aria-label="名言（右）"><div class="q-card" id="qSideR"></div></aside>
-  <div class="ycd" id="ycd" aria-label="2026 年倒计时">
+  <div class="ycd" id="ycd" aria-label="2027 年倒计时">
     <div class="ycd-top">
-      <span class="ycd-year">2026</span>
+      <span class="ycd-year" id="ycdYear">2027</span>
       <span class="ycd-days" id="ycdDays">还剩 <b>—</b> 天</span>
     </div>
     <div class="ycd-meta">
@@ -1436,16 +1436,20 @@ reload().catch(function(){ /* 接口不通就先用 HTML 默认值撑着，改�
 <script>
 (function(){
 'use strict';
-// 左上角那行倒计时：还没到 YEAR 年就倒数到 1 月 1 日，到了就显示这一年还剩多少。
-var YEAR = 2026;
+// 左上角那行倒计时：按当前年份自动更新，显示这一年还剩多少。
+var YEAR = new Date().getFullYear();
 var start = new Date(YEAR, 0, 1, 0, 0, 0);
 var end = new Date(YEAR + 1, 0, 1, 0, 0, 0);
 var total = end - start;
+var $year = document.getElementById("ycdYear");
+var $ycd = document.getElementById("ycd");
 var $days = document.getElementById("ycdDays");
 var $clock = document.getElementById("ycdClock");
 var $bar = document.getElementById("ycdBar");
 var $pct = document.getElementById("ycdPct");
 if(!$days || !$clock || !$bar || !$pct){ return; }
+if($year){ $year.textContent = YEAR; }
+if($ycd){ $ycd.setAttribute("aria-label", YEAR + " 年倒计时"); }
 
 function pad(n){ return (n < 10 ? "0" : "") + n; }
 function hms(ms){
