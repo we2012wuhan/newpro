@@ -27,7 +27,7 @@ HISTORY_NAMES = {
     'reading-practice': '读书落地', 'kolb': '库博学习圈',
     'goal-split': '目标拆解器', 'focus': '专注台', 'writing-ideas': '写作选题',
     'ocr': 'OCR 图片识别', 'study-assistant': '思维导图助手', 'ai-chart': 'AI 生成图表',
-    'opc': 'OPC 资讯', 'video-download': '视频下载', 'video-gen': 'AI 文生视频',
+    'opc': 'OPC 资讯', 'video-download': '视频下载', 'video-gen': '视频制作',
     'ask-hub': '提问三件套',
     'design-assistant': '页面设计助手', '3d-lab': '3D 小作品实验室',
     'design-sense': '懂点设计', 'beat-em-up': '夜巷清场',

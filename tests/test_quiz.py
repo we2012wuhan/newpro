@@ -284,7 +284,7 @@ class GeneratedApiTest(_EnvCase):
                       (Path(_BASE) / 'templates' / 'quiz.html').read_text(encoding='utf-8'))
         script = (Path(_BASE) / 'static' / 'quiz.js').read_text(encoding='utf-8')
         self.assertIn('tb_quiz_animation_brief', script)
-        self.assertIn('/animation?from=quiz&auto=1', script)
+        self.assertIn('/video-gen?tab=animation&from=quiz&auto=1', script)
         self.assertIn('makeWrongAnimation', script)
         self.assertIn('quizAnimationText', script)
         self.assertIn("style: 'whiteboard'", script)

@@ -7,6 +7,9 @@
 <title>视频小工具</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<script>/* 被 /video-gen?tab=tools 用 iframe 嵌进来时（?embed=1）：外层已经有标题栏和背景了，
+   这里就藏掉自己的顶栏、也不再铺一层粒子，免得两层叠在一起又丑又费电。 */
+try{if(/[?&]embed=1/.test(location.search)){document.documentElement.setAttribute('data-embed','1');window.TB_NO_FX=true;}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
@@ -244,6 +247,12 @@ input[type=number]:focus,input[type=text]:focus,select:focus{border-color:var(--
   .status,.progress .bar i,.up-progress .bar i{transition:none}
   .kind-form{animation:none}
 }
+/* 被 /video-gen 合并页用 iframe 嵌进来（?embed=1）：藏掉自己的顶栏 + 透明背景，跟外层无缝 */
+html[data-embed]{background:transparent}
+html[data-embed] body{background:transparent}
+html[data-embed] .topbar{display:none}
+html[data-embed] .wrap{padding-top:14px}
+html[data-embed] .panel,html[data-embed] .history-card{top:14px;max-height:calc(100vh - 28px)}
 </style>
 <script src="/static/quick-ai.js?v=3" defer></script>
 <script src="/static/fish-mascot.js?v=4" defer></script>

@@ -1413,7 +1413,7 @@ class DocsApiTest(_ApiCase):
         self.assertIn('function fetchNodeAnimScript', js)
         self.assertIn('tb_kb_animation_brief', js)
         self.assertIn('/node-animation', js)
-        self.assertIn('/animation?from=kb&auto=1', js)
+        self.assertIn('/video-gen?tab=animation&from=kb&auto=1', js)
         self.assertIn('kbAnimMask', js)
         self.assertIn('kbAnimScriptInput', js)
         self.assertIn('/ask-helper', js)

@@ -446,7 +446,8 @@ class ApiTest(_EnvCase):
                       'id="voiceSel"', 'id="exportBtn"', 'id="quizHint"',
                       '/static/animation/app.js', '/static/animation/renderer.js',
                       '/static/theme.js', 'tb-mount',
-                      '/static/voice-nav.js?v=1', '/static/asr.js'):
+                      '/static/voice-nav.js?v=1', '/static/asr.js',
+                      'data-embed', 'TB_NO_FX', '?embed=1'):
             self.assertIn(token, html)
 
     def test_quiz_handoff_wiring(self):
@@ -465,13 +466,19 @@ class RegistryTest(unittest.TestCase):
     def test_registries_and_home_card(self):
         self.assertEqual(overview.TOOL_META['animation']['name'], '动画制作')
         self.assertTrue(overview.TOOL_META['animation']['deep'])
+        self.assertEqual(overview.TOOL_META['animation']['href'], '/video-gen?tab=animation')
         self.assertEqual(awareness.HISTORY_NAMES['animation'], '动画制作')
-        self.assertTrue(any(tool['path'] == '/animation'
-                            for tool in voice_nav.TOOLS))
+        paths = [tool['path'] for tool in voice_nav.TOOLS]
+        self.assertIn('/video-gen?tab=animation', paths)
+        self.assertIn('/video-gen?tab=tools', paths)
+        self.assertIn('/video-gen', paths)
         home = (Path(_BASE) / 'templates' / 'home.html').read_text(
             encoding='utf-8')
-        self.assertIn('href="/animation"', home)
+        self.assertIn('href="/video-gen"', home)
+        self.assertIn('视频制作', home)
         self.assertIn('动画制作', home)
+        self.assertNotIn('href="/animation"', home)
+        self.assertNotIn('href="/video-tools"', home)
 
 
 if __name__ == '__main__':

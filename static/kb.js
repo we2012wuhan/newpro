@@ -2897,7 +2897,7 @@
     }
     a.going = true;
     syncNodeAnimUI();
-    window.location.href = '/animation?from=kb&auto=1';
+    window.location.href = '/video-gen?tab=animation&from=kb&auto=1';
   }
 
   function renderNodeAnim() {

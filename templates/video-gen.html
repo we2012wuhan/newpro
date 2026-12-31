@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#111827">
-<title>AI 文生视频</title>
+<title>视频制作</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
@@ -232,6 +232,27 @@ select{cursor:pointer}
 .empty-box{padding:22px;border:1px dashed var(--line);border-radius:13px;background:var(--field);
   text-align:center;font-size:12px;color:var(--muted)}
 .foot{margin:20px 0 0;font-size:11px;color:var(--muted);line-height:1.8;text-align:center}
+/* ---------------- 合并页页签：AI 文生视频 / 视频小工具 / 动画制作 ---------------- */
+.hub-tabs{display:inline-flex;gap:3px;padding:3px;margin:0;max-width:100%;border:1px solid var(--line);
+  border-radius:12px;background:var(--field)}
+.hub-tab{border:0;background:transparent;color:var(--muted);border-radius:9px;padding:6px 12px;
+  font-size:12.5px;line-height:1.2;cursor:pointer;min-height:32px;white-space:nowrap;font-weight:600}
+.hub-tab:hover{color:var(--ink)}
+.hub-tab.on{background:var(--card);color:var(--acc);font-weight:700;box-shadow:0 1px 4px rgba(20,25,40,.12)}
+html[data-tab="tools"],html[data-tab="animation"]{height:100%;overflow:hidden}
+html[data-tab="tools"] body,html[data-tab="animation"] body{height:100%;overflow:hidden;display:flex;
+  flex-direction:column;background-image:none}
+html[data-tab="tools"] #vgenView,html[data-tab="animation"] #vgenView{display:none}
+html[data-tab="tools"] .vgen-only,html[data-tab="animation"] .vgen-only{display:none!important}
+html[data-tab="tools"] .topbar,html[data-tab="animation"] .topbar{flex:0 0 auto}
+/* 外壳配色向 iframe 里的页面看齐，iframe 透明背景就能无缝接上 */
+html[data-tab="tools"],html[data-tab="tools"] body{background:#f6f3ea}
+html[data-theme="dark"][data-tab="tools"],html[data-theme="dark"][data-tab="tools"] body{background:#0e1415}
+html[data-tab="animation"],html[data-tab="animation"] body{background:#f4f6fb}
+html[data-theme="dark"][data-tab="animation"],html[data-theme="dark"][data-tab="animation"] body{background:#0a0f1e}
+.stage{flex:1 1 auto;min-height:0;width:100%;display:flex}
+.stage[hidden]{display:none}
+.stage-frame{flex:1 1 auto;width:100%;height:100%;border:0;display:block;background:transparent}
 .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,15px);z-index:80;
   background:var(--ink);color:var(--bg);border-radius:999px;padding:8px 16px;font-size:12.5px;
   opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:86vw;text-align:center}
@@ -244,7 +265,12 @@ select{cursor:pointer}
 @media (max-width:860px){
   .layout{grid-template-columns:1fr}
   .form-card,.guide-card{position:static;max-height:none}
-  .topbar-in{padding:10px 14px}
+  .topbar-in{padding:10px 14px;flex-wrap:wrap;row-gap:8px}
+  .top-actions{flex:1 1 100%;justify-content:flex-start;flex-wrap:wrap}
+  .top-actions .hub-tabs{order:10;flex:1 1 100%;display:flex}
+  .hub-tab{flex:1 1 0;padding:6px 8px}
+  .top-actions .back{margin-left:auto}
+  .top-actions .quota-pill{display:none}
   .wrap{padding:16px 14px 40px}
   .hide-sm{display:none}
   .viewer-card{min-height:360px}
@@ -253,24 +279,29 @@ select{cursor:pointer}
 }
 </style>
 </head>
-<body>
+<body data-tab="vgen">
 <header class="topbar">
   <div class="topbar-in">
     <div class="mark" aria-hidden="true">🎥</div>
     <div class="brand-text">
-      <div class="ttl">AI 文生视频</div>
-      <div class="sub hide-sm">Seedance 2.5 Flash · 提示词导演台</div>
+      <div class="ttl">视频制作</div>
+      <div class="sub hide-sm">AI 文生视频 · 视频小工具 · 动画制作</div>
     </div>
     <div class="top-actions">
-      <div class="quota-pill" id="quotaPill" title="每日视频额度">今日 -- / -- 秒</div>
-      <button class="top-link" id="historyJump" type="button">历史</button>
+      <nav class="hub-tabs" id="hubTabs" role="tablist" aria-label="切换工具">
+        <button class="hub-tab on" type="button" role="tab" aria-selected="true" data-tab="vgen">AI 文生视频</button>
+        <button class="hub-tab" type="button" role="tab" aria-selected="false" data-tab="tools">视频小工具</button>
+        <button class="hub-tab" type="button" role="tab" aria-selected="false" data-tab="animation">动画制作</button>
+      </nav>
+      <div class="quota-pill vgen-only" id="quotaPill" title="每日视频额度">今日 -- / -- 秒</div>
+      <button class="top-link vgen-only" id="historyJump" type="button">历史</button>
       <div class="tb-mount"></div>
       <a class="back" href="/">← 返回工具箱</a>
     </div>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="vgenView">
   <section class="hero">
     <div>
       <h1>文生视频<span class="tag">Seedance</span></h1>
@@ -528,6 +559,14 @@ select{cursor:pointer}
   <p class="foot">视频由火山方舟 Seedance 生成并保存到本站；生成链接约 24 小时有效，所以成功后会自动转存。请勿上传或生成侵权、违法内容。</p>
 </main>
 
+<!-- 视频小工具 / 动画制作：各自整页装在 iframe 里（配色与 DOM id 不一样，拼一起会互相污染） -->
+<section class="stage" id="toolsStage" hidden>
+  <iframe class="stage-frame" id="toolsFrame" title="视频小工具"></iframe>
+</section>
+<section class="stage" id="animationStage" hidden>
+  <iframe class="stage-frame" id="animationFrame" title="动画制作"></iframe>
+</section>
+
 <div class="toast" id="videoGenToast" role="status" aria-live="polite"></div>
 
 <script src="/static/quick-ai.js?v=3" defer></script>
@@ -536,6 +575,7 @@ select{cursor:pointer}
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
+<script src="/static/video-hub.js?v=1" defer></script>
 <script type="module" src="/static/video-gen.js?v=1"></script>
 </body>
 </html>

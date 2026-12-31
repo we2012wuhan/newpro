@@ -8,6 +8,9 @@
 <title>动画制作</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<script>/* 被 /video-gen?tab=animation 用 iframe 嵌进来时（?embed=1）：外层已经有标题栏和背景了，
+   这里就藏掉自己的顶栏、也不再铺一层粒子，免得两层叠在一起又丑又费电。 */
+try{if(/[?&]embed=1/.test(location.search)){document.documentElement.setAttribute('data-embed','1');window.TB_NO_FX=true;}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
@@ -161,6 +164,13 @@ select{width:100%;border:1px solid var(--line);border-radius:10px;background:var
   .stage.portrait{max-width:calc(62vh * 9 / 16)}
   .history{padding:0 14px}
 }
+/* 被 /video-gen 合并页用 iframe 嵌进来（?embed=1）：藏掉自己的顶栏 + 透明背景，跟外层无缝 */
+html[data-embed]{background:transparent}
+html[data-embed] body{background:transparent}
+html[data-embed] .topbar{display:none}
+html[data-embed] .wrap{margin-top:14px}
+html[data-embed] .composer{top:14px}
+html[data-embed] .history{margin-top:14px}
 </style>
 </head>
 <body>

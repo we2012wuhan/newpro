@@ -921,7 +921,7 @@
       }
       btn.disabled = true;
       btn.textContent = '正在准备…';
-      location.href = '/animation?from=quiz&auto=1';
+      location.href = '/video-gen?tab=animation&from=quiz&auto=1';
     });
     return btn;
   }
