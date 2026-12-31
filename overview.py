@@ -53,7 +53,6 @@ TOOL_META = {
     # /trip 现在只展示我的地点，旧行程记录仍可汇总，但没有可回看的单条页面。
     'trip': {'name': '出行攻略（旧）', 'ico': '🗺️', 'href': '/trip', 'deep': False},
     '3d-lab': {'name': '3D 小作品实验室', 'ico': '🧊', 'href': '/3d-lab', 'deep': False},
-    'sleep': {'name': '睡前打烊', 'ico': '🌙', 'href': '/sleep', 'deep': False},
     'article': {'name': 'AI 文章写作', 'ico': '📝', 'href': '/article', 'deep': False},
     'video-tools': {'name': '视频小工具', 'ico': '🎬', 'href': '/video-tools', 'deep': False},
     'content-lab': {'name': '内容实验室', 'ico': '🧭', 'href': '/content-lab', 'deep': False},
@@ -166,9 +165,6 @@ def _excerpt(tool: str, payload: dict) -> str:
                 len(params.get('outline') or []), len(params.get('holes') or []))
         size = ' × '.join(str(params.get(k)) for k in ('width', 'depth', 'height') if params.get(k))
         return model + (('：' + size + ' mm') if size else '')
-    if tool == 'sleep':
-        return (_text(payload.get('audio_title')) or '我的音频') + \
-            ' · %s 分钟' % (payload.get('duration') or 30)
     if tool == 'article':
         return _text(payload.get('title')) or _text(payload.get('summary')) \
             or _text(payload.get('topic'))
@@ -450,11 +446,6 @@ def _detail(tool: str, payload: dict) -> list:
         ):
             if params.get(key) is not None:
                 add(label, params.get(key), 20)
-    elif tool == 'sleep':
-        add('音频', payload.get('audio_title') or '我的音频', 40)
-        add('播放时长', payload.get('duration'), 8)
-        add('淡出', payload.get('fade'), 8)
-        add('音量', payload.get('volume'), 8)
     elif tool == 'web-search':
         add('问题', payload.get('query'))
         add('模式', '深度' if payload.get('mode') == 'deep' else '快速', 8)
@@ -546,6 +537,10 @@ def _detail(tool: str, payload: dict) -> list:
             'p0': 'P0（紧急）', 'p1': 'P1（高）', 'p2': 'P2（中）', 'p3': 'P3（低）',
             'high': 'P1（高）', 'normal': 'P2（中）', 'low': 'P3（低）',
         }.get(payload.get('priority')), 8)
+        add('难度', {
+            'easy': '简单', 'medium': '中等', 'hard': '困难',
+            '简单': '简单', '中等': '中等', '困难': '困难',
+        }.get(payload.get('difficulty')), 8)
         add('截止', payload.get('due'), 20)
         add('备注', payload.get('note'))
         add('更新时间', payload.get('updatedAt'), 20)

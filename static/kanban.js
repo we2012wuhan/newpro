@@ -13,6 +13,7 @@
   var fNote = document.getElementById('fNote');
   var fStatus = document.getElementById('fStatus');
   var fPriority = document.getElementById('fPriority');
+  var fDifficulty = document.getElementById('fDifficulty');
   var fDue = document.getElementById('fDue');
   var fErr = document.getElementById('fErr');
   var editorDay = document.getElementById('editorDay');
@@ -53,6 +54,7 @@
   ];
   var meta = {
     statuses: [], priorities: [], defaultPriority: 'p2',
+    difficulties: [], defaultDifficulty: 'medium',
     titleMax: 120, noteMax: 1000, limit: 500,
     categories: [], catColors: [], catNameMax: 12, catMax: 20
   };
@@ -152,6 +154,13 @@
     var rank = {};
     for (var i = 0; i < list.length; i++) { rank[list[i].k] = i; }
     return rank;
+  }
+
+  function difficultyLabel(key) {
+    for (var i = 0; i < meta.difficulties.length; i++) {
+      if (meta.difficulties[i].k === key) { return meta.difficulties[i].n; }
+    }
+    return '';
   }
 
   function catColors() {
@@ -415,6 +424,14 @@
       pchip.title = '优先级：' + pl + (pd ? '（' + pd + '）' : '');
       metaRow.appendChild(pchip);
     }
+    if (task.difficulty) {
+      var dl = difficultyLabel(task.difficulty);
+      if (dl) {
+        var dchip = metaChip('难度 ' + dl, 'diff-' + task.difficulty);
+        dchip.title = '难度：' + dl;
+        metaRow.appendChild(dchip);
+      }
+    }
     if (task.due) {
       var late = task.status !== 'done' && task.due < todayStr();
       var chip = document.createElement('span');
@@ -623,7 +640,10 @@
     row.draggable = true;
     row.dataset.id = String(task.id);
     row.title = task.title + ' · ' + labelOf(task.status) + ' · ' +
-      priorityLabel(task.priority) + (cat ? ' · 分类：' + cat.n : '') +
+      priorityLabel(task.priority) +
+      (task.difficulty && difficultyLabel(task.difficulty)
+        ? ' · 难度：' + difficultyLabel(task.difficulty) : '') +
+      (cat ? ' · 分类：' + cat.n : '') +
       (task.due ? ' · 截止 ' + task.due : '');
     row.setAttribute('aria-label', '编辑任务：' + task.title);
 
@@ -815,6 +835,23 @@
       empty.textContent = '还没有分类';
       monthLegend.appendChild(empty);
     }
+    var monthList = monthTasks();
+    var doneCount = 0;
+    for (var mi = 0; mi < monthList.length; mi++) {
+      if (monthList[mi].status === 'done') { doneCount += 1; }
+    }
+    var stats = document.createElement('span');
+    stats.className = 'legend-stats';
+    stats.title = '当前查看月份的任务完成情况';
+    var doneStat = document.createElement('span');
+    doneStat.className = 'legend-stat done';
+    doneStat.textContent = '已完成 ' + doneCount;
+    var todoStat = document.createElement('span');
+    todoStat.className = 'legend-stat todo';
+    todoStat.textContent = '未完成 ' + (monthList.length - doneCount);
+    stats.appendChild(doneStat);
+    stats.appendChild(todoStat);
+    monthLegend.appendChild(stats);
     var mgr = document.createElement('button');
     mgr.type = 'button';
     mgr.className = 'legend-mgr';
@@ -913,6 +950,13 @@
       opt.textContent = item.d ? item.n + ' · ' + item.d : item.n;
       fPriority.appendChild(opt);
     });
+    fDifficulty.textContent = '';
+    meta.difficulties.forEach(function (item) {
+      var opt = document.createElement('option');
+      opt.value = item.k;
+      opt.textContent = item.n;
+      fDifficulty.appendChild(opt);
+    });
   }
 
   function makeCatOption(key, name, color, on) {
@@ -938,8 +982,15 @@
   function renderCatPicker() {
     if (!fCatPicker) { return; }
     if (editCat && !catByKey(editCat)) { editCat = ''; }
+    var isNew = !editing;
+    // 新建任务默认选中第一个分类，不提供「未分类」；编辑已有任务仍可保留 / 切回未分类
+    if (isNew && !editCat && meta.categories.length) {
+      editCat = meta.categories[0].k;
+    }
     fCatPicker.textContent = '';
-    fCatPicker.appendChild(makeCatOption('', '未分类', 'gray', editCat === ''));
+    if (!isNew || !meta.categories.length) {
+      fCatPicker.appendChild(makeCatOption('', '未分类', 'gray', editCat === ''));
+    }
     meta.categories.forEach(function (cat) {
       fCatPicker.appendChild(makeCatOption(cat.k, cat.n, cat.c, editCat === cat.k));
     });
@@ -1119,6 +1170,9 @@
     fNote.value = task ? (task.note || '') : '';
     fStatus.value = task ? task.status : (presetStatus || 'todo');
     fPriority.value = task ? task.priority : (meta.defaultPriority || 'p2');
+    fDifficulty.value = task
+      ? (task.difficulty || meta.defaultDifficulty || 'medium')
+      : (meta.defaultDifficulty || 'medium');
     fDue.value = task ? (task.due || '') : '';
     editCat = task ? (task.cat || '') : '';
     renderCatPicker();
@@ -1182,6 +1236,8 @@
     meta.statuses = Array.isArray(data.statuses) ? data.statuses : [];
     meta.priorities = Array.isArray(data.priorities) ? data.priorities : [];
     meta.defaultPriority = data.defaultPriority || 'p2';
+    meta.difficulties = Array.isArray(data.difficulties) ? data.difficulties : [];
+    meta.defaultDifficulty = data.defaultDifficulty || 'medium';
     meta.titleMax = data.titleMax || 120;
     meta.noteMax = data.noteMax || 1000;
     meta.limit = data.limit || 500;
@@ -1283,6 +1339,7 @@
       note: fNote.value,
       status: fStatus.value,
       priority: fPriority.value,
+      difficulty: fDifficulty.value,
       cat: editCat,
       due: fDue.value || ''
     };

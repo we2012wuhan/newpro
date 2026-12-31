@@ -30,7 +30,7 @@ HISTORY_NAMES = {
     'opc': 'OPC 资讯', 'video-download': '视频下载', 'video-gen': 'AI 文生视频',
     'ask-hub': '提问三件套',
     'design-assistant': '页面设计助手', '3d-lab': '3D 小作品实验室',
-    'design-sense': '懂点设计', 'sleep': '睡前打烊', 'beat-em-up': '夜巷清场',
+    'design-sense': '懂点设计', 'beat-em-up': '夜巷清场',
     'video-tools': '视频小工具', 'content-lab': '内容实验室',
     'animation': '动画制作',
     'watch-judge': '观看判断',
@@ -68,7 +68,6 @@ QUESTIONS = {
     '/design-assistant': '这周拆过的产品想法，哪个假设最值得先用最小原型验证？',
     '/design-sense': '这周学到的哪个设计原则，已经真正用在页面上了？',
     '/3d-lab': '这周生成的 3D 小作品，哪一个最值得真正打印出来？',
-    '/sleep': '这周哪一晚最容易放松下来，当时做对了什么？',
     '/beat-em-up': '这周哪一局最接近翻盘，你当时改变了什么打法？',
     '/trip': '这周排的那条路线，真正走下来和计划差在哪？',
 }

@@ -114,10 +114,6 @@ app.include_router(design_sense_router)
 from parametric_3d import router as parametric_3d_router  # noqa: E402
 app.include_router(parametric_3d_router)
 
-# 睡前打烊：只播放用户上传的音频，声音预设存 SQLite。
-from sleep_tool import router as sleep_tool_router  # noqa: E402
-app.include_router(sleep_tool_router)
-
 # 图片工坊：压缩到目标大小 / 裁剪 / 宫格切图。
 # 图片只在浏览器里处理，不会上传；SQLite 只存「怎么处理」的参数方案。
 from image_studio import router as image_studio_router  # noqa: E402

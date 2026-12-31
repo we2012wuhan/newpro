@@ -58,13 +58,12 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `article_editor.py` | 智能写作独立页（`/smart-writing`）与文档接口；Markdown 文档存 SQLite `article_docs`，按账号隔离，`rev` 乐观锁防覆盖；文档图片存 `data/article_images/`，按账号和文档隔离，只收按文件头识别的位图；AI 选区改写走非流式文本模型，结果只作建议返回，确认后由前端写回并正常保存；不做文件导入导出、公式、Mermaid 或协作 |
 | `video_tools.py` | 视频小工具页面与任务队列；复用 `imageio-ffmpeg` 自带的 ffmpeg（不新增依赖），上传一次后可截取 / 转 GIF / 提取音频 / 抽帧 / 九宫格 / 压缩；素材入 `video_uploads`，任务入 `video_jobs`，额度入 `video_usage`，文件落在数据卷 `generated/video/`，按用户哈希、素材和任务目录隔离并定期清理；所有 ffmpeg 参数都由白名单字段拼成 argv 列表 |
 | `quiz.py` | 出题小工具页面、出题提示词、题目校验和本地判分；题目、答案、解析和作答记录写 `history` 表（`tool='quiz'`），下发给页面前裁掉答案；客观题由服务端比对，不二次调用模型 |
-| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口，点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
+| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、难度（简单 / 中等 / 困难，默认中等，`difficulty` 存 `easy/medium/hard`，不参与排序）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，新建任务默认选第一个分类、不提供「未分类」，编辑已有任务时仍保留「未分类」选项，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口和当前查看月份的完成统计（已完成 / 未完成数量），点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
 | `pm.py` | 项目管理页面与接口（PMBOK 第六版轻量工作台，第一期试水）；项目章程存 `pm_projects.payload`，WBS / 风险 / 问题变更 / 复盘分别存 `pm_wbs` / `pm_risks` / `pm_issues` / `pm_lessons` 独立表，全部按登录账号隔离并随项目级联删除；WBS 父节点进度按叶子工作包工时加权汇总（全为 0 工时时取平均），工时累加；风险按 `probability × impact` 服务端算分与等级（≥15 高、8–14 中、≤7 低）；暂不关联任务看板与专注台 |
 | `daily_notes.py` | 每日笔记页面与接口；按天记录文字 / 标签 / 图片，图片流式写入数据卷 `notes/`，元数据入 `daily_notes` / `daily_note_images`；图片按账号哈希和笔记 ID 隔离，只认文件头白名单，登录后才能读取；不做自动过期；左栏底部提供 `GET /notes/api/throwback` 给「往年今日 / 随机旧笔记」卡片（只读查询，按账号隔离）；另挂日 / 周 / 月 AI 分析接口，以及首页的「今天写点什么」本地提示轮换（纯前端，不落库） |
 | `notes_analysis.py` | 笔记分析业务层：服务端先算确定性统计，再按重要程度挑正文（月按周汇总）交给模型；按标签 / 关键词从更早记录中挑关联候选；输出含做得好的地方、不足、怎么改进、下一步计划和历史关联；支持当天未结束的阶段性分析（`partial` / `as_of`）；发送前遮挡明显的密钥 / 密码、手机号、证件号和邮箱；结果做 JSON 校验 / 降级，按 `input_hash`（当前 + 历史候选）缓存在 `note_analyses`，生成次数记 `note_analysis_usage`；图片只统计数量，不读取内容 |
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
-| `sleep_tool.py` | 睡前声音预设与数据卷永久音频；只播放用户上传的音频 |
 | `beat_em_up.py` | 原创 Canvas 2D 横版清版格斗页面 |
 | `third_party/thousand-town/` | 第三方静态作品「千人小镇」；`main.py` 以 `StaticFiles(html=True)` 挂在 `/thousand-town`，位于 `/static` 之外以继续受 `LoginGate` 保护；纯静态、无 Python 依赖，许可证与改动见目录内 `ATTRIBUTION.md` |
 | `realtime_voice.py` | 豆包端到端实时语音代理 |
@@ -89,7 +88,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `quick_ai.py` | 全站 AI 助手的多轮对话、划词问答、复盘 / 训练 / 计划场景与长期记忆接口 |
 | `ai_memory.py` | 跨会话长期记忆：中文二元组检索、按相关度 + 新近度挑选、手动「记住」解析、后台自动提取；只依赖 `storage` / `model_config` |
 | `activity_digest.py` | 把当前账号最近 7 / 14 / 30 天的足迹和历史记录压成复盘摘要；只读、限长、不碰完整 payload |
-| `web_search.py` | IQS 联网检索、文档解析与图片 OCR 附件、来源总结、研究历史和继续追问 |
+| `web_search.py` | 联网搜索聊天页：会话 CRUD（`ws_sessions` / `ws_messages`）+ `/web-search/api/chat` 三态 SSE（只聊 / 只搜 / 边聊边搜）、IQS 联网检索与 RedFox 视频热点、文档解析与图片 OCR 附件、来源总结；旧的 `/api/search`、`/api/followup`、`/api/records` 保留兼容 |
 | `voice_nav.py` | 全站语音打开工具；前端公共件为 `static/voice-nav.js` |
 | `awareness.py` | 使用足迹、通知待办和本周觉察 |
 | `home_cats.py` | 首页工具分类和归属 |
@@ -102,13 +101,14 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/particles.js` | 背景粒子效果 |
 | `static/auth-guard.js` | 会话过期自动跳登录 |
 | `static/history-panel.js` | 历史搜索、分页、收起/展开 |
+| `static/markdown.js` | 公共 Markdown 渲染器（`window.TBMarkdown.render`）：纯 DOM API 生成，支持标题 / 加粗 / 斜体 / 删除线 / 行内代码 / 代码块 / 列表 / 引用 / 分隔线 / 链接 / 表格 / 图片占位，`options.cite(n)` 可把 `[n]` 换成引用标记；未闭合标记按原文显示 |
 | `static/export-md.js` | Markdown 导出和复制 |
 | `static/voice.js` | 服务端 TTS 朗读 |
 | `static/asr.js` | 浏览器录音和服务端语音识别；同页多个麦克风时点哪个用哪个的回调 |
 | `static/voice-nav.js` | 全站语音切换工具：自动挂到各页顶部，识别一句话后调用 `/api/voice-nav` 打开工具 |
 | `static/quick-ai.js` | AI 助手：常驻入口（✦ 圆球）与划词浮标只在首页显示，其他页面保留 `TBQuickAI.open()` 接口；多轮对话、自由 / 复盘 / 训练 / 计划场景、会话历史、长期记忆面板 |
 | `static/fish-mascot.js` | 大肥鱼精灵（目前全站暂时隐藏，`HIDDEN_EVERYWHERE = true`）：恢复后提供 PNG 三视图、呼吸/眨眼/眼神跟随、点击弹出动作面板（吐泡泡/贴贴/转圈圈/睡觉觉/喷水，纯 CSS 粒子）、右键弹出菜单「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；可拖动到任意位置并用 localStorage 记住，双击复位，落点避开 AI 入口 |
-| `static/web-search.js` | 联网搜索页交互和 SSE 渲染 |
+| `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 + 搜索双开关（默认只开聊天）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
 | `static/media.js` | 影音库交互：目录 / 搜索 / 收藏 / 最近、音频续播与视频弹窗、进度保存 |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |

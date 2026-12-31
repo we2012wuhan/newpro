@@ -1052,6 +1052,31 @@ SCHEMA = (
     )
     """,
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_kanban_cats_key ON kanban_cats(user, ckey)",
+    # ---- 联网搜索（/web-search）：聊天 / 搜索会话与消息 ----
+    """
+    CREATE TABLE IF NOT EXISTS ws_sessions(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        title      TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_ws_sessions_user "
+    "ON ws_sessions(user, updated_at DESC, id DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS ws_messages(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        session_id INTEGER NOT NULL REFERENCES ws_sessions(id) ON DELETE CASCADE,
+        role       TEXT NOT NULL,
+        content    TEXT NOT NULL DEFAULT '',
+        meta       TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_ws_messages_session "
+    "ON ws_messages(session_id, user, id)",
 )
 
 

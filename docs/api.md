@@ -92,13 +92,6 @@
 | GET | `/3d-lab/api/designs` | 读取参数化 3D 方案 |
 | POST | `/3d-lab/api/designs` | 保存参数化 3D 方案 |
 | DELETE | `/3d-lab/api/designs/{id}` | 删除参数化 3D 方案 |
-| GET | `/sleep/api/presets` | 读取睡前声音预设 |
-| POST | `/sleep/api/presets` | 保存睡前声音预设 |
-| DELETE | `/sleep/api/presets/{id}` | 删除睡前声音预设 |
-| GET | `/sleep/api/audio` | 读取永久音频列表 |
-| POST | `/sleep/api/audio` | 上传永久音频 |
-| GET | `/sleep/api/audio/{id}` | 流式播放永久音频 |
-| DELETE | `/sleep/api/audio/{id}` | 删除未被预设引用的永久音频 |
 | GET | `/image-studio/api/presets` | 读取图片处理方案（只含参数） |
 | GET | `/image-studio/api/presets/{id}` | 读取单条图片处理方案，供 `?r=<id>` 深链 |
 | POST | `/image-studio/api/presets` | 保存图片处理方案 |
@@ -176,9 +169,9 @@
 | POST | `/quiz/api/fav/toggle` | `{quizId, index}` 切换收藏状态，返回 `{fav:true\|false}`；原题删除后可从错题快照继续切换；找不到题 `404` |
 | DELETE | `/quiz/api/fav/{id}` | 取消一条收藏；跨账号 `404` |
 | POST | `/quiz/api/analysis-brief` | `{sources: both\|wrong\|fav, days: 0\|30\|90, keyword?, purpose: review\|knowledge\|plan}`，合并当前账号的错题和收藏并按 `(quizId, index)` 去重，做时间 / 关键词筛选后返回确定性统计（来源数、重叠数、题型、考点、试卷分布、时间跨度）、代表题目和不超过 6000 字的 `digest`；`digest` 明确标注「当前遗留错题不是历史错误率」，可直接作为 `/article` 的参考资料；参数范围不合法 `400`，存储不可用 `503` |
-| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、标题 / 备注长度上限和 500 条上限；还返回 `categories`（内置 + 自定义分类 `[{k,n,c}]`，`c` 是色板 key）、`catColors`（可选色板）、`catNameMax=12`、`catMax=20`；日视图按 `day` 过滤成当天看板，月视图在前端按 `day` 前缀（`YYYY-MM`）分月铺成月历，不另设接口 |
-| POST | `/kanban/api/tasks` | `{title, note, status, priority, cat, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；优先级不传默认 `p2`，代码不区分大小写，旧的 `high / normal / low` 分别归一为 `p1 / p2 / p3`；`cat` 不传或空字符串为未分类，非空必须是当前账号已有分类 key；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 分类 / 日期不合法 `400`，任务已满 `409` |
-| PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, cat?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；优先级同样接受 `p0`~`p3`（及旧别名）；`cat` 清空字符串表示取消分类，未知分类 `400`；跨账号 `404` |
+| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、难度键名（`difficulties: [{k,n}]`，`easy` 简单 / `medium` 中等 / `hard` 困难，默认 `defaultDifficulty=medium`）、标题 / 备注长度上限和 500 条上限；还返回 `categories`（内置 + 自定义分类 `[{k,n,c}]`，`c` 是色板 key）、`catColors`（可选色板）、`catNameMax=12`、`catMax=20`；日视图按 `day` 过滤成当天看板，月视图在前端按 `day` 前缀（`YYYY-MM`）分月铺成月历，不另设接口 |
+| POST | `/kanban/api/tasks` | `{title, note, status, priority, difficulty, cat, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；优先级不传默认 `p2`，代码不区分大小写，旧的 `high / normal / low` 分别归一为 `p1 / p2 / p3`；`difficulty` 存 `easy / medium / hard`，也接受中文 `简单 / 中等 / 困难`（不区分大小写），不传默认 `medium`，其他值 `400`；`cat` 不传或空字符串为未分类（页面新建任务时默认带第一个分类的 key，没有分类时才传空），非空必须是当前账号已有分类 key；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 难度 / 分类 / 日期不合法 `400`，任务已满 `409` |
+| PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, difficulty?, cat?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；优先级同样接受 `p0`~`p3`（及旧别名）；`difficulty` 只接受 `easy / medium / hard` 或中文 `简单 / 中等 / 困难`，其他值（含空字符串）`400`；`cat` 清空字符串表示取消分类，未知分类 `400`；跨账号 `404` |
 | DELETE | `/kanban/api/tasks/{id}` | 删除一条任务；跨账号 `404` |
 | POST | `/kanban/api/tasks/{id}/start` | 专注台开始计时时调用：待办 → 进行中；已是进行中返回 `changed:false`；已完成返回 `ok:false` 且状态不变；跨账号 `404` |
 | GET | `/kanban/api/cats` | 当前账号的可见分类列表（内置分类打底，叠加改名 / 换色 / 删除墓碑，再接自建分类）和可用色板 `blue / cyan / green / yellow / orange / red / pink / purple / gray` |
@@ -235,6 +228,14 @@
 | GET | `/animation/api/projects/{id}/audio` | 返回本人项目的 `audio.mp3`；没有配音或文件已清理 `404` |
 | GET | `/animation/api/projects/{id}/video` | 返回本人项目的 MP4，默认 inline；`?download=1` 作为附件下载；没有成片 `404` |
 | POST | `/animation/api/projects/{id}/export` | multipart 上传浏览器录制的 WebM / MP4（`file`），校验 WebM 魔数 `1A 45 DF A3` 或 MP4 `ftyp`，大小上限 `ANIMATION_MAX_MB`（默认 300 MB），调用 ffmpeg 转成 H.264/AAC MP4 并更新记录。坏文件 `400`、超限 `413`、缺 ffmpeg / 编码器 `503`、转码失败 `502` |
+| POST | `/web-search/api/chat` | 聊天 / 搜索统一 SSE 入口：`{session_id?, message, use_chat, use_search, mode?, time_range?, knowledge?, video?, video_platforms?, attachments?}`；`use_chat` / `use_search` 至少一个为真，两个都为真时先联网检索再带着聊天历史 + 来源回答，只搜索不带历史并写一条旧搜索记录（`done.record_id`）；事件含 `session` / `phase` / `sources` / `t` / `notice` / `err` / `done`；消息 1–2000 字，未配置 `DEEPSEEK_API_KEY` `503`，新对话达到 100 个 `409`，会话不存在或跨账号 `404`，每分钟最多 12 次 `429` |
+| GET | `/web-search/api/sessions` | 当前账号的对话列表（`q` 可搜标题和消息内容，`page` / `size` 分页），返回 `{items:[{id, title, createdAt, updatedAt, messageCount}], page, pages, total}` |
+| GET | `/web-search/api/sessions/{id}` | 单个对话和全部消息（`role / content / meta`，`meta` 含 `useChat / useSearch / sources / recordId`）；跨账号 `404` |
+| PATCH | `/web-search/api/sessions/{id}` | `{title}` 改对话名（≤60 字）；空名 `400`，跨账号 `404` |
+| DELETE | `/web-search/api/sessions/{id}` | 删对话并连带删除消息；跨账号 `404` |
+| GET | `/web-search/api/records` / `/api/records/{id}` / `DELETE /api/records/{id}` | 旧「搜索记录」列表 / 详情 / 删除（`?r=<id>` 在页面只读回看）；只搜索的轮次会写入这里 |
+| POST | `/web-search/api/search` / `/web-search/api/followup` | 旧的单轮研究接口（保留兼容，新页面不再调用） |
+| POST | `/web-search/api/upload` | 上传附件（文档解析 / 图片 OCR，最多 3 个，临时存内存 30 分钟）；聊天和搜索共用 |
 
 ## 4. 历史记录接口
 

@@ -82,6 +82,15 @@ class ShapeTest(unittest.TestCase):
         data = kanban._shape({'day': '2026-11-26'})
         self.assertEqual(data['day'], '2026-11-26')
 
+    def test_difficulty_levels_and_aliases(self):
+        self.assertEqual(kanban._shape({})['difficulty'], '')
+        for raw, want in (
+            ('easy', 'easy'), ('MEDIUM', 'medium'), ('Hard', 'hard'),
+            ('简单', 'easy'), ('中等', 'medium'), ('困难', 'hard'),
+        ):
+            self.assertEqual(kanban._shape({'difficulty': raw})['difficulty'], want, raw)
+        self.assertEqual(kanban._shape({'difficulty': 'extreme'})['difficulty'], '')
+
 
 class PageTest(_EnvCase):
     def test_page_served(self):
@@ -93,6 +102,7 @@ class PageTest(_EnvCase):
         for part in ('任务看板', '/static/kanban.js', '/static/theme.js', 'tb-mount',
                      'id="board"', 'id="editor"', 'id="newBtn"', 'id="dayPick"',
                      'id="dayPrev"', 'id="dayNext"', 'id="fDue"',
+                     'id="fDifficulty"', 'for="fDifficulty"',
                      'id="viewDay"', 'id="viewMonth"', 'id="monthNav"',
                      'id="monthPick"', 'id="monthView"', 'id="monthGrid"',
                      'id="monthLegend"', 'id="fCatPicker"', 'id="catMgrBtn"',
@@ -109,9 +119,11 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         html = client.get('/kanban').text
         for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
-                     '/static/kanban.js?v=7',
+                     '.chip.diff-easy', '.chip.diff-medium', '.chip.diff-hard',
+                     '/static/kanban.js?v=10',
                      '.mcell.heat-1', '.mtask.p-p0', '日视图', '月视图',
-                     '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip'):
+                     '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip',
+                     '.legend-stats', '.legend-stat.done', '.legend-stat.todo'):
             self.assertIn(part, html, part)
         with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
             js = fh.read()
@@ -122,6 +134,17 @@ class PageTest(_EnvCase):
             "var pchip = metaChip(pl, 'pri-' + task.priority);",
             "opt.textContent = item.d ? item.n + ' · ' + item.d : item.n;",
             "fPriority.value = task ? task.priority : (meta.defaultPriority || 'p2');",
+            "function difficultyLabel(key)",
+            "metaChip('难度 ' + dl, 'diff-' + task.difficulty)",
+            "meta.difficulties = Array.isArray(data.difficulties) ? data.difficulties : [];",
+            "fDifficulty.value = task",
+            "difficulty: fDifficulty.value",
+            "function renderLegend()",
+            "var monthList = monthTasks();",
+            "if (monthList[mi].status === 'done') { doneCount += 1; }",
+            "doneStat.textContent = '已完成 ' + doneCount;",
+            "todoStat.textContent = '未完成 ' + (monthList.length - doneCount);",
+            "stats.className = 'legend-stats';",
             "function initialView()",
             "get('view') === 'month'",
             "function renderMonth()",
@@ -136,6 +159,9 @@ class PageTest(_EnvCase):
             "typeof w.startKanban !== 'function'",
             "w.startKanban({",
             "function renderCatPicker()",
+            "var isNew = !editing;",
+            "if (isNew && !editCat && meta.categories.length) {",
+            "if (!isNew || !meta.categories.length) {",
             "function renderCatMgr()",
             "function cellCategoryColors(list)",
             "cat: editCat",
@@ -193,6 +219,7 @@ class TaskApiTest(_ApiCase):
         self.assertEqual(item['title'], '写周报')
         self.assertEqual(item['status'], 'todo')
         self.assertEqual(item['priority'], 'p2')
+        self.assertEqual(item['difficulty'], 'medium')
         self.assertEqual(item['day'], date.today().isoformat())
         self.assertEqual(item['due'], '')
         self.assertEqual(item['note'], '')
@@ -230,6 +257,9 @@ class TaskApiTest(_ApiCase):
         self.assertEqual([p['n'] for p in data['priorities']], ['P0', 'P1', 'P2', 'P3'])
         self.assertEqual([p['d'] for p in data['priorities']], ['紧急', '高', '中', '低'])
         self.assertEqual(data['defaultPriority'], 'p2')
+        self.assertEqual([d['k'] for d in data['difficulties']], ['easy', 'medium', 'hard'])
+        self.assertEqual([d['n'] for d in data['difficulties']], ['简单', '中等', '困难'])
+        self.assertEqual(data['defaultDifficulty'], 'medium')
         self.assertEqual(data['limit'], 500)
 
     def test_create_and_patch_priority_levels(self):
@@ -248,6 +278,25 @@ class TaskApiTest(_ApiCase):
             resp = self.client.patch('/kanban/api/tasks/%d' % rid,
                                      json={'patch': {'priority': bad}})
             self.assertEqual(resp.status_code, 400, bad)
+
+    def test_create_and_patch_difficulty_levels(self):
+        easy = self._create(title='简单任务', difficulty='easy')
+        self.assertEqual(easy['difficulty'], 'easy')
+        hard = self._create(title='困难任务', difficulty='困难')
+        self.assertEqual(hard['difficulty'], 'hard')
+        rid = easy['id']
+        patched = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                    json={'patch': {'difficulty': 'hard'}}).json()['item']
+        self.assertEqual(patched['difficulty'], 'hard')
+        back = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                 json={'patch': {'difficulty': '中等'}}).json()['item']
+        self.assertEqual(back['difficulty'], 'medium')
+        for bad in ('', 'extreme', 'p?'):
+            resp = self.client.patch('/kanban/api/tasks/%d' % rid,
+                                     json={'patch': {'difficulty': bad}})
+            self.assertEqual(resp.status_code, 400, bad)
+        resp = self.client.post('/kanban/api/tasks', json={'title': '非法难度', 'difficulty': 'extreme'})
+        self.assertEqual(resp.status_code, 400)
 
     def test_patch_fields_and_done_at(self):
         item = self._create(title='旧标题')

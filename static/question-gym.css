@@ -18,16 +18,20 @@ body{margin:0;color:var(--text);
   font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
 button{font-family:inherit}
 .wrap{max-width:1320px;margin:0 auto;padding:16px 16px 72px;position:relative;z-index:1}
-.top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:4px 0 18px}
+.top{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;margin:4px 0 16px}
 .back{flex:0 0 auto;font-size:13px;color:var(--muted);text-decoration:none;
   border:1px solid var(--line);background:var(--field);border-radius:999px;
-  padding:10px 14px;line-height:1.2;white-space:nowrap;align-self:flex-start}
+  padding:10px 14px;line-height:1.2;white-space:nowrap}
 .back:hover{color:var(--ink);border-color:var(--acc-line)}
-.brand{flex:1 1 260px;min-width:0}
+.brand{flex:0 1 auto;min-width:0}
 h1{font-size:20px;margin:0;color:var(--ink);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .sub{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.65}
-.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* 顶栏右侧：说明文字 + 两个页签 + 主题/语音按钮，都收到右上角浅色按钮旁边 */
+.top-actions{flex:1 1 360px;min-width:0;margin-left:auto;display:flex;align-items:center;
+  justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.top-actions .sub{margin:0;flex:0 1 auto;min-width:0;max-width:600px;font-size:12.5px;
+  line-height:1.55;overflow-wrap:anywhere}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;
   padding:0 15px;border-radius:11px;border:1px solid var(--line2);background:var(--card);
@@ -303,7 +307,8 @@ dialog::backdrop{background:rgba(15,23,42,.42)}
 }
 @media (max-width:640px){
   .wrap{padding:12px 12px 56px}
-  .top-actions{width:100%;margin-left:0}
+  .top-actions{width:100%;flex:1 1 100%;margin-left:0;justify-content:flex-start}
+  .top-actions .sub{display:none}
   .phead{padding:13px 13px 11px}
   .panel{padding:13px}
   .round-card{padding:11px}
@@ -320,8 +325,9 @@ dialog::backdrop{background:rgba(15,23,42,.42)}
 }
 
 /* ---------- 顶部切换：提问训练场 / 判断力教练 ---------- */
-.hub-tabs{display:inline-flex;gap:3px;padding:3px;margin:0 0 14px;max-width:100%;
+.hub-tabs{display:inline-flex;gap:3px;padding:3px;margin:0;max-width:100%;
   border:1px solid var(--line);border-radius:12px;background:var(--field)}
+.top-actions .hub-tabs{flex:0 0 auto}
 .hub-tab{border:0;background:transparent;color:var(--muted);border-radius:9px;
   padding:7px 15px;font-size:13.5px;line-height:1.2;cursor:pointer;min-height:34px;white-space:nowrap}
 .hub-tab:hover{color:var(--ink)}

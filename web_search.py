@@ -7,6 +7,7 @@ import io
 import json
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +51,13 @@ UPLOAD_TEXT_MAX = 20000
 ATTACHMENT_TEXT_MAX = 5000
 ATTACHMENT_MAX = 3
 UPLOAD_TTL = 1800
+CHAT_INPUT_MAX = 2000      # 单条消息最长字数（前端 textarea maxlength 同步）
+CHAT_TITLE_MAX = 60        # 对话标题最长字数
+CHAT_SESSION_MAX = 100     # 每个账号最多保留多少个对话
+CHAT_MESSAGE_MAX = 400     # 一个对话最多保留多少条消息
+CHAT_HISTORY_TURNS = 12    # 带给模型的最近历史消息条数
+CHAT_HISTORY_CHARS = 12000  # 带给模型的历史消息总字数上限
+CHAT_MAX_TOKENS = 1600
 UPLOAD_DOCUMENT_EXT = {
     '.txt', '.md', '.markdown', '.csv', '.json', '.log', '.html', '.htm',
     '.pdf', '.docx', '.xlsx',
@@ -589,6 +597,20 @@ SYSTEM_PROMPT = (
     '不要输出 HTML，不要声称你亲自打开过未提供的网页。'
 )
 
+CHAT_PROMPT = (
+    '你是工具箱里联网搜索页面的聊天助手，用简体中文自然地和用户对话。'
+    '回答要清楚、直接，需要时用 Markdown（加粗、小标题、列表、表格、代码块）。'
+    '不确定的事就直说，不要编造；没看到网页时不要声称你查过或知道最新消息。'
+    '不要输出 HTML。'
+)
+CHAT_SEARCH_PROMPT = (
+    '你是工具箱里联网搜索页面的聊天助手，正在多轮对话，并且这一轮同时联网检索了资料。'
+    '回答时把对话上下文和资料结合起来，用简体中文自然表达，需要时用 Markdown。'
+    '引用资料里的事实、数据、结论时用 [1]、[2] 标出来源编号；'
+    '资料和上下文都没有依据的内容不要编造，资料不足就明说。'
+    '不要输出 HTML，不要声称你亲自打开过未提供的网页。'
+)
+
 
 def _messages(query: str, sources: list[dict], selected=None) -> list[dict]:
     return [
@@ -609,6 +631,52 @@ def _followup_messages(record: dict, question: str, selected) -> list[dict]:
         messages.append({'role': 'assistant', 'content': answer})
     messages.append({'role': 'user', 'content': '继续追问：%s' % question})
     return messages
+
+
+def _trim_history(rows) -> list[dict]:
+    """最近几轮对话带给模型：条数、总字数都封顶，太早的丢掉。"""
+    picked = []
+    total = 0
+    for row in reversed(rows or []):
+        role = str(row.get('role') or '')
+        content = str(row.get('content') or '')
+        if role not in ('user', 'assistant') or not content.strip():
+            continue
+        if picked and total + len(content) > CHAT_HISTORY_CHARS:
+            break
+        picked.append({'role': role, 'content': content})
+        total += len(content)
+    picked.reverse()
+    return picked
+
+
+def _chat_messages(use_chat: bool, use_search: bool, history: list,
+                  message: str, sources: list, attachments: list) -> list[dict]:
+    """按选中的组合拼模型输入：只搜索沿用旧 SYSTEM_PROMPT 且不带历史；
+    聊天带历史；聊天 + 搜索则把本轮资料拼进最后一条用户消息。"""
+    if use_search and sources and not use_chat:
+        return _messages(message, sources)
+    if not use_chat:
+        return _messages(message, sources)
+    user_text = message
+    if use_search and sources:
+        system = CHAT_SEARCH_PROMPT
+        user_text = (
+            '我的问题：%s\n\n可用资料（本轮联网检索到，引用时用方括号编号）：\n%s'
+            % (message, _source_context(sources))
+        )
+    else:
+        system = CHAT_PROMPT
+        if attachments:
+            extra = _source_context(_attachment_sources(attachments, 1))
+            if extra:
+                user_text = (
+                    message + '\n\n（用户随这条消息附带的资料，供参考：\n' + extra + '\n）'
+                )
+    out = [{'role': 'system', 'content': system}]
+    out.extend(history or [])
+    out.append({'role': 'user', 'content': user_text})
+    return out
 
 
 def _stream_llm(messages: list[dict], max_tokens: int = 1200):
@@ -688,19 +756,15 @@ def _save_record(user: str, query: str, mode: str, sources: list[dict],
         return None
 
 
-def _stream_search(query: str, mode: str, time_range: str, user: str,
-                   attachments: list[dict] | None = None,
-                   knowledge: str = 'general',
-                   video: bool = False,
-                   video_platforms=None,
-                   video_days: int = VIDEO_DAYS):
+def _collect_sources(user: str, query: str, mode: str, time_range: str,
+                     knowledge: str = 'general', video: bool = False,
+                     video_platforms=None, video_days: int = VIDEO_DAYS,
+                     attachments: list[dict] | None = None):
+    """并行跑 IQS 网页检索 + RedFox 视频热点 + 上传附件，返回 (sources, meta, iqs_error)。"""
     attachments = attachments or []
     knowledge = _knowledge(knowledge)
     platforms = redfox_hot.clean_platforms(video_platforms) if (
         video and redfox_hot.ready()) else []
-    yield _sse({'phase': 'search', 'msg': (
-        '正在同时检索网页资料和视频平台热点…' if platforms
-        else '正在检索资料并读取附件…')})
     meta = {
         'engine': '', 'time_range': time_range, 'search_ms': 0, 'request_id': '',
         'knowledge': knowledge,
@@ -748,6 +812,25 @@ def _stream_search(query: str, mode: str, time_range: str, user: str,
         if source:
             sources.append(source)
     sources.extend(_attachment_sources(attachments, len(sources) + 1))
+    return sources, meta, iqs_error
+
+
+def _stream_search(query: str, mode: str, time_range: str, user: str,
+                   attachments: list[dict] | None = None,
+                   knowledge: str = 'general',
+                   video: bool = False,
+                   video_platforms=None,
+                   video_days: int = VIDEO_DAYS):
+    attachments = attachments or []
+    knowledge = _knowledge(knowledge)
+    platforms = redfox_hot.clean_platforms(video_platforms) if (
+        video and redfox_hot.ready()) else []
+    yield _sse({'phase': 'search', 'msg': (
+        '正在同时检索网页资料和视频平台热点…' if platforms
+        else '正在检索资料并读取附件…')})
+    sources, meta, iqs_error = _collect_sources(
+        user, query, mode, time_range, knowledge, video, video_platforms,
+        video_days, attachments)
     yield _sse({'sources': sources, 'meta': meta})
     if iqs_error and not sources:
         yield _sse({'err': iqs_error})
@@ -806,6 +889,203 @@ def _stream_followup(user: str, rid: int, question: str, selected):
         except storage.StorageUnavailable:
             pass
     yield _sse({'done': True, 'has_answer': bool(text)})
+
+
+# ---------------- 对话（/web-search 聊天页：会话 + 消息，存 ws_sessions / ws_messages） ----------------
+def _json_load(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        value = json.loads(raw or '{}')
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _db_rows(conn, sql, args=()):
+    return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def _db_one(conn, sql, args=()):
+    row = conn.execute(sql, args).fetchone()
+    return dict(row) if row else None
+
+
+def _session_out(row: dict) -> dict:
+    item = {
+        'id': row.get('id'),
+        'title': str(row.get('title') or ''),
+        'createdAt': str(row.get('created_at') or ''),
+        'updatedAt': str(row.get('updated_at') or ''),
+    }
+    if row.get('message_count') is not None:
+        item['messageCount'] = int(row.get('message_count') or 0)
+    return item
+
+
+def _message_out(row: dict) -> dict:
+    return {
+        'id': row.get('id'),
+        'sessionId': row.get('session_id'),
+        'role': str(row.get('role') or ''),
+        'content': str(row.get('content') or ''),
+        'meta': _json_load(row.get('meta')),
+        'createdAt': str(row.get('created_at') or ''),
+    }
+
+
+def _stream_chat(user: str, session_id: int, message: str, use_chat: bool,
+                 use_search: bool, mode: str, time_range: str, knowledge: str,
+                 video: bool, video_platforms, attachments: list[dict]):
+    """一轮聊天 / 搜索：先落用户消息；选了搜索就先检索；再流式回答并落库。
+    只搜索（use_chat=False）沿用旧 SYSTEM_PROMPT 且不带历史，回答完额外写一条
+    旧的搜索记录（history），让「搜索记录」和总览统计继续有迹可循。"""
+    attachments = attachments or []
+    user_meta = {'useChat': use_chat, 'useSearch': use_search}
+    if attachments:
+        user_meta['attachments'] = [{'name': str(x.get('name') or '')} for x in attachments]
+    title = ''
+    history: list[dict] = []
+    user_mid = 0
+    setup_error = ''
+    try:
+        conn = storage.connect()
+        try:
+            if session_id:
+                srow = _db_one(conn, 'SELECT * FROM ws_sessions WHERE id = ? AND user = ?',
+                               (session_id, user))
+                if not srow:
+                    setup_error = '找不到这个对话。'
+                else:
+                    title = str(srow.get('title') or '')
+            else:
+                title = _one_line(message, 30) or '新对话'
+                cur = conn.execute(
+                    'INSERT INTO ws_sessions(user, title, created_at, updated_at) '
+                    'VALUES (?,?,?,?)', (user, title, storage.now_str(), storage.now_str()))
+                session_id = int(cur.lastrowid)
+            if not setup_error:
+                count = conn.execute(
+                    'SELECT COUNT(*) FROM ws_messages WHERE session_id = ? AND user = ?',
+                    (session_id, user)).fetchone()[0]
+                if int(count) + 2 > CHAT_MESSAGE_MAX:
+                    setup_error = '这个对话太长了，先新开一个对话吧。'
+                    conn.rollback()
+                else:
+                    rows = _db_rows(
+                        conn,
+                        'SELECT role, content FROM ws_messages '
+                        'WHERE session_id = ? AND user = ? ORDER BY id DESC LIMIT ?',
+                        (session_id, user, CHAT_HISTORY_TURNS))
+                    history = _trim_history(list(reversed(rows)))
+                    now = storage.now_str()
+                    cur = conn.execute(
+                        'INSERT INTO ws_messages(user, session_id, role, content, meta, created_at) '
+                        'VALUES (?,?,?,?,?,?)',
+                        (user, session_id, 'user', message,
+                         json.dumps(user_meta, ensure_ascii=False), now))
+                    user_mid = int(cur.lastrowid)
+                    conn.execute(
+                        'UPDATE ws_sessions SET updated_at = ? WHERE id = ? AND user = ?',
+                        (now, session_id, user))
+                    conn.commit()
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        setup_error = '写入对话失败：%s' % str(exc)[:120]
+    session_info = {'id': session_id or 0, 'title': title}
+    if setup_error:
+        yield _sse({'err': setup_error})
+        yield _sse({'done': True, 'session': session_info, 'user_message_id': 0,
+                    'assistant_message_id': 0, 'record_id': 0})
+        return
+
+    yield _sse({'session': session_info,
+                'user_message': {'id': user_mid, 'role': 'user', 'content': message,
+                                 'meta': user_meta, 'createdAt': storage.now_str()}})
+
+    sources: list[dict] = []
+    search_meta: dict = {}
+    if use_search:
+        platforms = redfox_hot.clean_platforms(video_platforms) if (
+            video and redfox_hot.ready()) else []
+        yield _sse({'phase': 'search', 'msg': (
+            '正在同时检索网页资料和视频平台热点…' if platforms
+            else '正在检索资料并读取附件…')})
+        sources, search_meta, iqs_error = _collect_sources(
+            user, message, mode, time_range, knowledge, video, video_platforms,
+            VIDEO_DAYS, attachments)
+        if search_meta.get('video_errors'):
+            yield _sse({'notice': '视频热点这几路没拉到：' + '；'.join(search_meta['video_errors'])})
+        if iqs_error and sources:
+            yield _sse({'notice': iqs_error + ' 这次用已有来源回答。'})
+        if sources:
+            yield _sse({'sources': sources})
+        elif not use_chat:
+            if iqs_error:
+                err_msg = iqs_error
+            elif _knowledge(knowledge) != 'general':
+                err_msg = ('“%s”范围内没有找到可信来源，未回退到综合网络。'
+                           % search_meta.get('knowledge_label'))
+            else:
+                err_msg = '没有找到可用来源。'
+            yield _sse({'err': err_msg})
+            yield _sse({'done': True, 'session': session_info, 'user_message_id': user_mid,
+                        'assistant_message_id': 0, 'record_id': 0})
+            return
+        else:
+            yield _sse({'notice': (iqs_error or '这次没有找到可用来源，') + ' 先按聊天回答。'})
+
+    messages = _chat_messages(use_chat, use_search, history, message, sources, attachments)
+    max_tokens = 1200 if (use_search and not use_chat) else CHAT_MAX_TOKENS
+    answer: list[str] = []
+    for event in _stream_llm(messages, max_tokens=max_tokens):
+        if 't' in event:
+            answer.append(event['t'])
+            yield _sse(event)
+        else:
+            yield _sse(event)
+            if 'err' in event:
+                break
+    text = ''.join(answer).strip()
+    record_id = 0
+    if use_search and not use_chat and text:
+        record_id = _save_record(user, message, mode, sources, text, search_meta,
+                                 attachments, knowledge) or 0
+    assistant_mid = 0
+    if text:
+        assistant_meta: dict = {'useChat': use_chat, 'useSearch': use_search}
+        if sources:
+            assistant_meta['sources'] = sources
+        if use_search:
+            assistant_meta['search'] = {
+                'knowledge': search_meta.get('knowledge') or _knowledge(knowledge),
+                'knowledge_label': search_meta.get('knowledge_label') or '综合网络',
+                'mode': mode,
+                'videoPlatforms': search_meta.get('video_platforms') or [],
+            }
+        if record_id:
+            assistant_meta['recordId'] = record_id
+        try:
+            conn = storage.connect()
+            try:
+                now = storage.now_str()
+                cur = conn.execute(
+                    'INSERT INTO ws_messages(user, session_id, role, content, meta, created_at) '
+                    'VALUES (?,?,?,?,?,?)',
+                    (user, session_id, 'assistant', text,
+                     json.dumps(assistant_meta, ensure_ascii=False), now))
+                assistant_mid = int(cur.lastrowid)
+                conn.execute(
+                    'UPDATE ws_sessions SET updated_at = ? WHERE id = ? AND user = ?',
+                    (now, session_id, user))
+                conn.commit()
+            finally:
+                conn.close()
+        except (storage.StorageUnavailable, sqlite3.OperationalError):
+            assistant_mid = 0
+    yield _sse({'done': True, 'session': session_info, 'user_message_id': user_mid,
+                'assistant_message_id': assistant_mid, 'record_id': record_id})
 
 
 def _page_args(page, size) -> tuple[int, int]:
@@ -965,6 +1245,184 @@ async def web_search_followup(request: Request):
         media_type='text/event-stream; charset=utf-8',
         headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
     )
+
+
+# ---------------- 对话：聊天 / 搜索统一走这里 ----------------
+@router.post('/web-search/api/chat')
+async def web_search_chat(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    message = _clean(payload.get('message'), CHAT_INPUT_MAX + 1)
+    if not message:
+        return JSONResponse({'ok': False, 'message': '先写点什么再发送。'}, status_code=400)
+    if len(message) > CHAT_INPUT_MAX:
+        return JSONResponse({
+            'ok': False,
+            'message': '消息太长了，控制在 %d 个字以内。' % CHAT_INPUT_MAX,
+        }, status_code=400)
+    use_chat = bool(payload.get('use_chat'))
+    use_search = bool(payload.get('use_search'))
+    if not use_chat and not use_search:
+        return JSONResponse({'ok': False, 'message': '至少选择「聊天」或「搜索」中的一种。'}, status_code=400)
+    user = _user(request)
+    if not llm_key():
+        return JSONResponse({'ok': False, 'message': '服务器还没有配置 DEEPSEEK_API_KEY。'}, status_code=503)
+    try:
+        attachments = _uploads_for(user, payload.get('attachments'))
+    except ValueError as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=400)
+    try:
+        session_id = int(payload.get('session_id') or 0)
+    except (TypeError, ValueError):
+        return JSONResponse({'ok': False, 'message': '对话编号不对。'}, status_code=400)
+    try:
+        conn = storage.connect()
+        try:
+            if session_id:
+                srow = _db_one(
+                    conn, 'SELECT id FROM ws_sessions WHERE id = ? AND user = ?',
+                    (session_id, user))
+                if not srow:
+                    return JSONResponse({'ok': False, 'message': '找不到这个对话。'}, status_code=404)
+            else:
+                total = conn.execute(
+                    'SELECT COUNT(*) FROM ws_sessions WHERE user = ?', (user,)).fetchone()[0]
+                if int(total) >= CHAT_SESSION_MAX:
+                    return JSONResponse({
+                        'ok': False,
+                        'message': '对话已经有 %d 个了，先删掉一些再新建。' % CHAT_SESSION_MAX,
+                    }, status_code=409)
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    mode = _mode(payload.get('mode'))
+    time_range = _time_range(payload.get('time_range'))
+    knowledge = _knowledge(payload.get('knowledge'))
+    video = bool(payload.get('video'))
+    raw_platforms = payload.get('video_platforms')
+    video_platforms = raw_platforms if isinstance(raw_platforms, list) else []
+    if (use_search and not use_chat and not iqs_api_key()
+            and not attachments and not (video and redfox_hot.ready())):
+        return JSONResponse({'ok': False, 'message': '服务器还没有配置 ALIYUN_IQS_API_KEY。'}, status_code=503)
+    if not _rate_ok(user):
+        return JSONResponse({'ok': False, 'message': '发得太快了，休息一分钟再试。'}, status_code=429)
+    return StreamingResponse(
+        _stream_chat(user, session_id, message, use_chat, use_search, mode,
+                     time_range, knowledge, video, video_platforms, attachments),
+        media_type='text/event-stream; charset=utf-8',
+        headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'},
+    )
+
+
+@router.get('/web-search/api/sessions')
+def web_search_sessions(request: Request, q: str = '', page: int = 1, size: int = 20):
+    user = _user(request)
+    keyword = _one_line(q, 120)
+    page, size = _page_args(page, size)
+    try:
+        conn = storage.connect()
+        try:
+            where = 's.user = ?'
+            args = [user]
+            if keyword:
+                like = '%' + keyword.replace('%', '').replace('_', '') + '%'
+                where += (' AND (s.title LIKE ? OR EXISTS (SELECT 1 FROM ws_messages m '
+                          'WHERE m.session_id = s.id AND m.user = s.user AND m.content LIKE ?))')
+                args.extend([like, like])
+            total = int(conn.execute(
+                'SELECT COUNT(*) FROM ws_sessions s WHERE ' + where, args).fetchone()[0])
+            pages = max(1, (total + size - 1) // size)
+            page = min(max(1, page), pages)
+            rows = _db_rows(
+                conn,
+                'SELECT s.*, (SELECT COUNT(*) FROM ws_messages m '
+                'WHERE m.session_id = s.id) AS message_count '
+                'FROM ws_sessions s WHERE ' + where +
+                ' ORDER BY s.updated_at DESC, s.id DESC LIMIT ? OFFSET ?',
+                args + [size, (page - 1) * size])
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        return JSONResponse({'ok': False, 'items': [], 'message': str(exc)}, status_code=503)
+    return JSONResponse({'ok': True, 'items': [_session_out(r) for r in rows],
+                         'page': page, 'pages': pages, 'total': total, 'q': keyword})
+
+
+@router.get('/web-search/api/sessions/{sid}')
+def web_search_session_detail(sid: int, request: Request):
+    user = _user(request)
+    try:
+        conn = storage.connect()
+        try:
+            row = _db_one(
+                conn,
+                'SELECT s.*, (SELECT COUNT(*) FROM ws_messages m '
+                'WHERE m.session_id = s.id) AS message_count '
+                'FROM ws_sessions s WHERE s.id = ? AND s.user = ?', (sid, user))
+            if not row:
+                return JSONResponse({'ok': False, 'message': '找不到这个对话。'}, status_code=404)
+            rows = _db_rows(
+                conn,
+                'SELECT * FROM ws_messages WHERE session_id = ? AND user = ? ORDER BY id ASC',
+                (sid, user))
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    return JSONResponse({'ok': True, 'session': _session_out(row),
+                         'messages': [_message_out(r) for r in rows]})
+
+
+@router.patch('/web-search/api/sessions/{sid}')
+async def web_search_session_rename(sid: int, request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    title = _one_line(payload.get('title'), CHAT_TITLE_MAX)
+    if not title:
+        return JSONResponse({'ok': False, 'message': '给这个对话起个名字。'}, status_code=400)
+    user = _user(request)
+    try:
+        conn = storage.connect()
+        try:
+            cur = conn.execute(
+                'UPDATE ws_sessions SET title = ? WHERE id = ? AND user = ?',
+                (title, sid, user))
+            conn.commit()
+            if cur.rowcount == 0:
+                return JSONResponse({'ok': False, 'message': '找不到这个对话。'}, status_code=404)
+            row = _db_one(conn, 'SELECT * FROM ws_sessions WHERE id = ? AND user = ?', (sid, user))
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    return JSONResponse({'ok': True, 'session': _session_out(row)})
+
+
+@router.delete('/web-search/api/sessions/{sid}')
+def web_search_session_delete(sid: int, request: Request):
+    user = _user(request)
+    try:
+        conn = storage.connect()
+        try:
+            conn.execute('DELETE FROM ws_messages WHERE session_id = ? AND user = ?', (sid, user))
+            cur = conn.execute('DELETE FROM ws_sessions WHERE id = ? AND user = ?', (sid, user))
+            conn.commit()
+            if cur.rowcount == 0:
+                return JSONResponse({'ok': False, 'message': '找不到这个对话。'}, status_code=404)
+        finally:
+            conn.close()
+    except (storage.StorageUnavailable, sqlite3.OperationalError) as exc:
+        return JSONResponse({'ok': False, 'message': str(exc)}, status_code=503)
+    return JSONResponse({'ok': True})
 
 
 @router.get('/web-search/api/records')

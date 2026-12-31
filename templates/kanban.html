@@ -124,9 +124,14 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .month-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:-6px 0 12px;min-height:26px}
 .legend-item{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.5;
   color:var(--muted);border:1px solid var(--line);background:var(--card);border-radius:999px;padding:2px 9px}
-.legend-mgr{margin-left:auto;border:0;background:none;color:var(--acc);font-family:inherit;
+.legend-mgr{margin-left:6px;border:0;background:none;color:var(--acc);font-family:inherit;
   font-size:12px;cursor:pointer;padding:2px 4px}
 .legend-mgr:hover{text-decoration:underline}
+.legend-stats{margin-left:auto;display:inline-flex;align-items:center;gap:10px;
+  font-size:12px;line-height:1.5;color:var(--muted);white-space:nowrap}
+.legend-stat{display:inline-flex;align-items:center;gap:4px}
+.legend-stat.done{color:var(--done)}
+.legend-stat.todo{color:var(--muted)}
 .month-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;
   background:var(--card);box-shadow:var(--tb-glow-soft)}
 .month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;
@@ -233,6 +238,9 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .chip.due.late{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 .chip.focus-stat{color:var(--acc);border-color:var(--acc-line);background:var(--acc-l)}
 .chip.cat-chip{color:var(--cat-c);border-color:var(--cat-line);background:var(--cat-bg);font-weight:600}
+.chip.diff-easy{color:var(--ok);border-color:var(--ok-line);background:var(--ok-bg)}
+.chip.diff-medium{color:var(--warn);border-color:var(--warn-line);background:var(--warn-bg)}
+.chip.diff-hard{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
 .acts{display:flex;align-items:center;justify-content:flex-end;gap:3px;margin-top:8px;
   opacity:.72;transition:opacity .15s}
 .task:hover .acts,.task:focus-within .acts{opacity:1}
@@ -297,7 +305,7 @@ input[type=text],input[type=date],input[type=month],textarea,select{width:100%;b
 textarea{resize:vertical;min-height:88px}
 input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   box-shadow:0 0 0 3px var(--acc-l)}
-.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .hint{margin:10px 0 0;font-size:12px;color:var(--muted);line-height:1.6}
 .err{margin:12px 0 0;font-size:12.5px;color:var(--err);line-height:1.6}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
@@ -326,7 +334,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   .wrap{padding:12px 12px 56px}
   .top-actions{width:100%;margin-left:0}
   .top-actions .btn{flex:1}
-  .row3{grid-template-columns:minmax(0,1fr)}
+  .row2{grid-template-columns:minmax(0,1fr)}
   .cat-mgr-row{flex-wrap:wrap}
   .cat-mgr-row input[type=text]{flex:1 1 100%}
   .acts{opacity:1}
@@ -389,7 +397,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
     <input type="text" id="fTitle" maxlength="120" autocomplete="off" placeholder="要做什么？">
     <label class="lbl" for="fNote">备注</label>
     <textarea id="fNote" maxlength="1000" placeholder="可留空：补充说明、完成标准、链接……"></textarea>
-    <div class="row3">
+    <div class="row2">
       <div>
         <label class="lbl" for="fStatus">状态</label>
         <select id="fStatus"></select>
@@ -397,6 +405,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
       <div>
         <label class="lbl" for="fPriority">优先级</label>
         <select id="fPriority"></select>
+      </div>
+      <div>
+        <label class="lbl" for="fDifficulty">难度</label>
+        <select id="fDifficulty"></select>
       </div>
       <div>
         <label class="lbl" for="fDue">截止</label>
@@ -436,7 +448,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/kanban.js?v=7" defer></script>
+<script src="/static/kanban.js?v=10" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

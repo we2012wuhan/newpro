@@ -2,7 +2,7 @@
 # 任务看板（页面在 /kanban）
 # ------------------------------------------------------------
 # 一张属于当前账号的轻量看板：待办 / 进行中 / 已完成三列。
-# 每条任务有标题、备注、状态、优先级、任务日期、截止日期六个字段——
+# 每条任务有标题、备注、状态、优先级、难度、分类、任务日期、截止日期八个字段——
 # 不做多项目、不做子任务、不做协作，目的就是一条任务能快速写进来、
 # 一眼看到现在该做什么，做完拖到右边。
 #
@@ -53,9 +53,17 @@ PRIORITIES = (
 PRIORITY_NOTES = {'p0': '紧急', 'p1': '高', 'p2': '中', 'p3': '低'}
 PRIORITY_ALIASES = {'high': 'p1', 'normal': 'p2', 'low': 'p3'}
 DEFAULT_PRIORITY = 'p2'
+DIFFICULTIES = (
+    ('easy', '简单'),
+    ('medium', '中等'),
+    ('hard', '困难'),
+)
+DIFFICULTY_ALIASES = {'简单': 'easy', '中等': 'medium', '困难': 'hard'}
+DEFAULT_DIFFICULTY = 'medium'
 STATUS_KEYS = tuple(k for k, _ in STATUSES)
 PRIORITY_KEYS = tuple(k for k, _ in PRIORITIES)
 PRIORITY_RANK = {k: idx for idx, k in enumerate(PRIORITY_KEYS)}
+DIFFICULTY_KEYS = tuple(k for k, _ in DIFFICULTIES)
 
 # 分类：内置分类在代码里做默认值，kanban_cats 表只存用户改动（改名 / 换色 / 自建 / 删除墓碑）。
 CAT_KEY_MAX = 40
@@ -87,6 +95,13 @@ def priority_key(value) -> str:
     key = str(value or '').strip().lower()
     key = PRIORITY_ALIASES.get(key, key)
     return key if key in PRIORITY_RANK else ''
+
+
+def difficulty_key(value) -> str:
+    """认 easy / medium / hard，也接受中文 简单 / 中等 / 困难。"""
+    raw = str(value or '').strip()
+    key = DIFFICULTY_ALIASES.get(raw, raw.lower())
+    return key if key in DIFFICULTY_KEYS else ''
 
 
 def _user(request: Request) -> str:
@@ -224,6 +239,7 @@ def _shape(payload) -> dict:
     payload = payload if isinstance(payload, dict) else {}
     status = str(payload.get('status') or '').strip()
     priority = priority_key(payload.get('priority'))
+    difficulty = difficulty_key(payload.get('difficulty'))
     day = str(payload.get('day') or '').strip()
     due = str(payload.get('due') or '').strip()
     if day and not _valid_date(day):
@@ -234,6 +250,7 @@ def _shape(payload) -> dict:
         'note': _note(payload.get('note'))[:NOTE_MAX],
         'status': status if status in STATUS_KEYS else 'todo',
         'priority': priority or DEFAULT_PRIORITY,
+        'difficulty': difficulty,
         'cat': str(payload.get('cat') or '').strip()[:CAT_KEY_MAX],
         'day': day,
         'due': due,
@@ -262,6 +279,8 @@ def _meta() -> dict:
             {'k': k, 'n': n, 'd': PRIORITY_NOTES.get(k, '')} for k, n in PRIORITIES
         ],
         'defaultPriority': DEFAULT_PRIORITY,
+        'difficulties': [{'k': k, 'n': n} for k, n in DIFFICULTIES],
+        'defaultDifficulty': DEFAULT_DIFFICULTY,
         'titleMax': TITLE_MAX,
         'noteMax': NOTE_MAX,
         'limit': LIST_MAX,
@@ -323,6 +342,10 @@ async def kanban_create(request: Request) -> JSONResponse:
     priority = priority_key(raw_priority) if raw_priority else DEFAULT_PRIORITY
     if not priority:
         return _error('优先级只能是 P0、P1、P2 或 P3。')
+    raw_difficulty = str(payload.get('difficulty') or '').strip()
+    difficulty = difficulty_key(raw_difficulty) if raw_difficulty else DEFAULT_DIFFICULTY
+    if not difficulty:
+        return _error('难度只能是简单、中等或困难。')
     day = str(payload.get('day') or '').strip() or date.today().isoformat()
     if not _valid_date(day):
         return _error('任务日期格式不对，用 YYYY-MM-DD。')
@@ -342,6 +365,7 @@ async def kanban_create(request: Request) -> JSONResponse:
             'note': note,
             'status': status,
             'priority': priority,
+            'difficulty': difficulty,
             'cat': raw_cat,
             'day': day,
             'due': due,
@@ -409,6 +433,14 @@ async def kanban_update(rid: int, request: Request) -> JSONResponse:
                 return _error('优先级只能是 P0、P1、P2 或 P3。')
             if value != data['priority']:
                 data['priority'] = value
+                changed = True
+
+        if 'difficulty' in patch:
+            value = difficulty_key(patch.get('difficulty'))
+            if not value:
+                return _error('难度只能是简单、中等或困难。')
+            if value != data['difficulty']:
+                data['difficulty'] = value
                 changed = True
 
         if 'cat' in patch:

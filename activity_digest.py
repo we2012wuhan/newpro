@@ -31,7 +31,6 @@ PATH_NAMES = {str(t.get('path') or ''): str(t.get('name') or '') for t in TOOLS}
 
 EXTRA_NAMES = {
     'image-studio': '图片工坊',
-    'sleep-audio': '睡前打烊',
     'voice-profile': '实时语音',
     'voice-chat': '实时语音',
 }

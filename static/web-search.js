@@ -1,4 +1,5 @@
-/* 联网搜索：IQS 检索来源，DeepSeek 流式总结，SQLite 保存研究记录。 */
+/* 联网搜索：DeepSeek 式聊天页 —— 「聊天」「搜索」两个开关可单开或同时开，
+   会话与消息存 SQLite（ws_sessions / ws_messages），旧的搜索记录从侧栏回看。 */
 (function () {
   'use strict';
 
@@ -7,6 +8,12 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
+  }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text != null) { node.textContent = text; }
+    return node;
   }
 
   function countText(value) {
@@ -37,10 +44,6 @@
     return text.length > 16 ? text.slice(0, 16).replace('T', ' ') : text;
   }
 
-  function modeLabel(mode) {
-    return mode === 'deep' ? '深度' : '快速';
-  }
-
   var IMAGE_EXT = /\.(png|jpe?g|gif|bmp|tiff?)$/i;
   var IMAGE_MAX_BYTES = 1024 * 1024;
   var IMAGE_TYPE_EXT = {
@@ -53,7 +56,14 @@
     return IMAGE_EXT.test(String(name || ''));
   }
 
-  // 剪贴板里可能是 files，也可能只在 items 里；两种都取一次。
+  function fileSizeLabel(chars) {
+    var n = Number(chars || 0);
+    if (n >= 10000) { return (n / 10000).toFixed(1) + ' 万字'; }
+    if (n >= 1000) { return (n / 1000).toFixed(1) + ' 千字'; }
+    return n + ' 字';
+  }
+
+  /* ---------------- 剪贴板图片 / 上传（和旧版一致） ---------------- */
   function clipboardImages(data) {
     var out = [];
     if (!data) { return out; }
@@ -78,7 +88,6 @@
 
   function clipboardImageName(file, index) {
     var name = String(file.name || '').trim();
-    // 浏览器截图常叫 image.png / blob，改成带时间的名字，附件列表更好辨认。
     var generic = /^(image|blob|untitled|clipboard)(\.[a-z0-9]+)?$/i;
     if (isImage(name) && !generic.test(name)) { return name; }
     var ext = IMAGE_TYPE_EXT[String(file.type || '').toLowerCase()] || '.png';
@@ -112,7 +121,6 @@
     });
   }
 
-  // 浏览器给的剪贴板文件常常没有扩展名（或 webp 等后端不认的格式）。
   function normalizeClipboardImage(file, index) {
     var type = String(file.type || '').toLowerCase();
     var name = clipboardImageName(file, index);
@@ -130,53 +138,34 @@
     });
   }
 
-  function handlePaste(event) {
-    var data = event.clipboardData;
-    var files = clipboardImages(data);
-    if (!files.length) { return; }
-    var target = event.target;
-    var editable = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-    var text = '';
-    try { text = data.getData('text/plain') || ''; } catch (e) {}
-    // 输入框里粘贴“文字 + 图片”时，保留文字的正常粘贴；图片仍然会附加。
-    if (!(editable && text)) { event.preventDefault(); }
-    Promise.all(files.slice(0, 3).map(function (file, index) {
-      return normalizeClipboardImage(file, index).catch(function (err) {
-        uploadMessage('“' + (file.name || '剪贴板图片') + '”读取失败：' + (err.message || '未知错误'), true);
-        return null;
-      });
-    })).then(function (items) {
-      items = items.filter(Boolean);
-      if (items.length) { uploadFiles(items); }
-    });
-  }
-
+  /* ---------------- 状态与元素 ---------------- */
   var S = {
-    mode: 'quick', knowledge: 'general', busy: false, ctrl: null,
+    mode: 'quick', knowledge: 'general', knowledgeLabel: '综合网络',
     iqs: false, ai: false, videoReady: false, video: false,
-    recordId: null, answer: '',
-    sources: [], selected: {}, followups: [], pendingQuestion: '',
-    attachments: [], uploading: false, hasRun: false, knowledgeLabel: '综合网络'
+    chatOn: true, searchOn: false,
+    busy: false, ctrl: null,
+    sessionId: null, legacyId: 0, legacyAt: '',
+    messages: [], sessions: [],
+    attachments: [], uploading: false,
+    _liveMsg: null, _liveRow: null, _liveTimer: 0
   };
 
+  var app = $('app');
+  var sideMask = $('sideMask');
+  var sideToggle = $('sideToggle');
+  var sideClose = $('sideClose');
+  var newChatBtn = $('newChatBtn');
+  var sessionList = $('sessionList');
+  var sessionEmpty = $('sessionEmpty');
+  var chatScroll = $('chatScroll');
+  var hero = $('hero');
+  var msgsEl = $('msgs');
   var queryEl = $('query');
-  var startBtn = $('startBtn');
+  var sendBtn = $('sendBtn');
   var stopBtn = $('stopBtn');
-  var statusEl = $('status');
-  var answerEl = $('answer');
-  var resultCard = $('resultCard');
-  var sourcesCard = $('sourcesCard');
-  var followCard = $('followCard');
-  var queryCard = $('queryCard');
-  var serviceSignal = $('serviceSignal');
-  var serviceSignalText = $('serviceSignalText');
-  var configTip = $('configTip');
-  var copyBtn = $('copyBtn');
-  var speakBtn = $('speakBtn');
-  var exportBtn = $('exportBtn');
-  var followInput = $('followInput');
-  var followBtn = $('followBtn');
-  var queryShell = document.querySelector('.query-shell');
+  var chatChip = $('chatChip');
+  var searchChip = $('searchChip');
+  var searchOpts = $('searchOpts');
   var voiceBtn = $('voiceBtn');
   var fileBtn = $('fileBtn');
   var fileInput = $('fileInput');
@@ -186,15 +175,22 @@
   var videoToggle = $('videoToggle');
   var videoToggleWrap = $('videoToggleWrap');
   var videoPlatforms = $('videoPlatforms');
-  var startLabel = startBtn.querySelector('span');
+  var configTip = $('configTip');
+  var toastEl = $('toast');
+  var serviceSignal = $('serviceSignal');
+  var serviceSignalText = $('serviceSignalText');
 
-  function syncStick() {
-    var bar = document.querySelector('.topbar');
-    document.documentElement.style.setProperty('--stick', (bar ? bar.offsetHeight : 0) + 'px');
-  }
-
-  function setStatus(text) {
-    statusEl.textContent = text || '';
+  var toastTimer = 0;
+  function toast(message, bad) {
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    toastEl.classList.toggle('bad', !!bad);
+    window.requestAnimationFrame(function () { toastEl.classList.add('show'); });
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      toastEl.classList.remove('show');
+      window.setTimeout(function () { toastEl.hidden = true; }, 220);
+    }, 2200);
   }
 
   function notice(text, isError) {
@@ -203,8 +199,9 @@
     configTip.hidden = !text;
   }
 
-  function setSearching(on) {
-    queryCard.classList.toggle('searching', !!on);
+  function uploadMessage(text, isError) {
+    uploadStatus.textContent = text || '';
+    uploadStatus.classList.toggle('err', !!isError);
   }
 
   function setServiceState(state, text, title) {
@@ -213,20 +210,60 @@
     serviceSignal.title = title || text;
   }
 
-  function setBusy(on) {
-    S.busy = !!on;
-    startBtn.disabled = !!on || S.uploading;
-    stopBtn.hidden = !on;
-    followBtn.disabled = !!on;
-    fileBtn.disabled = !!on || S.uploading;
-    voiceBtn.disabled = !!on || S.uploading;
-    knowledgeScope.disabled = !!on;
-    Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
-      b.disabled = !!on;
-    });
-    syncVideoUI();
-    syncActions();
+  /* ---------------- 侧栏开合 ---------------- */
+  function isMobile() {
+    try { return window.matchMedia('(max-width: 900px)').matches; } catch (e) { return false; }
   }
+  function closeSideOnMobile() {
+    if (!isMobile()) { return; }
+    app.classList.remove('side-open');
+    sideMask.hidden = true;
+  }
+  function toggleSide() {
+    if (isMobile()) {
+      if (app.classList.contains('side-open')) { closeSideOnMobile(); }
+      else { app.classList.add('side-open'); sideMask.hidden = false; }
+      return;
+    }
+    app.classList.toggle('side-off');
+  }
+  sideToggle.onclick = toggleSide;
+  sideClose.onclick = closeSideOnMobile;
+  sideMask.onclick = closeSideOnMobile;
+
+  /* ---------------- 模式开关：聊天 / 搜索，可同时开 ---------------- */
+  function syncModes() {
+    chatChip.classList.toggle('on', S.chatOn);
+    chatChip.setAttribute('aria-pressed', S.chatOn ? 'true' : 'false');
+    searchChip.classList.toggle('on', S.searchOn);
+    searchChip.setAttribute('aria-pressed', S.searchOn ? 'true' : 'false');
+    searchOpts.hidden = !S.searchOn;
+    if (S.chatOn && S.searchOn) {
+      queryEl.placeholder = '边聊天边搜资料…（Enter 发送，Shift + Enter 换行）';
+    } else if (S.searchOn) {
+      queryEl.placeholder = '想搜什么？先联网找资料再回答（Enter 发送）';
+    } else {
+      queryEl.placeholder = '发消息…（Enter 发送，Shift + Enter 换行）';
+    }
+    syncVideoUI();
+  }
+
+  chatChip.onclick = function () {
+    if (S.chatOn && !S.searchOn) {
+      toast('至少保留「聊天」或「搜索」中的一种', true);
+      return;
+    }
+    S.chatOn = !S.chatOn;
+    syncModes();
+  };
+  searchChip.onclick = function () {
+    if (S.searchOn && !S.chatOn) {
+      toast('至少保留「聊天」或「搜索」中的一种', true);
+      return;
+    }
+    S.searchOn = !S.searchOn;
+    syncModes();
+  };
 
   function selectedVideoPlatforms() {
     if (!videoPlatforms) { return []; }
@@ -242,28 +279,10 @@
     if (videoPlatforms) { videoPlatforms.hidden = !S.video || S.busy; }
     videoToggle.disabled = !!S.busy || !S.videoReady;
     if (videoPlatforms) {
-      Array.prototype.forEach.call(
-        videoPlatforms.querySelectorAll('input'),
-        function (box) { box.disabled = !!S.busy || !S.video; });
+      Array.prototype.forEach.call(videoPlatforms.querySelectorAll('input'), function (box) {
+        box.disabled = !!S.busy || !S.video;
+      });
     }
-  }
-
-  function setUploading(on) {
-    S.uploading = !!on;
-    fileBtn.disabled = !!on || S.busy;
-    voiceBtn.disabled = !!on || S.busy;
-    startBtn.disabled = !!on || S.busy;
-  }
-
-  function uploadMessage(text, isError) {
-    uploadStatus.textContent = text || '';
-    uploadStatus.classList.toggle('err', !!isError);
-  }
-
-  function syncActions() {
-    copyBtn.disabled = !S.answer || S.busy;
-    speakBtn.disabled = !S.answer || S.busy;
-    exportBtn.disabled = !S.answer || S.busy;
   }
 
   function setMode(mode) {
@@ -276,37 +295,457 @@
   function setKnowledge(value) {
     S.knowledge = value || 'general';
     knowledgeScope.value = S.knowledge;
-    S.knowledgeLabel = knowledgeScope.options[knowledgeScope.selectedIndex].textContent || '综合网络';
+    var opt = knowledgeScope.options[knowledgeScope.selectedIndex];
+    S.knowledgeLabel = (opt && opt.textContent) || '综合网络';
   }
 
-  function paintStartLabel() {
-    startLabel.textContent = S.hasRun ? '重新匹配' : '开始研究';
+  /* ---------------- 输入区 / 发送按钮状态 ---------------- */
+  function autoGrow() {
+    queryEl.style.height = 'auto';
+    queryEl.style.height = Math.min(170, Math.max(46, queryEl.scrollHeight)) + 'px';
   }
 
-  function resetResult(query) {
-    S.recordId = null;
-    S.answer = '';
-    S.sources = [];
-    S.selected = {};
-    S.followups = [];
-    S.pendingQuestion = '';
-    answerEl.textContent = '';
-    $('sources').innerHTML = '';
-    $('thread').innerHTML = '';
-    $('resultTitle').textContent = query || '研究结果';
-    resultCard.hidden = false;
-    sourcesCard.hidden = true;
-    followCard.hidden = true;
-    syncActions();
+  function syncSendState() {
+    sendBtn.disabled = S.busy || S.uploading || !queryEl.value.trim();
   }
 
-  function fileSizeLabel(chars) {
-    var n = Number(chars || 0);
-    if (n >= 10000) { return (n / 10000).toFixed(1) + ' 万字'; }
-    if (n >= 1000) { return (n / 1000).toFixed(1) + ' 千字'; }
-    return n + ' 字';
+  function setUploading(on) {
+    S.uploading = !!on;
+    fileBtn.disabled = !!on || S.busy;
+    voiceBtn.disabled = !!on || S.busy;
+    syncSendState();
   }
 
+  function setBusy(on) {
+    S.busy = !!on;
+    sendBtn.hidden = !!on;
+    stopBtn.hidden = !on;
+    fileBtn.disabled = !!on || S.uploading;
+    voiceBtn.disabled = !!on || S.uploading;
+    knowledgeScope.disabled = !!on;
+    Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
+      b.disabled = !!on;
+    });
+    syncVideoUI();
+    syncSendState();
+  }
+
+  /* ---------------- 侧栏：对话列表 ---------------- */
+  function loadSessions(activeId) {
+    return getJSON('/web-search/api/sessions?size=40').then(function (data) {
+      S.sessions = Array.isArray(data.items) ? data.items : [];
+      renderSessions(activeId !== undefined && activeId !== null ? activeId : S.sessionId);
+    }).catch(function () { /* 列表失败不打扰当前对话 */ });
+  }
+
+  function renderSessions(activeId) {
+    sessionList.textContent = '';
+    sessionEmpty.hidden = S.sessions.length > 0;
+    S.sessions.forEach(function (item) {
+      var row = el('div', 'sess-item' + (String(item.id) === String(activeId) ? ' on' : ''));
+      var open = el('button', 'sess-open');
+      open.type = 'button';
+      open.title = item.title || '新对话';
+      open.appendChild(el('span', 'sess-t', item.title || '新对话'));
+      var count = Number(item.messageCount || 0);
+      var meta = (count ? count + ' 条消息 · ' : '') + shortTime(item.updatedAt || item.createdAt || '');
+      open.appendChild(el('span', 'sess-m', meta || '刚刚'));
+      open.addEventListener('click', function () { openSession(item.id); });
+      row.appendChild(open);
+      var del = el('button', 'sess-del', '×');
+      del.type = 'button';
+      del.title = '删除这个对话';
+      del.setAttribute('aria-label', '删除对话：' + (item.title || '新对话'));
+      del.addEventListener('click', function (e) {
+        e.stopPropagation();
+        askDeleteSession(item);
+      });
+      row.appendChild(del);
+      sessionList.appendChild(row);
+    });
+  }
+
+  function openSession(id) {
+    if (S.busy) { toast('等这段回答结束再切换吧', true); return; }
+    getJSON('/web-search/api/sessions/' + encodeURIComponent(id)).then(function (data) {
+      S.sessionId = data.session ? data.session.id : id;
+      S.legacyId = 0;
+      S.legacyAt = '';
+      S.messages = (data.messages || []).map(function (m) {
+        m.meta = m.meta || {};
+        return m;
+      });
+      S.attachments = [];
+      renderAttachments();
+      uploadMessage('', false);
+      notice('', false);
+      renderSessions(S.sessionId);
+      renderMessages();
+      closeSideOnMobile();
+      syncUrl();
+    }).catch(function (err) {
+      toast(err.message || '打开对话失败', true);
+    });
+  }
+
+  function askDeleteSession(item) {
+    if (S.busy) { toast('等这段回答结束再删吧', true); return; }
+    if (!window.confirm('删掉这个对话？删了就找不回来了。')) { return; }
+    fetch('/web-search/api/sessions/' + encodeURIComponent(item.id), { method: 'DELETE' })
+      .then(function (resp) {
+        return resp.json().catch(function () { return {}; }).then(function (data) {
+          if (!resp.ok || !data.ok) { throw new Error(apiError(data, '删除失败')); }
+          toast('已删除对话');
+          if (String(S.sessionId) === String(item.id)) { newChat(); }
+          else { loadSessions(); }
+        });
+      })
+      .catch(function (err) { toast(err.message || '删除失败', true); });
+  }
+
+  function newChat() {
+    if (S.busy) { toast('等这段回答结束再新建吧', true); return; }
+    S.sessionId = null;
+    S.legacyId = 0;
+    S.legacyAt = '';
+    S.messages = [];
+    S.attachments = [];
+    renderAttachments();
+    uploadMessage('', false);
+    notice('', false);
+    renderSessions(null);
+    renderMessages();
+    syncUrl();
+    closeSideOnMobile();
+    queryEl.focus();
+  }
+  newChatBtn.onclick = newChat;
+
+  function syncUrl() {
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.delete('s');
+      url.searchParams.delete('r');
+      if (S.sessionId) { url.searchParams.set('s', String(S.sessionId)); }
+      if (S.legacyId) { url.searchParams.set('r', String(S.legacyId)); }
+      window.history.replaceState(null, '', url.toString());
+    } catch (e) {}
+  }
+
+  /* ---------------- Markdown / 引用 / 来源卡片 ---------------- */
+  function findSource(sources, rank) {
+    var want = String(rank);
+    for (var i = 0; i < (sources || []).length; i++) {
+      var item = sources[i];
+      if (String(Number(item.rank || (i + 1))) === want) { return item; }
+    }
+    return null;
+  }
+
+  function jumpToSource(btn, rank) {
+    var scope = btn.closest ? btn.closest('.msg') : null;
+    if (!scope) { scope = document; }
+    var card = scope.querySelector('.msg-sources .source[data-rank="' + String(rank) + '"]');
+    if (!card) { return; }
+    if (typeof card.scrollIntoView === 'function') {
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      catch (e) { card.scrollIntoView(); }
+    }
+    card.classList.add('flash');
+    window.setTimeout(function () { card.classList.remove('flash'); }, 1600);
+  }
+
+  function makeCiteNode(sources) {
+    return function (rank) {
+      if (!findSource(sources, rank)) { return null; }
+      var btn = el('button', 'md-cite', '[' + rank + ']');
+      btn.type = 'button';
+      btn.setAttribute('data-rank', String(rank));
+      btn.title = '查看来源 [' + rank + ']';
+      btn.addEventListener('click', function () { jumpToSource(btn, rank); });
+      return btn;
+    };
+  }
+
+  function renderMarkdownInto(container, text, sources) {
+    var md = window.TBMarkdown;
+    if (md && typeof md.render === 'function') {
+      md.render(container, text || '', { cite: makeCiteNode(sources || []) });
+      return;
+    }
+    container.textContent = text || '';
+  }
+
+  function fillSources(container, sources) {
+    container.textContent = '';
+    if (!sources || !sources.length) {
+      container.hidden = true;
+      return;
+    }
+    container.hidden = false;
+    var head = el('div', 'msg-src-head',
+      '来源 · ' + sources.length + ' 条（点回答里的 [n] 可定位）');
+    container.appendChild(head);
+    var grid = el('div', 'msg-src-grid');
+    sources.forEach(function (item, i) {
+      var rank = Number(item.rank || (i + 1));
+      var card = el('article', 'source');
+      card.setAttribute('data-rank', String(rank));
+      var top = el('div', 'source-top');
+      top.appendChild(el('span', 'source-rank', '[' + rank + ']'));
+      top.appendChild(el('span', '', item.title || '未命名来源'));
+      card.appendChild(top);
+      var metaBits = [];
+      if (item.host) { metaBits.push(item.host); }
+      if (item.published_time) { metaBits.push(item.published_time); }
+      if (item.quality) { metaBits.push(item.quality); }
+      if (metaBits.length) { card.appendChild(el('div', 'source-meta', metaBits.join(' · '))); }
+      var text = item.snippet || item.summary || item.main_text || '';
+      if (text) { card.appendChild(el('div', 'source-text', text)); }
+      if (item.kind === 'video' && item.metrics) {
+        var bits = [];
+        [['likes', '赞'], ['collects', '藏'], ['comments', '评'],
+          ['shares', '转'], ['views', '播放']].forEach(function (pair) {
+          var n = Number(item.metrics[pair[0]] || 0);
+          if (n > 0) { bits.push(pair[1] + ' ' + countText(n)); }
+        });
+        if (bits.length) { card.appendChild(el('div', 'source-hot', bits.join(' · '))); }
+      }
+      if (item.url) {
+        var link = el('a', 'source-link', '打开原文');
+        link.href = String(item.url);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        card.appendChild(link);
+      } else {
+        card.appendChild(el('span', 'source-link source-local', '已作为本次资料'));
+      }
+      grid.appendChild(card);
+    });
+    container.appendChild(grid);
+  }
+
+  /* ---------------- 复制 / 朗读 ---------------- */
+  function fallbackCopy(text, done) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(area);
+    if (done) { done(); }
+  }
+
+  function copyText(text, btn) {
+    if (!text) { return; }
+    function done() {
+      if (!btn) { return; }
+      var old = btn.textContent;
+      btn.textContent = '已复制';
+      window.setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text, done); });
+      return;
+    }
+    fallbackCopy(text, done);
+  }
+
+  if (window.TBVoice && typeof window.TBVoice.on === 'function') {
+    window.TBVoice.on(function (st) {
+      Array.prototype.forEach.call(document.querySelectorAll('.msg-act[data-speak]'), function (btn) {
+        var on = !!(st && st.speaking && btn._speakText === st.text);
+        btn.classList.toggle('on', on);
+      });
+    });
+  }
+
+  /* ---------------- 消息渲染 ---------------- */
+  function fillAssistant(row, msg) {
+    var md = row.querySelector('.md-body');
+    var phase = row.querySelector('.phase');
+    var sourcesEl = row.querySelector('.msg-sources');
+    row.classList.toggle('err', !!msg._error);
+    if (msg._phase) {
+      phase.hidden = false;
+      phase.textContent = msg._phase;
+    } else {
+      phase.hidden = true;
+    }
+    renderMarkdownInto(md, msg.content || '', msg.meta && msg.meta.sources);
+    fillSources(sourcesEl, (msg.meta && msg.meta.sources) || []);
+  }
+
+  function buildMessage(msg) {
+    var isUser = msg.role === 'user';
+    var row = el('div', 'msg ' + (isUser ? 'user' : 'bot'));
+
+    if (isUser) {
+      row.appendChild(el('div', 'bubble', msg.content || ''));
+      var atts = (msg.meta && msg.meta.attachments) || [];
+      if (atts.length) {
+        var chips = el('div', 'msg-chips');
+        atts.forEach(function (a) {
+          chips.appendChild(el('span', 'msg-chip', '📎 ' + (a.name || '附件')));
+        });
+        row.appendChild(chips);
+      }
+      return row;
+    }
+
+    var bubble = el('div', 'bubble');
+    var phase = el('div', 'phase');
+    phase.hidden = true;
+    bubble.appendChild(phase);
+    bubble.appendChild(el('div', 'md-body'));
+    var sourcesEl = el('div', 'msg-sources');
+    sourcesEl.hidden = true;
+    bubble.appendChild(sourcesEl);
+    row.appendChild(bubble);
+
+    var acts = el('div', 'msg-acts');
+    var copyBtn = el('button', 'msg-act', '复制');
+    copyBtn.type = 'button';
+    copyBtn.addEventListener('click', function () { copyText(msg.content || '', copyBtn); });
+    acts.appendChild(copyBtn);
+    var speakBtn = el('button', 'msg-act', '朗读');
+    speakBtn.type = 'button';
+    speakBtn.setAttribute('data-speak', '1');
+    speakBtn.addEventListener('click', function () {
+      var text = msg.content || '';
+      if (!text) { return; }
+      if (window.TBVoice && typeof window.TBVoice.toggle === 'function') {
+        speakBtn._speakText = text;
+        window.TBVoice.toggle(text);
+      } else {
+        toast('朗读不可用', true);
+      }
+    });
+    acts.appendChild(speakBtn);
+    var useSearchTag = !!(msg.meta && msg.meta.useSearch);
+    var useChatTag = msg.meta ? msg.meta.useChat !== false : true;
+    acts.appendChild(el('span', 'msg-tag',
+      useSearchTag ? (useChatTag ? '聊天 + 搜索' : '搜索') : '聊天'));
+    row.appendChild(acts);
+    fillAssistant(row, msg);
+    return row;
+  }
+
+  function renderMessages() {
+    msgsEl.textContent = '';
+    var hasContent = S.messages.length > 0 || !!S.legacyId;
+    hero.hidden = hasContent;
+    if (S.legacyId) {
+      msgsEl.appendChild(el('div', 'legacy-note',
+        '历史搜索记录' + (S.legacyAt ? ' · ' + S.legacyAt : '') +
+        ' · 在这里可以回看；发新消息会开启一个新对话。'));
+    }
+    S.messages.forEach(function (msg) {
+      msgsEl.appendChild(buildMessage(msg));
+    });
+  }
+
+  function nearBottom() {
+    return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 140;
+  }
+
+  function scrollBottom() {
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+
+  function scrollFollow() {
+    if (nearBottom()) { scrollBottom(); }
+  }
+
+  /* ---------------- 旧搜索记录（TBHistory 侧栏列表） ---------------- */
+  function legacyMessages(item) {
+    var out = [];
+    var sources = item.sources || [];
+    out.push({ id: 0, role: 'user', content: item.query || item.title || '',
+      meta: { useChat: true, useSearch: true }, createdAt: item.created_at || '' });
+    out.push({ id: 0, role: 'assistant', content: item.answer || '',
+      meta: { useChat: false, useSearch: true, sources: sources, legacy: true },
+      createdAt: item.created_at || '' });
+    (item.followups || []).forEach(function (turn) {
+      out.push({ id: 0, role: 'user', content: turn.question || '',
+        meta: { useChat: true, useSearch: true }, createdAt: turn.created_at || '' });
+      out.push({ id: 0, role: 'assistant', content: turn.answer || '',
+        meta: { useChat: false, useSearch: true, sources: sources, legacy: true },
+        createdAt: turn.created_at || '' });
+    });
+    return out;
+  }
+
+  function openLegacy(id) {
+    if (S.busy) { toast('等这段回答结束再切换吧', true); return; }
+    getJSON('/web-search/api/records/' + encodeURIComponent(id)).then(function (data) {
+      var item = data.item || {};
+      S.sessionId = null;
+      S.legacyId = item.id || id;
+      S.legacyAt = shortTime(item.created_at);
+      S.messages = legacyMessages(item);
+      S.attachments = [];
+      renderAttachments();
+      uploadMessage('', false);
+      notice('', false);
+      renderSessions(null);
+      renderMessages();
+      closeSideOnMobile();
+      syncUrl();
+      if (window.TBHistory) { window.TBHistory.reload(); }
+    }).catch(function (err) {
+      notice(err.message || '打开搜索记录失败', true);
+    });
+  }
+
+  function deleteRecord(id) {
+    return fetch('/web-search/api/records/' + encodeURIComponent(id), { method: 'DELETE' })
+      .then(function (resp) {
+        return resp.json().catch(function () { return {}; }).then(function (data) {
+          if (!resp.ok || !data.ok) { throw new Error(apiError(data, '删除失败')); }
+          if (String(S.legacyId) === String(id)) {
+            S.legacyId = 0;
+            S.legacyAt = '';
+            S.messages = [];
+            renderMessages();
+            syncUrl();
+          }
+          return data;
+        });
+      });
+  }
+
+  function initHistory() {
+    if (!window.TBHistory) { return; }
+    window.TBHistory.init({
+      url: '/web-search/api/records',
+      confirmDel: '删掉这条搜索记录？',
+      isActive: function (id) { return String(id) === String(S.legacyId); },
+      title: function (item) { return item.title || item.query || '未命名研究'; },
+      meta: function (item) {
+        return [
+          item.knowledge_label || '综合网络',
+          item.mode === 'deep' ? '深度' : '快速',
+          item.source_count ? item.source_count + ' 个来源' : '',
+          item.followup_count ? item.followup_count + ' 次追问' : '',
+          shortTime(item.created_at)
+        ].filter(Boolean).join(' · ');
+      },
+      snippet: function (item, q) {
+        return window.TBHistory.snippetFrom([item.query || '', item.answer_preview || ''], q);
+      },
+      empty: {
+        none: '还没有搜索记录。打开「搜索」问一次就会记下来。',
+        noHit: '没有包含「{q}」的搜索记录。'
+      },
+      open: openLegacy,
+      del: deleteRecord
+    });
+  }
+
+  /* ---------------- 附件上传 ---------------- */
   function renderAttachments() {
     attachmentTray.hidden = !S.attachments.length;
     attachmentTray.innerHTML = S.attachments.map(function (item, i) {
@@ -322,6 +761,7 @@
       button.onclick = function () {
         S.attachments.splice(Number(button.getAttribute('data-file')), 1);
         renderAttachments();
+        syncSendState();
       };
     });
   }
@@ -330,7 +770,7 @@
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) { return; }
     if (S.busy) {
-      uploadMessage('先等当前研究结束，再添加附件。', true);
+      uploadMessage('先等当前回答结束，再添加附件。', true);
       return;
     }
     var room = 3 - S.attachments.length;
@@ -374,85 +814,33 @@
     chain.then(function () {
       setUploading(false);
       if (okCount) {
-        uploadMessage('已附加 ' + S.attachments.length + ' 个文件，会参与本次研究。' +
+        uploadMessage('已附加 ' + S.attachments.length + ' 个文件，会随这条消息一起发送。' +
           (imageCount ? ' ' + imageCount + ' 张图片已通过 OCR.space 转成文字。' : ''), false);
       }
     });
   }
 
-  function renderSources() {
-    var box = $('sources');
-    if (!S.sources.length) {
-      sourcesCard.hidden = true;
-      box.innerHTML = '';
-      followCard.hidden = true;
-      return;
-    }
-    sourcesCard.hidden = false;
-    followCard.hidden = false;
-    box.innerHTML = S.sources.map(function (item, i) {
-      var rank = Number(item.rank || (i + 1));
-      var checked = S.selected[rank] !== false;
-      var meta = [item.host, item.domain && item.domain !== item.host ? item.domain : '',
-        item.published_time].filter(Boolean).map(esc).join(' · ');
-      var quality = item.quality
-        ? '<span class="quality-tag">' + esc(item.quality) + '</span>'
-        : '';
-      var hot = '';
-      if (item.kind === 'video' && item.metrics) {
-        var bits = [];
-        [['likes', '赞'], ['collects', '藏'], ['comments', '评'],
-          ['shares', '转'], ['views', '播放']].forEach(function (pair) {
-          var n = Number(item.metrics[pair[0]] || 0);
-          if (n > 0) { bits.push(pair[1] + ' ' + countText(n)); }
-        });
-        if (bits.length) {
-          hot = '<div class="source-hot">' + esc(bits.join(' · ')) + '</div>';
-        }
-      }
-      var text = item.summary || item.snippet || item.main_text || '';
-      var action = item.url
-        ? '<a class="source-link" href="' + esc(item.url) + '" target="_blank" rel="noopener noreferrer">打开原文</a>'
-        : '<span class="source-link source-local">已作为本次研究资料</span>';
-      return '<article class="source' + (checked ? ' on' : '') + '">' +
-        '<div class="source-top">' +
-          '<input class="source-check" type="checkbox" data-rank="' + rank + '"' +
-            (checked ? ' checked' : '') + ' aria-label="使用来源 ' + rank + '">' +
-          '<div><div class="source-rank">[' + rank + ']</div>' +
-            '<div class="source-title">' + esc(item.title || '未命名来源') + '</div>' +
-            '<div class="source-meta">' + quality + (meta ? '<span>' + meta + '</span>' : '') + '</div></div>' +
-        '</div>' +
-        '<div class="source-text">' + esc(text) + '</div>' +
-        hot +
-        action +
-      '</article>';
-    }).join('');
-    Array.prototype.forEach.call(box.querySelectorAll('.source-check'), function (boxEl) {
-      boxEl.onchange = function () {
-        var rank = Number(boxEl.getAttribute('data-rank'));
-        S.selected[rank] = boxEl.checked;
-        var card = boxEl.closest('.source');
-        if (card) { card.classList.toggle('on', boxEl.checked); }
-      };
+  function handlePaste(event) {
+    var data = event.clipboardData;
+    var files = clipboardImages(data);
+    if (!files.length) { return; }
+    var target = event.target;
+    var editable = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    var text = '';
+    try { text = data.getData('text/plain') || ''; } catch (e) {}
+    if (!(editable && text)) { event.preventDefault(); }
+    Promise.all(files.slice(0, 3).map(function (file, index) {
+      return normalizeClipboardImage(file, index).catch(function (err) {
+        uploadMessage('“' + (file.name || '剪贴板图片') + '”读取失败：' + (err.message || '未知错误'), true);
+        return null;
+      });
+    })).then(function (items) {
+      items = items.filter(Boolean);
+      if (items.length) { uploadFiles(items); }
     });
   }
 
-  function selectedRanks() {
-    return S.sources.map(function (item, i) {
-      return Number(item.rank || (i + 1));
-    }).filter(function (rank) {
-      return S.selected[rank] !== false;
-    });
-  }
-
-  function renderThread() {
-    var box = $('thread');
-    box.innerHTML = S.followups.map(function (turn) {
-      return '<div class="turn"><div class="turn-q">你：' + esc(turn.question || '') + '</div>' +
-        '<div class="turn-a">' + esc(turn.answer || '') + '</div></div>';
-    }).join('');
-  }
-
+  /* ---------------- SSE ---------------- */
   function parseSSE(text) {
     var events = [];
     text.split('\n\n').forEach(function (block) {
@@ -489,9 +877,7 @@
       function pump() {
         return reader.read().then(function (packet) {
           if (packet.done) {
-            if (buffer.trim()) {
-              parseSSE(buffer).forEach(onEvent);
-            }
+            if (buffer.trim()) { parseSSE(buffer).forEach(onEvent); }
             return;
           }
           buffer += decoder.decode(packet.value, { stream: true });
@@ -507,256 +893,174 @@
     });
   }
 
-  function handleSearchEvent(event) {
+  /* ---------------- 流式渲染控制 ---------------- */
+  function paintLive(force) {
+    var msg = S._liveMsg;
+    var row = S._liveRow;
+    if (!msg || !row) { return; }
+    if (force) {
+      window.clearTimeout(S._liveTimer);
+      S._liveTimer = 0;
+      fillAssistant(row, msg);
+      return;
+    }
+    if (S._liveTimer) { return; }
+    S._liveTimer = window.setTimeout(function () {
+      S._liveTimer = 0;
+      if (S._liveMsg && S._liveRow) { fillAssistant(S._liveRow, S._liveMsg); }
+    }, 70);
+  }
+
+  function finishStreaming(msg, row) {
+    window.clearTimeout(S._liveTimer);
+    S._liveTimer = 0;
+    msg._phase = '';
+    if (S._liveMsg === msg) {
+      S._liveMsg = null;
+      S._liveRow = null;
+    }
+    if (row && row.parentNode) { fillAssistant(row, msg); }
+    setBusy(false);
+  }
+
+  function handleChatEvent(event, userMsg, botMsg, botRow) {
+    if (event.session && event.session.id) {
+      S.sessionId = event.session.id;
+      syncUrl();
+    }
+    if (event.user_message && event.user_message.id) {
+      userMsg.id = event.user_message.id;
+    }
     if (event.phase) {
-      setStatus(event.msg || '正在研究…');
+      botMsg._phase = event.msg || '正在处理…';
+      paintLive(true);
+      scrollFollow();
     }
     if (event.sources) {
-      S.sources = event.sources;
-      S.selected = {};
-      S.sources.forEach(function (item, i) {
-        S.selected[Number(item.rank || (i + 1))] = true;
-      });
-      renderSources();
-      var scopeLabel = (event.meta && event.meta.knowledge_label) || S.knowledgeLabel;
-      S.knowledgeLabel = scopeLabel;
-      var videoCount = S.sources.filter(function (item) {
-        return item.kind === 'video';
-      }).length;
-      setStatus('“' + scopeLabel + '”范围内找到 ' + S.sources.length + ' 个来源' +
-        (videoCount ? '（含 ' + videoCount + ' 个视频热点）' : '') + '，正在整理答案…');
+      botMsg.meta.sources = Array.isArray(event.sources) ? event.sources : [];
+      paintLive(true);
+      scrollFollow();
     }
     if (event.t) {
-      S.answer += event.t;
-      answerEl.textContent = S.answer;
-      syncActions();
+      botMsg._phase = '';
+      botMsg.content += event.t;
+      paintLive(false);
+      scrollFollow();
     }
-    if (event.notice) {
-      setStatus(event.notice);
-    }
+    if (event.notice) { notice(event.notice, false); }
     if (event.err) {
-      setStatus('');
+      botMsg._error = true;
+      botMsg._phase = '';
+      if (!botMsg.content) { botMsg.content = event.err; }
+      paintLive(true);
       notice(event.err, true);
-      setSearching(false);
-      setBusy(false);
     }
     if (event.done) {
-      if (event.record_id) { S.recordId = event.record_id; }
-      setSearching(false);
-      setBusy(false);
-      if (S.answer) {
-        setStatus('完成 · ' + S.knowledgeLabel + ' · ' + S.sources.length + ' 个来源');
-        notice('', false);
-      } else if (S.sources.length) {
-        setStatus('已找到来源，但还没有生成总结。');
+      if (event.assistant_message_id) { botMsg.id = event.assistant_message_id; }
+      finishStreaming(botMsg, botRow);
+      scrollFollow();
+      if (event.record_id && window.TBHistory) {
+        window.TBHistory.reload({ reset: true });
       }
-      if (window.TBHistory) { window.TBHistory.reload({ reset: true }); }
+      loadSessions(S.sessionId);
     }
   }
 
-  function runSearch() {
-    var query = queryEl.value.trim();
-    if (query.length < 2) {
-      notice('先写下想研究的问题。', true);
+  /* ---------------- 发送 ---------------- */
+  function sendMessage() {
+    if (S.busy) { return; }
+    var text = queryEl.value.trim();
+    if (!text) {
+      notice('先写点什么再发送。', true);
       queryEl.focus();
       return;
     }
-    if (!S.iqs && !S.attachments.length) {
-      notice('服务器还没有配置 ALIYUN_IQS_API_KEY。', true);
+    if (text.length > 2000) {
+      notice('消息太长了，控制在 2000 个字以内。', true);
       return;
     }
-    resetResult(query);
-    S.hasRun = true;
-    paintStartLabel();
+    if (!S.chatOn && !S.searchOn) {
+      notice('至少选择「聊天」或「搜索」中的一种。', true);
+      return;
+    }
     notice('', false);
-    setStatus('正在联网检索资料…');
-    setSearching(true);
-    setBusy(true);
-    var videoPicked = S.video ? selectedVideoPlatforms() : [];
-    streamPost('/web-search/api/search', {
-      query: query,
+    uploadMessage('', false);
+
+    var useChat = S.chatOn;
+    var useSearch = S.searchOn;
+    var attached = S.attachments.slice();
+    var platforms = useSearch ? selectedVideoPlatforms() : [];
+    var payload = {
+      session_id: S.sessionId || 0,
+      message: text,
+      use_chat: useChat,
+      use_search: useSearch,
       mode: S.mode,
       time_range: 'NoLimit',
       knowledge: S.knowledge,
-      video: !!videoPicked.length,
-      video_platforms: videoPicked,
-      attachments: S.attachments.map(function (item) { return item.id; })
-    }, handleSearchEvent).catch(function (err) {
-      setSearching(false);
-      if (err && err.name === 'AbortError') { setStatus('已停止'); return; }
-      notice(err.message || '联网搜索失败', true);
-      setStatus('');
-      setBusy(false);
-    });
-  }
+      video: !!(useSearch && S.video && platforms.length),
+      video_platforms: platforms,
+      attachments: attached.map(function (item) { return item.id; })
+    };
 
-  function handleFollowEvent(event) {
-    if (event.t) {
-      S.answer = S.answer; /* 首轮回答保持不变 */
-      if (!S._followAnswer) { S._followAnswer = ''; }
-      S._followAnswer += event.t;
-      renderThread();
-      $('thread').insertAdjacentHTML('beforeend',
-        '<div class="turn" id="liveFollow"><div class="turn-q">你：' + esc(S.pendingQuestion) +
-        '</div><div class="turn-a">' + esc(S._followAnswer) + '</div></div>');
+    if (S.legacyId) {
+      S.legacyId = 0;
+      S.legacyAt = '';
+      S.messages = [];
+      msgsEl.textContent = '';
     }
-    if (event.err) {
-      notice(event.err, true);
-      setBusy(false);
-    }
-    if (event.done) {
-      if (S._followAnswer) {
-        S.followups.push({ question: S.pendingQuestion, answer: S._followAnswer, selected: selectedRanks() });
-      }
-      S._followAnswer = '';
-      S.pendingQuestion = '';
-      setBusy(false);
-      renderThread();
-      followInput.value = '';
-      if (window.TBHistory) { window.TBHistory.reload(); }
-    }
-  }
+    var userMsg = {
+      id: 0, role: 'user', content: text,
+      meta: {
+        useChat: useChat, useSearch: useSearch,
+        attachments: attached.map(function (a) { return { name: a.name || '附件' }; })
+      },
+      createdAt: ''
+    };
+    var botMsg = {
+      id: 0, role: 'assistant', content: '',
+      meta: { useChat: useChat, useSearch: useSearch, sources: [] },
+      _phase: useSearch ? '正在联网检索资料…' : '正在思考…',
+      createdAt: ''
+    };
+    S.messages.push(userMsg);
+    S.messages.push(botMsg);
+    hero.hidden = true;
+    msgsEl.appendChild(buildMessage(userMsg));
+    var botRow = buildMessage(botMsg);
+    msgsEl.appendChild(botRow);
+    S._liveMsg = botMsg;
+    S._liveRow = botRow;
+    scrollBottom();
 
-  function askFollowup() {
-    var question = followInput.value.trim();
-    if (question.length < 2) {
-      followInput.focus();
-      return;
-    }
-    if (!S.recordId) {
-      notice('这次研究还没有保存成功，暂时不能连续追问。', true);
-      return;
-    }
-    notice('', false);
-    S.pendingQuestion = question;
-    S._followAnswer = '';
-    renderThread();
-    $('thread').insertAdjacentHTML('beforeend',
-      '<div class="turn" id="liveFollow"><div class="turn-q">你：' + esc(question) +
-      '</div><div class="turn-a">正在回答…</div></div>');
+    queryEl.value = '';
+    autoGrow();
+    S.attachments = [];
+    renderAttachments();
     setBusy(true);
-    streamPost('/web-search/api/followup', {
-      id: S.recordId,
-      question: question,
-      selected: selectedRanks()
-    }, handleFollowEvent).catch(function (err) {
-      if (err && err.name === 'AbortError') { return; }
-      notice(err.message || '追问失败', true);
-      setBusy(false);
-    });
-  }
 
-  function markdown() {
-    var lines = ['# ' + (queryEl.value.trim() || '联网研究'), ''];
-    if (S.answer) {
-      lines.push('## 研究回答', '', S.answer, '');
-    }
-    if (S.sources.length) {
-      lines.push('## 来源', '');
-      S.sources.forEach(function (item, i) {
-        var rank = Number(item.rank || (i + 1));
-        lines.push(rank + '. ' + (item.url
-          ? '[' + (item.title || '来源') + '](' + item.url + ')'
-          : (item.title || '本地上传文件')));
-        if (item.host) { lines.push('   - 站点：' + item.host); }
-        if (item.published_time) { lines.push('   - 发布时间：' + item.published_time); }
-      });
-      lines.push('');
-    }
-    if (S.followups.length) {
-      lines.push('## 继续追问', '');
-      S.followups.forEach(function (turn) {
-        lines.push('### ' + (turn.question || ''), '', turn.answer || '', '');
-      });
-    }
-    return lines.join('\n').trim() + '\n';
-  }
-
-  function copyAnswer() {
-    var text = S.answer || '';
-    if (!text) { return; }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () {
-        copyBtn.textContent = '已复制';
-        setTimeout(function () { copyBtn.textContent = '复制回答'; }, 1200);
-      });
-      return;
-    }
-    var area = document.createElement('textarea');
-    area.value = text;
-    area.style.position = 'fixed';
-    area.style.opacity = '0';
-    document.body.appendChild(area);
-    area.select();
-    try { document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(area);
-  }
-
-  function exportMarkdown() {
-    var blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = '联网研究-' + new Date().toISOString().slice(0, 10) + '.md';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-  }
-
-  function openRecord(id) {
-    getJSON('/web-search/api/records/' + encodeURIComponent(id)).then(function (data) {
-      var item = data.item || {};
-      queryEl.value = item.query || item.title || '';
-      setMode(item.mode);
-      setKnowledge(item.knowledge || 'general');
-      resetResult(item.query || item.title || '研究结果');
-      S.recordId = item.id;
-      S.answer = item.answer || '';
-      answerEl.textContent = S.answer;
-      S.sources = item.sources || [];
-      S.selected = {};
-      S.sources.forEach(function (source, i) {
-        S.selected[Number(source.rank || (i + 1))] = true;
-      });
-      S.followups = item.followups || [];
-      S.hasRun = true;
-      paintStartLabel();
-      S.attachments = [];
-      renderAttachments();
-      uploadMessage('', false);
-      renderSources();
-      renderThread();
-      syncActions();
-      setStatus('已打开历史研究 · ' + shortTime(item.created_at));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    streamPost('/web-search/api/chat', payload, function (event) {
+      handleChatEvent(event, userMsg, botMsg, botRow);
     }).catch(function (err) {
-      notice(err.message || '打开历史研究失败', true);
+      if (err && err.name === 'AbortError') {
+        if (!botMsg.content) { botMsg.content = '（已停止）'; }
+        finishStreaming(botMsg, botRow);
+        return;
+      }
+      botMsg._error = true;
+      botMsg._phase = '';
+      if (!botMsg.content) { botMsg.content = err.message || '发送失败'; }
+      finishStreaming(botMsg, botRow);
+      notice(err.message || '发送失败', true);
     });
   }
 
-  function deleteRecord(id) {
-    return fetch('/web-search/api/records/' + encodeURIComponent(id), { method: 'DELETE' })
-      .then(function (resp) {
-        return resp.json().catch(function () { return {}; }).then(function (data) {
-          if (!resp.ok || !data.ok) { throw new Error(apiError(data, '删除失败')); }
-          if (String(S.recordId) === String(id)) {
-            S.recordId = null;
-          }
-          return data;
-        });
-      });
-  }
-
+  /* ---------------- 绑定 ---------------- */
   function bind() {
     Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (button) {
       button.onclick = function () { setMode(button.getAttribute('data-mode')); };
     });
-    knowledgeScope.onchange = function () {
-      setKnowledge(knowledgeScope.value);
-      if (S.hasRun && queryEl.value.trim()) {
-        setStatus('资料范围已切换为“' + S.knowledgeLabel + '”，点击重新匹配生效。');
-      }
-    };
+    knowledgeScope.onchange = function () { setKnowledge(knowledgeScope.value); };
     if (videoToggle) {
       videoToggle.onchange = function () {
         try {
@@ -767,7 +1071,7 @@
     }
     if (videoPlatforms) {
       videoPlatforms.addEventListener('change', function () {
-        if (S.video && !selectedVideoPlatforms().length) {
+        if (S.searchOn && S.video && !selectedVideoPlatforms().length) {
           notice('至少留一个视频平台，或关掉「视频热点」。', true);
         } else {
           notice('', false);
@@ -780,30 +1084,14 @@
       fileInput.value = '';
     };
     document.addEventListener('paste', handlePaste);
-    if (queryShell) {
-      ['dragenter', 'dragover'].forEach(function (name) {
-        queryShell.addEventListener(name, function (event) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (!S.busy) { queryShell.classList.add('dragging'); }
-        });
-      });
-      ['dragleave', 'drop'].forEach(function (name) {
-        queryShell.addEventListener(name, function (event) {
-          event.preventDefault();
-          event.stopPropagation();
-          queryShell.classList.remove('dragging');
-        });
-      });
-      queryShell.addEventListener('drop', function (event) {
-        uploadFiles(event.dataTransfer && event.dataTransfer.files);
-      });
-    }
+
     if (window.TBASR) {
       window.TBASR.bind(voiceBtn, {
         onText: function (text) {
           var current = queryEl.value.trim();
           queryEl.value = (current ? current + '\n' : '') + String(text || '').trim();
+          autoGrow();
+          syncSendState();
           queryEl.focus();
         },
         onError: function (msg) { notice(msg, true); },
@@ -812,82 +1100,51 @@
     } else {
       voiceBtn.hidden = true;
     }
-    startBtn.onclick = runSearch;
+
+    sendBtn.onclick = sendMessage;
     stopBtn.onclick = function () {
       if (S.ctrl) { try { S.ctrl.abort(); } catch (e) {} }
-      setSearching(false);
-      setBusy(false);
-      setStatus('已停止');
     };
+    queryEl.oninput = function () { autoGrow(); syncSendState(); };
     queryEl.onkeydown = function (event) {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key !== 'Enter' || event.shiftKey) return;
+      if (event.isComposing || event.keyCode === 229) { return; }
+      if (event.key !== 'Enter' || event.shiftKey) { return; }
       event.preventDefault();
-      runSearch();
+      sendMessage();
     };
-    followBtn.onclick = askFollowup;
-    followInput.onkeydown = function (event) {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      askFollowup();
-    };
-    copyBtn.onclick = copyAnswer;
-    exportBtn.onclick = exportMarkdown;
-    if (window.TBVoice && window.TBVoice.attach) {
-      window.TBVoice.attach(speakBtn, function () { return S.answer || ''; });
-    } else {
-      speakBtn.hidden = true;
-    }
   }
 
-  function initHistory() {
-    if (!window.TBHistory) { return; }
-    window.TBHistory.init({
-      url: '/web-search/api/records',
-      confirmDel: '删掉这条研究记录？',
-      isActive: function (id) { return String(id) === String(S.recordId); },
-      title: function (item) { return item.title || item.query || '未命名研究'; },
-      meta: function (item) {
-        return [
-          item.knowledge_label || '综合网络',
-          modeLabel(item.mode),
-          item.source_count ? item.source_count + ' 个来源' : '',
-          item.attachment_count ? item.attachment_count + ' 个附件' : '',
-          item.followup_count ? item.followup_count + ' 次追问' : '',
-          shortTime(item.created_at)
-        ].filter(Boolean).join(' · ');
-      },
-      snippet: function (item, q) {
-        return window.TBHistory.snippetFrom([item.query || '', item.answer_preview || ''], q);
-      },
-      empty: {
-        none: '还没有研究记录。上面发起一次搜索，结果会保存在服务器。',
-        noHit: '没有包含「{q}」的研究记录。'
-      },
-      open: openRecord,
-      del: deleteRecord
-    });
-  }
-
+  /* ---------------- 启动 ---------------- */
   function init() {
     bind();
-    syncStick();
-    window.addEventListener('resize', syncStick);
+    setMode('quick');
+    setKnowledge('general');
+    syncModes();
+    syncSendState();
+    autoGrow();
     initHistory();
-    var prefill = '';
-    var recordId = 0;
-    try {
-      var params = new URLSearchParams(location.search);
-      prefill = params.get('q') || '';
-      recordId = Number(params.get('r') || 0);
-    } catch (e) {}
-    if (recordId > 0) {
-      openRecord(recordId);
-    } else if (prefill) {
-      queryEl.value = prefill.slice(0, 500);
+
+    var params = null;
+    try { params = new URLSearchParams(window.location.search); } catch (e) {}
+    var sid = Number((params && params.get('s')) || 0);
+    var rid = Number((params && params.get('r')) || 0);
+    var prefill = (params && params.get('q')) || '';
+
+    if (sid > 0) {
+      openSession(sid);
+    } else if (rid > 0) {
+      openLegacy(rid);
+    } else {
+      renderMessages();
+    }
+    loadSessions();
+    if (prefill) {
+      queryEl.value = prefill.slice(0, 2000);
+      autoGrow();
+      syncSendState();
       queryEl.focus();
     }
+
     getJSON('/web-search/api/status').then(function (data) {
       S.iqs = !!data.iqs;
       S.ai = !!data.ai;
@@ -899,22 +1156,22 @@
         } catch (e) { /* 忽略 */ }
       }
       syncVideoUI();
-      if (!S.iqs) {
-        if (S.videoReady) {
-          setServiceState('ready', 'VIDEO ONLY', '网页检索未配置；视频热点可用');
-          notice('网页检索还没配置 ALIYUN_IQS_API_KEY，这次只能查视频平台热点。', false);
+      if (!S.ai) {
+        if (S.iqs) {
+          setServiceState('ready', 'IQS READY', '可以搜索，但总结模型未配置');
+          notice('可以搜索，但还没有配置 DEEPSEEK_API_KEY，暂时不会生成回答。', false);
         } else {
-          setServiceState('missing', 'IQS SETUP', '联网搜索 Key 未配置');
-          notice('联网搜索还没有配置 ALIYUN_IQS_API_KEY。填好配置并重启服务后即可使用。', true);
+          setServiceState('missing', 'SETUP', '联网搜索和总结模型都未配置');
+          notice('还没有配置 DEEPSEEK_API_KEY 和 ALIYUN_IQS_API_KEY，聊天和搜索都还不能用。', true);
         }
-      } else if (!S.ai) {
-        setServiceState('ready', 'IQS READY', '联网搜索已连接；总结模型未配置');
-        notice('可以搜索来源，但还没有配置 DEEPSEEK_API_KEY，暂时不会生成总结。', false);
+      } else if (!S.iqs) {
+        setServiceState('ready', 'CHAT ONLY', '总结模型可用；网页检索未配置');
+        notice('联网搜索还没有配置 ALIYUN_IQS_API_KEY，聊天正常可用，打开「搜索」会用不了。', false);
       } else {
         setServiceState('ready', 'IQS READY', '联网搜索与总结模型均已配置');
       }
     }).catch(function (err) {
-      setServiceState('missing', 'IQS OFFLINE', '无法读取联网搜索服务状态');
+      setServiceState('missing', 'OFFLINE', '无法读取联网搜索服务状态');
       notice(err.message || '读取服务状态失败', true);
     });
   }

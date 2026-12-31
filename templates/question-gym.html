@@ -8,7 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
-<link rel="stylesheet" href="/static/question-gym.css?v=3">
+<link rel="stylesheet" href="/static/question-gym.css?v=4">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
@@ -21,17 +21,16 @@
     <a class="back" href="/">← 工具箱</a>
     <div class="brand">
       <h1><span id="brandTitle">提问训练场</span> <span class="stat" id="brandStat">关键词扩展 · 逻辑训练</span></h1>
-      <p class="sub" id="brandSub">给一个关键词，AI 先展开 4 个具体方向；你写下自己的想法，它再帮你找亮点、挑逻辑漏洞、给建议和下一步追问，每一轮都长进右手边的思维树里。</p>
     </div>
     <div class="top-actions">
+      <p class="sub" id="brandSub">给一个关键词，AI 展开 4 个方向；你写下想法，它挑漏洞、给建议，节点长成思维树。</p>
+      <nav class="hub-tabs" id="hubTabs" role="tablist" aria-label="切换工具">
+        <button class="hub-tab on" type="button" role="tab" aria-selected="true" data-tab="qg">提问训练场</button>
+        <button class="hub-tab" type="button" role="tab" aria-selected="false" data-tab="judge">判断力教练</button>
+      </nav>
       <span class="tb-mount"></span>
     </div>
   </header>
-
-  <nav class="hub-tabs" id="hubTabs" role="tablist" aria-label="切换工具">
-    <button class="hub-tab on" type="button" role="tab" aria-selected="true" data-tab="qg">提问训练场</button>
-    <button class="hub-tab" type="button" role="tab" aria-selected="false" data-tab="judge">判断力教练</button>
-  </nav>
 
   <div class="layout">
     <aside class="side" aria-label="训练记录">
@@ -106,7 +105,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/question-gym.js?v=3" defer></script>
+<script src="/static/question-gym.js?v=4" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
