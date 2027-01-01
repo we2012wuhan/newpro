@@ -95,7 +95,7 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         resp = client.get('/notes')
         self.assertEqual(resp.status_code, 200)
-        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=13', '/static/theme.js', 'tb-mount',
+        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=14', '/static/theme.js', 'tb-mount',
                      'id="composer"', 'id="timeline"', 'id="editor"',
                      'id="lightbox"', 'id="searchInput"', 'id="heatmap"', 'id="recordDays"',
                      'hm-legend', 'id="viewSwitch"', 'id="analysisView"',
@@ -116,12 +116,14 @@ class PageTest(_EnvCase):
             self.assertIn(part, resp.text, part)
         self.assertNotIn('data-view="review"', resp.text)
 
-    def test_page_starts_on_today_not_url_day(self):
+    def test_page_opens_url_day_or_today(self):
         path = os.path.join(_BASE, 'static', 'notes.js')
         with open(path, encoding='utf-8') as fh:
             js = fh.read()
-        self.assertIn('state.day = todayStr();', js)
-        self.assertNotIn('state.day = readURLDay() || todayStr();', js)
+        # 合法 ?day=YYYY-MM-DD 直接打开对应日期；没带或非法时才回到今天。
+        self.assertIn('state.day = readURLDay() || todayStr();', js)
+        self.assertIn('function readURLDay()', js)
+        self.assertIn("return isDay(day) ? day : '';", js)
 
     def test_note_card_has_copy_button(self):
         path = os.path.join(_BASE, 'static', 'notes.js')

@@ -2748,8 +2748,8 @@
   }
 
   function init() {
-    // 每次打开都从今天开始；地址栏里的旧 day 不再决定首屏日期。
-    state.day = todayStr();
+    // 没有带 ?day= 时从今天开始；带合法日期时直接跳到对应日期（如联网搜索来源卡片）。
+    state.day = readURLDay() || todayStr();
     state.hmMonth = monthOf(state.day);
     state.analysis.date = state.day;
     bindEvents();
