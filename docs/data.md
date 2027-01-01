@@ -31,7 +31,8 @@ data/app.db
 | `daily_notes` | 每日笔记：日期、正文、标签 JSON、换行分隔的标签索引和重要程度（0 普通 / 1 重要 / 2 关键） | `user` |
 | `daily_note_images` | 每日笔记的图片元数据：笔记 ID、落盘文件名、MIME、字节数；图片本体在 `data/notes/` | `user + note_id` |
 | `note_analyses` | 日 / 周 / 月分析缓存：周期、起止日期、输入哈希、参与条数、模型名和结构化结果；同一周期每个账号一份 | `user + period + period_key` |
-| `note_analysis_usage` | 笔记分析每日额度账本；删除缓存也不返还 | `user + day` |
+| `note_analysis_usage` | 笔记分析每日额度账本；删除缓存也不返还；月度复盘生成也按 `period='review'` 记入同一账本 | `user + day` |
+| `note_review_cards` | 每日笔记月度复盘卡片：输入哈希、参与条数 / 是否截断、模型名、状态（`draft` / `confirmed`）、结构化卡片 JSON 和生成时的统计 / 覆盖快照；同一账号每月一份 | `user + month` |
 | `media_state` | 影音库的收藏和断点续播位置：路径、收藏、播放秒数和时长；不存媒体文件 | `user + path` |
 | `media_resource_saves` | 资源转存任务：分享链接 / ID / 密码、目标目录、临时挂载路径和 OpenList 存储 ID、任务 ID、状态 / 阶段 / 进度、错误信息 | `user` |
 | `content_lab_calls` | 内容实验室 RedFox 调用账本：接口编号、用途、估算费用、成功 / 失败、错误摘要；缓存命中不写 | `user` |
@@ -103,6 +104,8 @@ CREATE TABLE history(
 每日笔记不写 `history`，用独立表：`daily_notes` 存 `day / content / tags / tags_text / importance`，`tags` 是给接口用的 JSON，`tags_text` 是首尾带换行的标签索引，搜索和精确筛标签都查它，`importance` 为 0 普通 / 1 重要 / 2 关键，老库启动时会自动补这一列；`daily_note_images` 存图片元数据，图片本体在 `data/notes/<用户哈希>/<笔记 ID>/`。删除笔记时两表对应行和文件一起删；没有自动过期。
 
 笔记分析缓存 `note_analyses` 按 `(user, period, period_key)` 唯一，`result` 是 JSON（含模型返回的 strengths / gaps / improvements / nextPlan / connections 等分析字段和输入覆盖情况）；当天未结束时会带 `partial=true` 和 `as_of` 时间。`input_hash` 由周期、当前笔记 ID / 更新时间 / 长度 / 标签 / 图片数量，以及参与关联的早期候选记录共同算出。页面只读缓存时不会调用模型；当前周期或历史候选变了以后 `input_hash` 对不上，会提示「上次的分析」并允许重新生成。`note_analysis_usage` 每次成功生成记一行，用于 `NOTES_ANALYSIS_DAILY` 限额；删除缓存或笔记都不返还额度。
+
+月度复盘卡片 `note_review_cards` 按 `(user, month)` 唯一：`card` 是清洗后的固定结构 JSON（summary / keywords / events / decisions / blockers / scores / quotes / nextFocus），`stats` 保存生成时的确定性统计和覆盖情况，`status` 为用户是否已确认；`input_hash` 只由当月记录（ID / 更新时间 / 日期 / 重要程度 / 正文哈希 / 标签）和图片数量算出，和卡片一起用于判断是否过期。用户编辑保存走 `card` / `status` 更新，模型重新生成会覆盖为 `draft`；生成失败不写库。月度复盘生成与 AI 分析共用文本模型和 `note_analysis_usage` 每日额度（`period='review'`）。年度看板不落库，实时聚合 12 个月统计和卡片得出，不额外调用模型；引文必须能在当月笔记纯文本里找到（允许省略号分段），伪造的 `noteId` 和引文会被丢弃。
 
 内容实验室的五张表：`content_lab_calls` 记录 RedFox 成功调用和失败尝试，成功行带估算费用，`content_lab_usage_today` 按 `created_at LIKE 'YYYY-MM-DD %'` 汇总当天次数和花费，缓存命中不写账本。`content_lab_cache` 的 `cache_key` 由接口类型和归一化请求体哈希得到，`payload` 保留 RedFox 原始返回（可能很大），过期后下次访问清理；相同查询在缓存期内不重复扣费。`content_lab_items` 以 `(user, platform, item_id)` 唯一，雷达入库只覆盖作品元数据，保留已有 `status / tags / note`；拆解时会写入 `analysis` JSON（规则版或 AI 版）、`raw` 原始详情和 `source`。`content_lab_profile` 每个账号一行，`platforms` 是 JSON 数组。`content_lab_searches` 按账号记录每次雷达搜索的参数和结果概况，搜索结果本身仍以 `content_lab_cache` 为准，历史列表只用于回看和「再次搜索」，不额外保存完整作品列表。内容实验室的雷达入库和爆款拆解还会往 `history` 写一条摘要（`tool='content-lab'`），供「记录总览」回看。
 

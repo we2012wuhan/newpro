@@ -198,6 +198,11 @@
 | GET | `/notes/api/analysis` | 日 / 周 / 月分析视图：`period=day\|week\|month`、`date=YYYY-MM-DD`；返回服务端统计、覆盖情况（含历史候选数量）、已有的分析缓存和当日剩余次数，不调用模型；当天未结束时 `meta.partial=true` 并带 `meta.asOf` |
 | POST | `/notes/api/analysis` | `{period, date, force}` 生成分析；返回 strengths / gaps / improvements / nextPlan / connections 等字段；同一周期（含历史候选）没变时直接读缓存，`force=true` 强制重算；没有文字记录 `400`、模型未配置 `503`、当天次数用完 `429` |
 | DELETE | `/notes/api/analysis` | 删除某个周期的分析缓存；笔记本身不动 |
+| GET | `/notes/api/review/cards` | 某年 12 个月的复盘卡片和确定性统计：`year=YYYY`（省略为今年）；每月返回 `stats`、`card`（无则 `null`）、`status`（`empty\|draft\|confirmed`）、`meta`（是否缓存 / 过期 / 阶段性 / 生成时间等）和剩余额度；不调用模型 |
+| POST | `/notes/api/review/cards/{month}/generate` | `{force}` 生成 / 重新生成某月复盘卡片（`month=YYYY-MM`）；同一输入（`input_hash` 相同）且未 `force` 时直接读缓存；卡片字段做清洗和证据校验（`noteId` 必须属于当月，`quotes` 必须能在原文找到，评分限制 1–5）；没有文字记录 `400`、模型未配置 `503`、当天次数用完 `429`（与笔记分析共用额度）、模型返回异常 `502` 且保留旧卡片 |
+| PUT | `/notes/api/review/cards/{month}` | `{card, status}` 保存用户修改或确认卡片（`status` 为 `draft` / `confirmed`）；没有卡片 `404`；保存时同样做字段和证据校验；跨账号 `404` |
+| DELETE | `/notes/api/review/cards/{month}` | 删除某月复盘卡片；返回 `{ok, removed}` |
+| GET | `/notes/api/review/year` | 年度复盘看板：`year=YYYY`（省略为今年）；聚合 12 个月的记录统计与卡片，返回 `overview`（总量、月度条数、标签、重要程度、已生成月份数）、`scores`（三项 12 个月序列，无评分月份为 `null`）、`keywords`（关键词 12 个月热力数据）、`timeline`、`quotes` 和每月摘要；不调用模型 |
 | GET | `/media/api/status` | 影音库是否已配置 OpenList、根目录、最近播放 / 收藏；只返回状态，不返回云盘凭据 |
 | GET | `/media/api/list?path=` | 列出 OpenList 目录；路径越界 `400`，未配置或连不上 OpenList `503`，单个目录最多 500 项 |
 | GET | `/media/stream?path=` | 经服务端代理媒体流并转发浏览器 `Range`；文件不落本地盘，仅支持 `ALIST_ROOT` 之内的路径 |

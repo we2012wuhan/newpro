@@ -95,7 +95,7 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         resp = client.get('/notes')
         self.assertEqual(resp.status_code, 200)
-        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=11', '/static/theme.js', 'tb-mount',
+        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=13', '/static/theme.js', 'tb-mount',
                      'id="composer"', 'id="timeline"', 'id="editor"',
                      'id="lightbox"', 'id="searchInput"', 'id="heatmap"', 'id="recordDays"',
                      'hm-legend', 'id="viewSwitch"', 'id="analysisView"',
@@ -104,8 +104,17 @@ class PageTest(_EnvCase):
                      'id="promptPanel"', 'id="promptText"', 'id="promptNext"',
                      'id="throwbackPanel"', 'id="throwbackBody"', 'id="throwbackLabel"',
                      'id="todoChip"', 'id="todoPop"', 'aria-controls="todoPop"',
-                     'data-fmt="bold"', 'id="noteMic"', '/static/asr.js'):
-            self.assertIn(part, resp.text)
+                     'data-fmt="bold"', 'id="noteMic"', '/static/asr.js',
+                     '/static/notes-review.js?v=2', 'id="reviewLink"',
+                     'id="reviewView"', 'id="reviewMonths"', 'id="reviewDashboard"',
+                     'id="reviewPrevYear"', 'id="reviewNextYear"', 'id="reviewThisYear"',
+                     'id="reviewMonthDialog"', 'id="rvMonthTitle"', 'id="rvMonthSub"',
+                     'id="rvMonthBadges"', 'id="rvMonthBody"', 'id="rvMonthMsg"',
+                     'id="rvMonthActions"', 'id="rvMonthClose"',
+                     'id="reviewEditor"', 'id="rvEditForm"', 'id="rvEditSummary"',
+                     'id="rvEditEvents"', 'id="rvEditQuotes"', 'id="rvEditMood"'):
+            self.assertIn(part, resp.text, part)
+        self.assertNotIn('data-view="review"', resp.text)
 
     def test_page_starts_on_today_not_url_day(self):
         path = os.path.join(_BASE, 'static', 'notes.js')

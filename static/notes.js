@@ -371,7 +371,7 @@
   function usePrompt() {
     var prompt = PROMPTS[state.promptIndex] || '';
     if (!prompt) return;
-    if (state.view === 'analysis') switchView('notes');
+    if (state.view !== 'notes') switchView('notes');
     var ta = $('noteText');
     if (!ta) return;
     var current = ta.value || '';
@@ -417,7 +417,7 @@
 
   function jumpThrowback(day) {
     if (!isDay(day)) return;
-    if (state.view === 'analysis') switchView('notes');
+    if (state.view !== 'notes') switchView('notes');
     selectDay(day);
   }
 
@@ -775,7 +775,10 @@
 
   function onHeatmapDay(day) {
     if (state.view === 'analysis') selectAnalysisDay(day);
-    else selectDay(day);
+    else {
+      if (state.view === 'review') switchView('notes');
+      selectDay(day);
+    }
   }
 
   function renderTags(tags) {
@@ -826,7 +829,7 @@
     value = String(value == null ? '' : value);
     if (value === state.level) return;
     state.level = value;
-    if (state.view === 'analysis') switchView('notes');
+    if (state.view !== 'notes') switchView('notes');
     renderLevelFilter();
     loadNotes();
   }
@@ -1273,7 +1276,7 @@
       state.q = '';
       $('searchInput').value = '';
     }
-    if (state.view === 'analysis') switchView('notes');
+    if (state.view !== 'notes') switchView('notes');
     applySearchMode();
     renderTags(state.status ? state.status.tags || [] : []);
     loadNotes();
@@ -1856,6 +1859,12 @@
       button.classList.toggle('on', on);
       button.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    var reviewLink = $('reviewLink');
+    if (reviewLink) {
+      var reviewOn = state.view === 'review';
+      reviewLink.classList.toggle('on', reviewOn);
+      reviewLink.setAttribute('aria-pressed', reviewOn ? 'true' : 'false');
+    }
   }
 
   function resetDeleteButton() {
@@ -2469,18 +2478,23 @@
   }
 
   function switchView(view) {
-    if (view !== 'notes' && view !== 'analysis') return;
+    if (view !== 'notes' && view !== 'analysis' && view !== 'review') return;
     if (state.view === view) return;
     if (state.view === 'notes') persistDraft();
-    if (view === 'analysis') closeTodoPop();
+    if (view === 'analysis' || view === 'review') closeTodoPop();
     state.view = view;
     document.body.classList.toggle('view-analysis', view === 'analysis');
+    document.body.classList.toggle('view-review', view === 'review');
     syncViewSwitch();
     $('analysisView').hidden = view !== 'analysis';
+    var reviewView = $('reviewView');
+    if (reviewView) reviewView.hidden = view !== 'review';
     if (view === 'analysis') {
       $('analysisDate').value = state.analysis.date;
       markActiveHeatmap();
       loadAnalysis();
+    } else if (view === 'review') {
+      if (window.TBNotesReview) window.TBNotesReview.open();
     } else {
       updateDayHeader();
     }
@@ -2610,7 +2624,10 @@
     });
     $('todayBtn').addEventListener('click', function () {
       if (state.view === 'analysis') setAnalysisDate(todayStr());
-      else selectDay(todayStr());
+      else {
+        if (state.view === 'review') switchView('notes');
+        selectDay(todayStr());
+      }
     });
     $('dayInput').addEventListener('change', function () {
       if (isDay(this.value)) selectDay(this.value);
@@ -2618,7 +2635,7 @@
     });
     $('searchInput').addEventListener('input', function () {
       var value = this.value.trim();
-      if (state.view === 'analysis') switchView('notes');
+      if (state.view !== 'notes') switchView('notes');
       state.q = value;
       if (value) state.tag = '';
       applySearchMode();
@@ -2664,6 +2681,20 @@
       button.addEventListener('click', function () {
         switchView(button.getAttribute('data-view'));
       });
+    });
+    var reviewLink = $('reviewLink');
+    if (reviewLink) {
+      reviewLink.addEventListener('click', function () { switchView('review'); });
+    }
+    document.addEventListener('tb-notes-open-day', function (event) {
+      var day = event && event.detail && event.detail.day;
+      if (!isDay(day)) return;
+      if (state.view !== 'notes') switchView('notes');
+      if (day === state.day && !state.q && !state.tag) {
+        updateDayHeader();
+        return;
+      }
+      selectDay(day);
     });
     Array.prototype.forEach.call(document.querySelectorAll('#analysisPeriods button'), function (button) {
       button.addEventListener('click', function () {
