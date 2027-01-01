@@ -489,7 +489,7 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
               </div>
             </div>
             <button class="chip-btn" id="redfoxChip" type="button" aria-pressed="false"
-                    title="只在 RedFox 库里匹配 14 个内容平台的结果并回答；四个模式单选，点了别的会切换过去">
+                    title="只在 RedFox 库里按选中的平台（小红书 / 视频号 / B站）匹配结果并回答；每次只查一个平台、只调用一次；四个模式单选">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M12 3v18M4 7.5l8 4.5 8-4.5"></path></svg>
               <span>RedFox库</span>
             </button>
@@ -538,6 +538,14 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
           <label><input type="checkbox" value="bilibili" checked>B站</label>
         </div>
       </div>
+      <div class="search-opts" id="redfoxOpts" hidden>
+        <span class="video-toggle" title="每次只查选中的一个平台，只调用一次接口；同一关键词 6 小时内走缓存不重复扣费">RedFox平台（每次只查一个）</span>
+        <select class="knowledge" id="redfoxPlatform" aria-label="选择 RedFox 库平台">
+          <option value="xiaohongshu">小红书</option>
+          <option value="shipinhao">视频号</option>
+          <option value="bilibili">B站</option>
+        </select>
+      </div>
       <div class="notice" id="configTip" hidden></div>
     </div>
   </main>
@@ -548,7 +556,7 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/markdown.js?v=1"></script>
-<script src="/static/web-search.js?v=13"></script>
+<script src="/static/web-search.js?v=14"></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

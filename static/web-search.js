@@ -143,7 +143,7 @@
     mode: 'quick', knowledge: 'general', knowledgeLabel: '综合网络',
     iqs: false, ai: false, videoReady: false, video: false,
     chatOn: true, searchOn: false, kbOn: false,
-    redfoxReady: false, redfoxOn: false,
+    redfoxReady: false, redfoxOn: false, redfoxPlatform: 'xiaohongshu',
     busy: false, ctrl: null,
     sessionId: null, legacyId: 0, legacyAt: '',
     messages: [], sessions: [],
@@ -171,6 +171,8 @@
   var kbChip = $('kbChip');
   var redfoxChip = $('redfoxChip');
   var searchOpts = $('searchOpts');
+  var redfoxOpts = $('redfoxOpts');
+  var redfoxPlatform = $('redfoxPlatform');
   var voiceBtn = $('voiceBtn');
   var fileBtn = $('fileBtn');
   var fileInput = $('fileInput');
@@ -280,6 +282,19 @@
     syncSendState();
   }
 
+  function redfoxOptionExists(value) {
+    if (!redfoxPlatform) { return false; }
+    return Array.prototype.some.call(redfoxPlatform.options, function (opt) {
+      return opt.value === value;
+    });
+  }
+
+  function redfoxPlatformLabel() {
+    if (!redfoxPlatform) { return '小红书'; }
+    var opt = redfoxPlatform.options[redfoxPlatform.selectedIndex];
+    return (opt && opt.textContent) || '小红书';
+  }
+
   function syncModes() {
     chatChip.classList.toggle('on', S.chatOn);
     chatChip.setAttribute('aria-pressed', S.chatOn ? 'true' : 'false');
@@ -294,7 +309,7 @@
       redfoxChip.setAttribute('aria-pressed', S.redfoxOn ? 'true' : 'false');
       redfoxChip.disabled = !!S.busy || (!S.redfoxReady && !S.redfoxOn);
       redfoxChip.title = S.redfoxReady
-        ? '只在 RedFox 库里匹配 14 个内容平台的结果并回答；四个模式单选，点了别的会切换过去'
+        ? '只在 RedFox 库里按选中的平台（小红书 / 视频号 / B站）匹配结果并回答；每次只查一个平台，四个模式单选'
         : '服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用';
     }
     // 四个模式按钮单选：只禁用正在忙碌时的按钮，其它模式随时可点切换
@@ -303,8 +318,13 @@
     if (kbChip) { kbChip.disabled = !!S.busy; }
     if (fileBtn) { fileBtn.disabled = !!S.busy || !!S.uploading || S.redfoxOn; }
     searchOpts.hidden = !S.searchOn;
+    if (redfoxOpts) { redfoxOpts.hidden = !S.redfoxOn; }
+    if (redfoxPlatform) {
+      redfoxPlatform.disabled = !!S.busy || !S.redfoxOn;
+      if (S.redfoxOn) { S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu'; }
+    }
     if (S.redfoxOn) {
-      queryEl.placeholder = '在 RedFox 库里匹配内容并回答…（Enter 发送）';
+      queryEl.placeholder = '在 RedFox 库（' + redfoxPlatformLabel() + '）里匹配内容并回答…（Enter 发送）';
     } else if (S.kbOn) {
       queryEl.placeholder = '问问工具箱里的笔记、任务和文档（Enter 发送）';
     } else if (S.searchOn) {
@@ -1067,6 +1087,7 @@
     var useKb = useRedfox ? false : S.kbOn;
     var attached = useRedfox ? [] : S.attachments.slice();
     var platforms = useSearch ? selectedVideoPlatforms() : [];
+    var platformLabelNow = redfoxPlatformLabel();
     var payload = {
       session_id: S.sessionId || 0,
       message: text,
@@ -1074,6 +1095,7 @@
       use_search: useSearch,
       use_kb: useKb,
       use_redfox: useRedfox,
+      redfox_platform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
       mode: S.mode,
       time_range: 'NoLimit',
       knowledge: S.knowledge,
@@ -1092,19 +1114,22 @@
       id: 0, role: 'user', content: text,
       meta: {
         useChat: useChat, useSearch: useSearch, useKb: useKb, useRedfox: useRedfox,
+        redfoxPlatform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
+        redfoxPlatformLabel: useRedfox ? platformLabelNow : '',
         attachments: attached.map(function (a) { return { name: a.name || '附件' }; })
       },
       createdAt: ''
     };
     var initialPhase = useRedfox
-      ? '正在 RedFox 库里匹配内容…'
+      ? '正在 RedFox 库（' + platformLabelNow + '）里匹配内容…'
       : useKb
         ? (useSearch ? '正在检索工具箱资料并联网搜索…' : '正在检索工具箱资料…')
         : (useSearch ? '正在联网检索资料…' : '正在思考…');
     var botMsg = {
       id: 0, role: 'assistant', content: '',
       meta: { useChat: useChat, useSearch: useSearch, useKb: useKb,
-              useRedfox: useRedfox, sources: [] },
+              useRedfox: useRedfox, redfoxPlatform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
+              redfoxPlatformLabel: useRedfox ? platformLabelNow : '', sources: [] },
       _phase: initialPhase,
       createdAt: ''
     };
@@ -1146,6 +1171,13 @@
       button.onclick = function () { setMode(button.getAttribute('data-mode')); };
     });
     knowledgeScope.onchange = function () { setKnowledge(knowledgeScope.value); };
+  if (redfoxPlatform) {
+    redfoxPlatform.onchange = function () {
+      S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu';
+      try { localStorage.setItem('tb_ws_redfox_platform', S.redfoxPlatform); } catch (e) { /* 忽略 */ }
+      syncModes();
+    };
+  }
     if (videoToggle) {
       videoToggle.onchange = function () {
         try {
@@ -1440,6 +1472,15 @@
     initModelSwitch();
     setMode('quick');
     setKnowledge('general');
+    if (redfoxPlatform) {
+      try {
+        var savedPlatform = localStorage.getItem('tb_ws_redfox_platform');
+        if (savedPlatform && redfoxOptionExists(savedPlatform)) {
+          redfoxPlatform.value = savedPlatform;
+        }
+      } catch (e) { /* 忽略 */ }
+      S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu';
+    }
     syncModes();
     syncSendState();
     autoGrow();
@@ -1471,6 +1512,15 @@
       S.ai = !!data.ai;
       S.videoReady = !!(data.video && data.video.ready);
       S.redfoxReady = !!(data.redfox && data.redfox.ready);
+      if (redfoxPlatform && data.redfox && data.redfox.default
+          && data.redfox.default !== S.redfoxPlatform) {
+        var storedPlatform = '';
+        try { storedPlatform = localStorage.getItem('tb_ws_redfox_platform') || ''; } catch (e) { /* 忽略 */ }
+        if (!storedPlatform && redfoxOptionExists(data.redfox.default)) {
+          redfoxPlatform.value = data.redfox.default;
+          S.redfoxPlatform = data.redfox.default;
+        }
+      }
       if (videoToggleWrap) { videoToggleWrap.hidden = !S.videoReady; }
       if (videoToggle && S.videoReady) {
         try {

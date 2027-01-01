@@ -97,7 +97,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `quick_ai.py` | 全站 AI 助手的多轮对话、划词问答、复盘 / 训练 / 计划场景与长期记忆接口 |
 | `ai_memory.py` | 跨会话长期记忆：中文二元组检索、按相关度 + 新近度挑选、手动「记住」解析、后台自动提取；只依赖 `storage` / `model_config` |
 | `activity_digest.py` | 把当前账号最近 7 / 14 / 30 天的足迹和历史记录压成复盘摘要；只读、限长、不碰完整 payload |
-| `web_search.py` | 联网搜索聊天页：会话 CRUD（`ws_sessions` / `ws_messages`）+ `/web-search/api/chat` 多态 SSE（聊天 / 搜索 / 知识库可单开或组合，另有互斥的 `use_redfox`）、IQS 联网检索与 RedFox 视频热点、RedFox 库 14 平台内容匹配（`redfox_library.py`，`kind='redfox'` 来源，`RF:` 账本前缀与独立预算缓存）、文档解析与图片 OCR 附件、来源总结；「知识库」模式通过函数调用复用 `voice_data` 只读工具（失败时本地关键词兜底），把笔记 / 任务 / 历史 / 记忆 / 知识库 / 活动摘要转成 `kind='toolbox'` 来源并与联网来源统一编号；旧的 `/api/search`、`/api/followup`、`/api/records` 保留兼容 |
+| `web_search.py` | 联网搜索聊天页：会话 CRUD（`ws_sessions` / `ws_messages`）+ `/web-search/api/chat` 多态 SSE（聊天 / 搜索 / 知识库可单开或组合，另有互斥的 `use_redfox`）、IQS 联网检索与 RedFox 视频热点、RedFox 库单平台内容匹配（`redfox_library.py` 只开放小红书 / 视频号 / B站 三选一，每次只调用一次接口，`kind='redfox'` 来源，`RF:` 账本前缀与独立预算缓存）、文档解析与图片 OCR 附件、来源总结；「知识库」模式通过函数调用复用 `voice_data` 只读工具（失败时本地关键词兜底），把笔记 / 任务 / 历史 / 记忆 / 知识库 / 活动摘要转成 `kind='toolbox'` 来源并与联网来源统一编号；旧的 `/api/search`、`/api/followup`、`/api/records` 保留兼容 |
 | `voice_nav.py` | 全站语音打开工具；前端公共件为 `static/voice-nav.js` |
 | `awareness.py` | 使用足迹、通知待办和本周觉察 |
 | `home_cats.py` | 首页工具分类和归属 |
@@ -118,7 +118,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/quick-ai.js` | AI 助手：常驻入口（✦ 圆球）与划词浮标只在首页显示，其他页面保留 `TBQuickAI.open()` 接口；多轮对话、自由 / 复盘 / 训练 / 计划场景、会话历史、长期记忆面板 |
 | `static/fish-mascot.js` | 大肥鱼精灵（目前全站暂时隐藏，`HIDDEN_EVERYWHERE = true`）：恢复后提供 PNG 三视图、呼吸/眨眼/眼神跟随、点击弹出动作面板（吐泡泡/贴贴/转圈圈/睡觉觉/喷水，纯 CSS 粒子）、右键弹出菜单「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；可拖动到任意位置并用 localStorage 记住，双击复位，落点避开 AI 入口 |
 | `static/video-hub.js` | 视频制作合并页页签切换：`vgen` / `tools` / `animation`，iframe 懒加载（`/video-tools?embed=1`、`/animation?embed=1`），把 `from` / `auto` / `r` 透传给动画 iframe，地址栏同步 `?tab=` |
-| `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 / 搜索 / 知识库 / RedFox库四个单选模式按钮（默认选聊天，点哪个切哪个，同一时间只生效一个；RedFox库位于模型切换旁）、全站文本模型切换（位于「知识库」按钮旁，调 `/api/model/*`，切换后下一次提问即生效）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位（工具箱来源单独标色与「查看原页面」）、模式标签、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
+| `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 / 搜索 / 知识库 / RedFox库四个单选模式按钮（默认选聊天，点哪个切哪个，同一时间只生效一个；RedFox库位于模型切换旁，选中时输入框下方出现小红书 / 视频号 / B站平台下拉并记住上次选择）、全站文本模型切换（位于「知识库」按钮旁，调 `/api/model/*`，切换后下一次提问即生效）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位（工具箱来源单独标色与「查看原页面」）、模式标签、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
 | `static/media.js` | 影音库交互：目录 / 搜索 / 收藏 / 最近、音频续播与视频弹窗、进度保存 |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
