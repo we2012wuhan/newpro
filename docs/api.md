@@ -69,6 +69,7 @@
 /kanban
 /notes
 /notes/quick
+/review-agent
 /writing-ideas      # 302 -> /article?tab=ideas
 ```
 
@@ -243,6 +244,10 @@
 | GET | `/web-search/api/records` / `/api/records/{id}` / `DELETE /api/records/{id}` | 旧「搜索记录」列表 / 详情 / 删除（`?r=<id>` 在页面只读回看）；只搜索的轮次会写入这里 |
 | POST | `/web-search/api/search` / `/web-search/api/followup` | 旧的单轮研究接口（保留兼容，新页面不再调用） |
 | POST | `/web-search/api/upload` | 上传附件（文档解析 / 图片 OCR，最多 3 个，临时存内存 30 分钟）；聊天和搜索共用 |
+| POST | `/web-search/api/work/chat` | 联网搜索「工作模式」第一版 SSE 入口：`{message}`（1–2000 字）。流程：规划（非流式函数调用，只暴露只读工具 `web_search`）→ 最多 `MAX_STEPS=4` 轮决策、`MAX_TOOL_CALLS=4` 次工具调用（复用 `iqs_search`，来源按 URL 去重、最多 10 条并重排 `rank`）→ 切换成果撰写提示词流式输出 Markdown；事件含 `task` `{id,title}`、`phase`、`tool`、`tool_done` `{index,name,label,ok,summary,error}`、`sources`、`t`、`artifact` `{title,chars,source_count}`、`err`、`done` `{task_id,status}`（出错时也会发 `done`，客户端停止记为 `stopped`）；未登录 `401`，缺模型 Key `503`，已有 50 个任务 `409`，每分钟超过 12 次 `429`；任务与步骤写入 `work_tasks` 表 |
+| GET | `/web-search/api/work/tasks` | 当前账号的工作任务列表（`limit` 1–100，默认 30，新→旧），返回 `{items:[{id, title, status, promptPreview, resultPreview, stepCount, sourceCount, createdAt, updatedAt}]}`；状态 `running / done / error / stopped` |
+| GET | `/web-search/api/work/tasks/{id}` | 单个工作任务详情（`prompt / result / steps / sources / status / model` 等）；跨账号或不存在 `404` |
+| DELETE | `/web-search/api/work/tasks/{id}` | 删除当前账号的工作任务；跨账号或不存在 `404` |
 
 ## 4. 历史记录接口
 
@@ -279,6 +284,20 @@ data: {"err":"可读错误"}
 ```
 
 前端不能假设一次网络响应包含完整答案，必须累积文本并在结束时重新读取权威会话状态。
+
+每日回顾助手 `/review-agent` 的 SSE 额外事件：
+
+```text
+data: {"phase":"思考","msg":"正在理解问题…"}
+data: {"phase":"工具","msg":"正在调用 search_notes…","tool":{"index":1,"name":"search_notes","args":"{}","status":"running"}}
+data: {"tool_done":{"index":1,"name":"search_notes","ok":true,"summary":"找到 2 条笔记","error":""}}
+data: {"phase":"回答","msg":"正在整理回答…"}
+data: {"t":"回答片段"}
+data: {"done":true,"run_id":1,"status":"done"}
+data: {"err":"可读错误"}
+```
+
+相关接口：`GET /review-agent/api/status`（模型配置、只读工具）、`POST /review-agent/api/chat`（body `{message, history}`，SSE）、`GET /review-agent/api/runs?limit=10`（当前账号最近运行记录）。
 
 ## 6. WebSocket
 

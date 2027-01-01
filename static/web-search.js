@@ -148,7 +148,12 @@
     sessionId: null, legacyId: 0, legacyAt: '',
     messages: [], sessions: [],
     attachments: [], uploading: false,
-    _liveMsg: null, _liveRow: null, _liveTimer: 0
+    _liveMsg: null, _liveRow: null, _liveTimer: 0,
+    // 工作模式（第一版）：聊天状态快照、当前任务、步骤、成果、工作记录
+    topMode: 'chat', chatView: null,
+    workPanelOpen: false, workId: null, workTitle: '', workStatus: '',
+    workSteps: [], workArtifact: '', workSources: [], workTasks: [],
+    _workPanelTimer: 0
   };
 
   var app = $('app');
@@ -184,6 +189,23 @@
   var toastEl = $('toast');
   var serviceSignal = $('serviceSignal');
   var serviceSignalText = $('serviceSignalText');
+  var heroTitle = $('heroTitle');
+  var heroSuggest = $('heroSuggest');
+  var workHeroSuggest = $('workHeroSuggest');
+  var workPanel = $('workPanel');
+  var workPanelBtn = $('workPanelBtn');
+  var workCloseBtn = $('workCloseBtn');
+  var workTitle = $('workTitle');
+  var workSub = $('workSub');
+  var workSteps = $('workSteps');
+  var workStepsEmpty = $('workStepsEmpty');
+  var workArtifactBody = $('workArtifactBody');
+  var workArtifactEmpty = $('workArtifactEmpty');
+  var workArtifactMeta = $('workArtifactMeta');
+  var workCopyBtn = $('workCopyBtn');
+  var workDownloadBtn = $('workDownloadBtn');
+  var workList = $('workList');
+  var workEmpty = $('workEmpty');
 
   var toastTimer = 0;
   function toast(message, bad) {
@@ -347,7 +369,9 @@
         ? '选择平台后在 RedFox 库匹配内容并回答（小红书 / 抖音 / B站），每次只查一个平台、只调用一次'
         : '服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用';
     }
-    if (S.redfoxOn) {
+    if (S.topMode === 'work') {
+      queryEl.placeholder = '描述你的任务，工作模式会拆步骤、查资料并产出成果（Enter 发送）';
+    } else if (S.redfoxOn) {
       queryEl.placeholder = '在 RedFox 库（' + redfoxPlatformLabel() + '）里匹配内容并回答…（Enter 发送）';
     } else if (S.kbOn) {
       queryEl.placeholder = '问问工具箱里的笔记、任务和文档（Enter 发送）';
@@ -426,6 +450,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
       b.disabled = !!on;
     });
+    Array.prototype.forEach.call(document.querySelectorAll('#topModeSeg button'), function (b) {
+      b.disabled = !!on;
+    });
     syncModes();
     syncSendState();
   }
@@ -467,6 +494,7 @@
 
   function openSession(id) {
     if (S.busy) { toast('等这段回答结束再切换吧', true); return; }
+    if (S.topMode === 'work') { setTopMode('chat'); }
     getJSON('/web-search/api/sessions/' + encodeURIComponent(id)).then(function (data) {
       S.sessionId = data.session ? data.session.id : id;
       S.legacyId = 0;
@@ -504,7 +532,27 @@
   }
 
   function newChat() {
-    if (S.busy) { toast('等这段回答结束再新建吧', true); return; }
+    if (S.busy) {
+      toast(S.topMode === 'work' ? '等这个任务跑完再新建吧' : '等这段回答结束再新建吧', true);
+      return;
+    }
+    if (S.topMode === 'work') {
+      S.workId = null;
+      S.workTitle = '';
+      S.workStatus = '';
+      S.workSteps = [];
+      S.workArtifact = '';
+      S.workSources = [];
+      S.messages = [];
+      notice('', false);
+      renderMessages();
+      renderWorkTasks();
+      syncTopModeUI();
+      syncUrl();
+      closeSideOnMobile();
+      queryEl.focus();
+      return;
+    }
     S.sessionId = null;
     S.legacyId = 0;
     S.legacyAt = '';
@@ -526,10 +574,494 @@
       var url = new URL(window.location.href);
       url.searchParams.delete('s');
       url.searchParams.delete('r');
-      if (S.sessionId) { url.searchParams.set('s', String(S.sessionId)); }
-      if (S.legacyId) { url.searchParams.set('r', String(S.legacyId)); }
+      url.searchParams.delete('top');
+      url.searchParams.delete('w');
+      if (S.topMode === 'chat') {
+        if (S.sessionId) { url.searchParams.set('s', String(S.sessionId)); }
+        if (S.legacyId) { url.searchParams.set('r', String(S.legacyId)); }
+      }
       window.history.replaceState(null, '', url.toString());
     } catch (e) {}
+  }
+
+  /* ---------------- 工作模式（第一版基础框架） ---------------- */
+  function workStatusLabel(status) {
+    switch (status) {
+      case 'done': return '已完成';
+      case 'error': return '失败';
+      case 'stopped': return '已停止';
+      case 'running': return '执行中';
+      default: return '';
+    }
+  }
+
+  function syncTopModeUI() {
+    var work = S.topMode === 'work';
+    app.classList.toggle('mode-work', work);
+    app.classList.toggle('work-panel-open', work && !!S.workPanelOpen);
+    Array.prototype.forEach.call(document.querySelectorAll('#topModeSeg button'), function (b) {
+      var on = b.getAttribute('data-top') === S.topMode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (workPanelBtn) {
+      workPanelBtn.classList.toggle('on', !!S.workPanelOpen);
+      workPanelBtn.setAttribute('aria-pressed', S.workPanelOpen ? 'true' : 'false');
+      workPanelBtn.title = S.workPanelOpen ? '收起工作面板' : '展开工作面板';
+    }
+    newChatBtn.textContent = work ? '＋ 新建任务' : '＋ 新建对话';
+    if (heroTitle) { heroTitle.textContent = work ? '今天要完成什么任务？' : '今天想查点什么？'; }
+    if (heroSuggest) { heroSuggest.hidden = work; }
+    if (workHeroSuggest) { workHeroSuggest.hidden = !work; }
+    syncModes();
+    renderWorkPanel();
+  }
+
+  function setTopMode(mode) {
+    mode = mode === 'work' ? 'work' : 'chat';
+    if (S.busy) {
+      toast(S.topMode === 'work' ? '等这个任务跑完再切换吧' : '等这段回答结束再切换吧', true);
+      syncTopModeUI();
+      return;
+    }
+    if (mode === S.topMode) { return; }
+    if (mode === 'work') {
+      S.chatView = {
+        sessionId: S.sessionId, legacyId: S.legacyId, legacyAt: S.legacyAt,
+        messages: S.messages.slice(), attachments: S.attachments.slice()
+      };
+      S.topMode = 'work';
+      S.sessionId = null;
+      S.legacyId = 0;
+      S.legacyAt = '';
+      S.messages = [];
+      S.attachments = [];
+      S.workId = null;
+      S.workTitle = '';
+      S.workStatus = '';
+      S.workSteps = [];
+      S.workArtifact = '';
+      S.workSources = [];
+      S.workPanelOpen = false;
+      renderAttachments();
+      uploadMessage('', false);
+      notice('', false);
+      renderSessions(null);
+      renderMessages();
+      renderWorkTasks();
+      syncTopModeUI();
+      loadWorkTasks();
+      syncUrl();
+      closeSideOnMobile();
+      queryEl.focus();
+      return;
+    }
+    var cv = S.chatView || {
+      sessionId: null, legacyId: 0, legacyAt: '', messages: [], attachments: []
+    };
+    S.chatView = null;
+    S.topMode = 'chat';
+    S.workPanelOpen = false;
+    S.sessionId = cv.sessionId;
+    S.legacyId = cv.legacyId;
+    S.legacyAt = cv.legacyAt;
+    S.messages = cv.messages || [];
+    S.attachments = cv.attachments || [];
+    renderAttachments();
+    renderSessions(S.sessionId);
+    renderMessages();
+    syncTopModeUI();
+    loadSessions(S.sessionId);
+    syncUrl();
+    queryEl.focus();
+  }
+
+  function applyWorkSuggestion(text) {
+    if (S.busy) { return; }
+    queryEl.value = text || '';
+    autoGrow();
+    syncSendState();
+    queryEl.focus();
+    try { queryEl.setSelectionRange(queryEl.value.length, queryEl.value.length); } catch (e) {}
+  }
+
+  function loadWorkTasks() {
+    return getJSON('/web-search/api/work/tasks?limit=30').then(function (data) {
+      S.workTasks = Array.isArray(data.items) ? data.items : [];
+      renderWorkTasks();
+    }).catch(function () { /* 列表失败不打扰当前任务 */ });
+  }
+
+  function renderWorkTasks() {
+    if (!workList) { return; }
+    workList.textContent = '';
+    if (workEmpty) { workEmpty.hidden = S.workTasks.length > 0; }
+    S.workTasks.forEach(function (item) {
+      var row = el('div', 'sess-item' + (String(item.id) === String(S.workId) ? ' on' : ''));
+      var open = el('button', 'sess-open');
+      open.type = 'button';
+      open.title = item.title || '工作记录';
+      open.appendChild(el('span', 'sess-t', item.title || '工作记录'));
+      var metaBits = [];
+      var st = workStatusLabel(item.status);
+      if (st) { metaBits.push(st); }
+      var stepCount = Number(item.stepCount || 0);
+      if (stepCount > 0) { metaBits.push(stepCount + ' 步'); }
+      var time = shortTime(item.createdAt || '');
+      if (time) { metaBits.push(time); }
+      open.appendChild(el('span', 'sess-m', metaBits.join(' · ') || '刚刚'));
+      open.addEventListener('click', function () { openWorkTask(item.id); });
+      row.appendChild(open);
+      var del = el('button', 'sess-del', '×');
+      del.type = 'button';
+      del.title = '删除这个工作记录';
+      del.setAttribute('aria-label', '删除工作记录：' + (item.title || ''));
+      del.addEventListener('click', function (e) {
+        e.stopPropagation();
+        askDeleteWorkTask(item);
+      });
+      row.appendChild(del);
+      workList.appendChild(row);
+    });
+  }
+
+  function workTaskMessages(task) {
+    var out = [];
+    out.push({
+      id: 0, role: 'user', content: task.prompt || '',
+      meta: { work: true }, createdAt: task.createdAt || ''
+    });
+    var result = task.result || '';
+    var status = task.status || '';
+    if (!result) {
+      if (status === 'stopped') { result = '（已停止）'; }
+      else if (status === 'error') { result = '（任务失败，没有产出成果）'; }
+      else if (status === 'running') { result = '（任务没有完成，可能服务已重启）'; }
+    }
+    if (result) {
+      out.push({
+        id: 0, role: 'assistant', content: result,
+        meta: {
+          work: true,
+          workStatus: status,
+          sources: Array.isArray(task.sources) ? task.sources : []
+        },
+        _error: status === 'error' && !(task.result || ''),
+        createdAt: task.updatedAt || ''
+      });
+    }
+    return out;
+  }
+
+  function openWorkTask(id) {
+    if (S.busy) { toast('等这个任务跑完再切换吧', true); return; }
+    if (S.topMode !== 'work') { setTopMode('work'); }
+    getJSON('/web-search/api/work/tasks/' + encodeURIComponent(id)).then(function (data) {
+      var task = data.task || {};
+      S.workId = task.id;
+      S.workTitle = task.title || '';
+      S.workStatus = task.status || '';
+      S.workSteps = Array.isArray(task.steps) ? task.steps : [];
+      S.workArtifact = task.result || '';
+      S.workSources = Array.isArray(task.sources) ? task.sources : [];
+      S.messages = workTaskMessages(task);
+      renderMessages();
+      renderWorkTasks();
+      syncTopModeUI();
+      syncUrl();
+      closeSideOnMobile();
+    }).catch(function (err) {
+      toast(err.message || '打开工作记录失败', true);
+    });
+  }
+
+  function askDeleteWorkTask(item) {
+    if (S.busy && String(S.workId) === String(item.id)) {
+      toast('等这个任务跑完再删吧', true);
+      return;
+    }
+    if (!window.confirm('删掉这个工作记录？删了就找不回来了。')) { return; }
+    fetch('/web-search/api/work/tasks/' + encodeURIComponent(item.id), { method: 'DELETE' })
+      .then(function (resp) {
+        return resp.json().catch(function () { return {}; }).then(function (data) {
+          if (!resp.ok || !data.ok) { throw new Error(apiError(data, '删除失败')); }
+          toast('已删除工作记录');
+          if (String(S.workId) === String(item.id)) {
+            S.workId = null;
+            S.workTitle = '';
+            S.workStatus = '';
+            S.workSteps = [];
+            S.workArtifact = '';
+            S.workSources = [];
+            S.messages = [];
+            renderMessages();
+            syncTopModeUI();
+            syncUrl();
+          }
+          loadWorkTasks();
+        });
+      })
+      .catch(function (err) { toast(err.message || '删除失败', true); });
+  }
+
+  function renderWorkPanel() {
+    if (!workPanel) { return; }
+    if (workTitle) { workTitle.textContent = S.workTitle || '工作面板'; }
+    if (workSub) {
+      var bits = [];
+      if (S.topMode === 'work') { bits.push('工作模式'); }
+      var st = workStatusLabel(S.workStatus);
+      if (st) { bits.push(st); }
+      workSub.textContent = bits.join(' · ') || '步骤与成果';
+    }
+    if (workSteps) {
+      workSteps.textContent = '';
+      if (workStepsEmpty) { workStepsEmpty.hidden = S.workSteps.length > 0; }
+      S.workSteps.forEach(function (step, i) {
+        var status = (step && step.status) || 'running';
+        var item = el('div', 'work-step work-step-' + status);
+        item.appendChild(el('span', 'work-step-dot'));
+        var body = el('div', 'work-step-body');
+        var head = el('div', 'work-step-head');
+        head.appendChild(el('span', 'work-step-name',
+          (i + 1) + '. ' + ((step && (step.label || step.name)) || '步骤')));
+        var stateText = status === 'ok' ? '完成' : status === 'error' ? '失败' : '进行中';
+        head.appendChild(el('span', 'work-step-state', stateText));
+        body.appendChild(head);
+        if (step && step.args) {
+          body.appendChild(el('div', 'work-step-args', '参数：' + step.args));
+        }
+        var note = (step && (step.summary || step.error)) || '';
+        if (note) { body.appendChild(el('div', 'work-step-summary', note)); }
+        item.appendChild(body);
+        workSteps.appendChild(item);
+      });
+    }
+    var hasArt = !!S.workArtifact;
+    if (workArtifactBody) {
+      if (hasArt) {
+        renderMarkdownInto(workArtifactBody, S.workArtifact, S.workSources);
+      } else {
+        workArtifactBody.textContent = '';
+      }
+    }
+    if (workArtifactEmpty) { workArtifactEmpty.hidden = hasArt; }
+    if (workArtifactMeta) {
+      workArtifactMeta.textContent = hasArt ? (S.workArtifact.length + ' 字') : '';
+    }
+    if (workCopyBtn) { workCopyBtn.disabled = !hasArt; }
+    if (workDownloadBtn) { workDownloadBtn.disabled = !hasArt; }
+  }
+
+  function renderWorkPanelSoon() {
+    if (S._workPanelTimer) { return; }
+    S._workPanelTimer = window.setTimeout(function () {
+      S._workPanelTimer = 0;
+      renderWorkPanel();
+    }, 120);
+  }
+
+  function workArtifactFileName() {
+    var base = String(S.workTitle || '工作成果').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    base = base.slice(0, 40) || '工作成果';
+    return base + '.md';
+  }
+
+  function downloadWorkArtifact() {
+    var text = S.workArtifact || '';
+    if (!text) { return; }
+    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = workArtifactFileName();
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function handleWorkEvent(event, userMsg, botMsg, botRow) {
+    if (event.task && event.task.id) {
+      S.workId = event.task.id;
+      if (event.task.title) {
+        S.workTitle = event.task.title;
+        botMsg.meta.workTitle = event.task.title;
+      }
+      syncUrl();
+      renderWorkTasks();
+      renderWorkPanel();
+    }
+    if (event.phase) {
+      botMsg._phase = event.msg || '正在处理…';
+      paintLive(true);
+      scrollFollow();
+    }
+    if (event.tool) {
+      var tool = event.tool;
+      var idx = Number(tool.index || (S.workSteps.length + 1));
+      if (idx < 1) { idx = S.workSteps.length + 1; }
+      S.workSteps[idx - 1] = {
+        name: tool.name || '',
+        label: tool.label || tool.name || '工具',
+        args: tool.args || '',
+        status: 'running',
+        summary: '',
+        error: ''
+      };
+      botMsg._phase = '正在' + (tool.label || '执行') + '…';
+      paintLive(true);
+      renderWorkPanel();
+    }
+    if (event.tool_done) {
+      var doneTool = event.tool_done;
+      var idx2 = Number(doneTool.index || S.workSteps.length || 1);
+      if (idx2 < 1) { idx2 = 1; }
+      var cur = S.workSteps[idx2 - 1] || {};
+      cur.name = doneTool.name || cur.name || '';
+      cur.label = doneTool.label || cur.label || cur.name || '工具';
+      cur.status = doneTool.ok ? 'ok' : 'error';
+      cur.summary = doneTool.summary || '';
+      cur.error = doneTool.error || '';
+      S.workSteps[idx2 - 1] = cur;
+      botMsg._phase = doneTool.ok
+        ? '正在整理资料…'
+        : ((doneTool.error || '工具执行失败') + '，继续处理…');
+      paintLive(true);
+      renderWorkPanel();
+    }
+    if (event.sources) {
+      botMsg.meta.sources = Array.isArray(event.sources) ? event.sources : [];
+      S.workSources = botMsg.meta.sources;
+      renderWorkPanel();
+      paintLive(true);
+      scrollFollow();
+    }
+    if (event.t) {
+      botMsg._phase = '';
+      botMsg.content += event.t;
+      S.workArtifact = botMsg.content;
+      S.workStatus = 'running';
+      paintLive(false);
+      renderWorkPanelSoon();
+      scrollFollow();
+    }
+    if (event.artifact) {
+      if (event.artifact.title && !S.workTitle) {
+        S.workTitle = event.artifact.title;
+        botMsg.meta.workTitle = event.artifact.title;
+      }
+      S.workStatus = 'done';
+      renderWorkPanel();
+    }
+    if (event.err) {
+      botMsg._error = true;
+      botMsg._phase = '';
+      S.workStatus = 'error';
+      botMsg.meta.workStatus = 'error';
+      if (!botMsg.content) { botMsg.content = event.err; }
+      notice(event.err, true);
+      paintLive(true);
+      renderWorkPanel();
+    }
+    if (event.done) {
+      if (event.task_id) {
+        S.workId = event.task_id;
+        syncUrl();
+      }
+      S.workStatus = event.status || botMsg.meta.workStatus || S.workStatus || 'done';
+      botMsg.meta.workStatus = S.workStatus;
+      finishStreaming(botMsg, botRow);
+      renderWorkPanel();
+      scrollFollow();
+      loadWorkTasks();
+    }
+  }
+
+  function sendWorkMessage() {
+    if (S.busy) { return; }
+    var text = queryEl.value.trim();
+    if (!text) {
+      notice('先描述一下你的任务。', true);
+      queryEl.focus();
+      return;
+    }
+    if (text.length > 2000) {
+      notice('任务描述太长了，控制在 2000 个字以内。', true);
+      return;
+    }
+    notice('', false);
+    uploadMessage('', false);
+
+    S.workId = null;
+    S.workTitle = '';
+    S.workStatus = 'running';
+    S.workSteps = [];
+    S.workArtifact = '';
+    S.workSources = [];
+
+    var userMsg = {
+      id: 0, role: 'user', content: text,
+      meta: { work: true }, createdAt: ''
+    };
+    var botMsg = {
+      id: 0, role: 'assistant', content: '',
+      meta: { work: true, sources: [] },
+      _phase: '正在拆解任务…',
+      createdAt: ''
+    };
+    S.messages.push(userMsg);
+    S.messages.push(botMsg);
+    setEmptyState(false);
+    msgsEl.appendChild(buildMessage(userMsg));
+    var botRow = buildMessage(botMsg);
+    msgsEl.appendChild(botRow);
+    S._liveMsg = botMsg;
+    S._liveRow = botRow;
+    renderWorkTasks();
+    syncTopModeUI();
+    scrollBottom();
+
+    queryEl.value = '';
+    autoGrow();
+    setBusy(true);
+
+    streamPost('/web-search/api/work/chat', { message: text }, function (event) {
+      handleWorkEvent(event, userMsg, botMsg, botRow);
+    }).then(function () {
+      if (S._liveMsg !== botMsg) { return; }
+      if (!botMsg.content) {
+        botMsg.content = '（连接中断，没有收到完整成果）';
+        botMsg._error = true;
+      }
+      if (!S.workStatus || S.workStatus === 'running') {
+        S.workStatus = 'error';
+        botMsg.meta.workStatus = 'error';
+      }
+      finishStreaming(botMsg, botRow);
+      renderWorkPanel();
+      loadWorkTasks();
+    }).catch(function (err) {
+      if (err && err.name === 'AbortError') {
+        if (!botMsg.content) { botMsg.content = '（已停止）'; }
+        S.workStatus = 'stopped';
+        botMsg.meta.workStatus = 'stopped';
+        botMsg._phase = '';
+        finishStreaming(botMsg, botRow);
+        renderWorkPanel();
+        window.setTimeout(loadWorkTasks, 600);
+        return;
+      }
+      botMsg._error = true;
+      botMsg._phase = '';
+      S.workStatus = 'error';
+      botMsg.meta.workStatus = 'error';
+      if (!botMsg.content) { botMsg.content = err.message || '发送失败'; }
+      finishStreaming(botMsg, botRow);
+      renderWorkPanel();
+      notice(err.message || '发送失败', true);
+      window.setTimeout(loadWorkTasks, 600);
+    });
   }
 
   /* ---------------- Markdown / 引用 / 来源卡片 ---------------- */
@@ -681,6 +1213,7 @@
 
   function modeTag(meta) {
     meta = meta || {};
+    if (meta.work) { return '工作模式'; }
     if (meta.useRedfox) { return 'RedFox 库'; }
     var useChat = meta.useChat !== false;
     var useSearch = !!meta.useSearch;
@@ -792,6 +1325,7 @@
 
   function openLegacy(id) {
     if (S.busy) { toast('等这段回答结束再切换吧', true); return; }
+    if (S.topMode === 'work') { setTopMode('chat'); }
     getJSON('/web-search/api/records/' + encodeURIComponent(id)).then(function (data) {
       var item = data.item || {};
       S.sessionId = null;
@@ -881,6 +1415,10 @@
   function uploadFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) { return; }
+    if (S.topMode === 'work') {
+      toast('工作模式第一版暂不支持附件', true);
+      return;
+    }
     if (S.redfoxOn) {
       uploadMessage('RedFox 库模式不使用附件，切换到别的模式再上传。', true);
       return;
@@ -1085,6 +1623,7 @@
   /* ---------------- 发送 ---------------- */
   function sendMessage() {
     if (S.busy) { return; }
+    if (S.topMode === 'work') { sendWorkMessage(); return; }
     var text = queryEl.value.trim();
     if (!text) {
       notice('先写点什么再发送。', true);
@@ -1236,6 +1775,33 @@
         applySuggestion(btn.getAttribute('data-q') || '', btn.getAttribute('data-mode') || 'chat');
       });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('#workHeroSuggest button[data-task]'), function (btn) {
+      btn.addEventListener('click', function () {
+        applyWorkSuggestion(btn.getAttribute('data-task') || '');
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#topModeSeg button'), function (btn) {
+      btn.addEventListener('click', function () { setTopMode(btn.getAttribute('data-top')); });
+    });
+    if (workPanelBtn) {
+      workPanelBtn.addEventListener('click', function () {
+        if (S.topMode !== 'work') { return; }
+        S.workPanelOpen = !S.workPanelOpen;
+        syncTopModeUI();
+      });
+    }
+    if (workCloseBtn) {
+      workCloseBtn.addEventListener('click', function () {
+        S.workPanelOpen = false;
+        syncTopModeUI();
+      });
+    }
+    if (workCopyBtn) {
+      workCopyBtn.addEventListener('click', function () { copyText(S.workArtifact || '', workCopyBtn); });
+    }
+    if (workDownloadBtn) {
+      workDownloadBtn.addEventListener('click', downloadWorkArtifact);
+    }
     sendBtn.onclick = sendMessage;
     stopBtn.onclick = function () {
       if (S.ctrl) { try { S.ctrl.abort(); } catch (e) {} }
@@ -1502,6 +2068,10 @@
     var rid = Number((params && params.get('r')) || 0);
     var prefill = (params && params.get('q')) || '';
 
+    // 进入页面始终默认「对话」模式；旧的 ?top=work / ?w= 参数不再恢复工作模式。
+    S.topMode = 'chat';
+    S.workPanelOpen = false;
+    syncTopModeUI();
     if (sid > 0) {
       openSession(sid);
     } else if (rid > 0) {

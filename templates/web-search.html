@@ -112,6 +112,73 @@ html[data-theme="dark"] .new-chat:hover{color:#10211F}
 .hero[hidden]{display:none}
 .hero h2{margin:0;font-size:30px;line-height:1.3;color:var(--ink);font-weight:700;letter-spacing:.01em}
 .hero-suggest{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:22px}
+.hero-suggest[hidden]{display:none}
+/* ---------------- 顶部模式切换：聊天模式 / 工作模式（豆包式居中胶囊） ---------------- */
+.mode-bar{flex:0 0 auto;display:flex;align-items:center;justify-content:center;padding:14px 18px 0;
+  position:relative;z-index:18}
+.mode-bar .top-seg{padding:4px;gap:2px;border-radius:999px;background:#F2F2F4;border-color:#EBEBEE;
+  box-shadow:inset 0 1px 2px rgba(16,24,40,.04)}
+.mode-bar .top-seg button{min-width:96px;min-height:34px;padding:0 20px;border:0;border-radius:999px;
+  background:transparent;color:var(--muted);font-size:13.5px;font-weight:650;letter-spacing:.02em;
+  box-shadow:none;text-shadow:none;transition:background .18s,color .18s,box-shadow .18s}
+.mode-bar .top-seg button:not(.on):hover{color:var(--ink)}
+.mode-bar .top-seg button.on{background:var(--card);color:var(--ink);
+  box-shadow:0 2px 8px rgba(16,24,40,.12),0 1px 2px rgba(16,24,40,.08);text-shadow:none}
+[data-theme="dark"] .mode-bar .top-seg{background:#1B2527;border-color:#293537;
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.3)}
+[data-theme="dark"] .mode-bar .top-seg button.on{background:#2B3A3C;color:var(--ink);
+  box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.mode-bar .chip-btn{display:inline-flex;min-height:32px;padding:0 11px;font-size:12px}
+.mode-bar .work-panel-btn{display:none;position:absolute;right:18px;top:14px;margin-left:0}
+.app.mode-work .mode-bar .work-panel-btn{display:inline-flex}
+.app.mode-work #chatChip,.app.mode-work #searchChip,.app.mode-work #kbChip,
+.app.mode-work #redfoxPlatform,.app.mode-work #fileBtn,.app.mode-work #attachmentTray,
+.app.mode-work #uploadStatus,.app.mode-work #searchOpts{display:none!important}
+/* ---------------- 右侧工作面板（浮层抽屉，不挤压主区布局） ---------------- */
+.work-panel{position:fixed;top:0;right:0;bottom:0;width:min(92vw,380px);min-width:0;display:none;
+  flex-direction:column;min-height:0;background:var(--card);border-left:1px solid var(--line);
+  box-shadow:-18px 0 40px -24px rgba(8,14,18,.6);z-index:40}
+.app.mode-work.work-panel-open .work-panel{display:flex}
+.work-panel-head{flex:0 0 auto;display:flex;align-items:flex-start;gap:10px;padding:14px 14px 10px;
+  border-bottom:1px solid var(--line)}
+.work-panel-title{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:2px}
+.work-panel-title b{font-size:14.5px;color:var(--ink);font-weight:700;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.work-close{flex:0 0 30px;width:30px;height:30px;border:0;border-radius:9px;background:transparent;
+  color:var(--muted);font-size:18px;line-height:1}
+.work-close:hover{background:var(--soft);color:var(--ink)}
+.work-panel-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:12px 14px 16px;display:flex;flex-direction:column;gap:14px}
+.work-block{display:flex;flex-direction:column;gap:8px;min-width:0}
+.work-block-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;
+  font-weight:700;color:var(--muted);letter-spacing:.04em}
+.work-steps{display:flex;flex-direction:column;gap:6px}
+.work-step{display:flex;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:11px;
+  background:var(--field)}
+.work-step-dot{flex:0 0 8px;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--muted)}
+.work-step-running .work-step-dot{background:var(--acc);box-shadow:0 0 0 3px var(--acc-line);
+  animation:workPulse 1.1s ease-in-out infinite}
+.work-step-ok .work-step-dot{background:var(--ok)}
+.work-step-error .work-step-dot{background:var(--err)}
+@keyframes workPulse{0%,100%{opacity:1}50%{opacity:.35}}
+.work-step-body{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:3px}
+.work-step-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.work-step-name{font-size:12.5px;font-weight:650;color:var(--ink);min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.work-step-state{flex:none;font-size:10.5px;color:var(--muted)}
+.work-step-ok .work-step-state{color:var(--ok)}
+.work-step-error .work-step-state{color:var(--err)}
+.work-step-args{font-size:11px;color:var(--muted);word-break:break-all}
+.work-step-summary{font-size:11.5px;color:var(--text);line-height:1.55}
+.work-artifact{border:1px solid var(--line);border-radius:12px;background:var(--field);
+  padding:11px 12px;min-height:120px}
+.work-artifact .md-body{font-size:13.5px}
+.work-art-acts{display:flex;gap:6px;flex-wrap:wrap}
+.work-art-acts .msg-act:disabled{opacity:.45;cursor:not-allowed}
+.work-empty{font-size:12px;color:var(--muted)}
+.work-empty[hidden]{display:none}
+/* 侧栏「工作记录」只在工作模式显示 */
+.app:not(.mode-work) .work-sec{display:none}
 /* 本页不显示全站语音导航悬浮按钮（右上角 🎤） */
 #tbVoiceBtn{display:none!important}
 .suggest-chip{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;
@@ -381,6 +448,9 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 .toast.bad{background:rgba(178,58,82,.95)}
 .mini{font-size:11.5px;color:var(--muted);line-height:1.65}
 @media (max-width:900px){
+  .mode-bar{padding:12px 12px 0}
+  .mode-bar .top-seg button{min-width:84px;min-height:32px;padding:0 15px;font-size:13px}
+  .mode-bar .work-panel-btn{right:12px;top:12px}
   .side{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);transform:translateX(-102%);
     transition:transform .25s cubic-bezier(.4,0,.2,1);box-shadow:12px 0 32px -18px rgba(8,14,18,.5)}
   .app.side-open .side{transform:translateX(0)}
@@ -418,7 +488,7 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 <script src="/static/usage.js" defer></script>
 </head>
 <body>
-<div class="app" id="app">
+<div class="app side-off" id="app">
   <aside class="side" id="side" aria-label="会话列表">
     <div class="side-top">
       <a class="back" href="/">← 工具箱</a>
@@ -432,6 +502,11 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
         <div class="side-h">对话</div>
         <div class="sess-list" id="sessionList"></div>
         <div class="side-empty" id="sessionEmpty" hidden>还没有对话，发一句就开始。</div>
+      </div>
+      <div class="side-sec work-sec" id="workSec">
+        <div class="side-h">工作记录</div>
+        <div class="sess-list" id="workList"></div>
+        <div class="side-empty" id="workEmpty" hidden>还没有工作记录，发一个任务就开始。</div>
       </div>
       <div class="side-sec">
         <div class="side-h">搜索记录</div>
@@ -455,9 +530,17 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 
   <main class="main is-empty" id="main">
     <button class="side-reopen" id="sideReopen" type="button" aria-label="展开会话列表" title="展开会话列表">☰</button>
+    <div class="mode-bar">
+      <div class="seg top-seg" id="topModeSeg" role="group" aria-label="页面模式">
+        <button type="button" data-top="chat" class="on" aria-pressed="true" title="聊天模式">对话</button>
+        <button type="button" data-top="work" aria-pressed="false" title="工作模式">工作</button>
+      </div>
+      <button class="chip-btn work-panel-btn on" id="workPanelBtn" type="button" aria-pressed="true"
+              title="展开或收起工作面板">工作面板</button>
+    </div>
     <div class="chat-scroll" id="chatScroll">
       <div class="hero" id="hero">
-        <h2>今天想查点什么？</h2>
+        <h2 id="heroTitle">今天想查点什么？</h2>
         <div class="hero-suggest" id="heroSuggest" role="group" aria-label="试试这样问">
           <button class="suggest-chip" type="button" data-q="今天有哪些值得关注的科技新闻？" data-mode="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M3.5 12h17M12 3.5c2.6 2.3 4 5.2 4 8.5s-1.4 6.2-4 8.5c-2.6-2.3-4-5.2-4-8.5s1.4-6.2 4-8.5z"></path></svg>
@@ -474,6 +557,24 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
           <button class="suggest-chip" type="button" data-q="请对比一下这两个东西的优缺点：" data-mode="chat">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 4z"></path></svg>
             <span>对比两个东西的优缺点</span>
+          </button>
+        </div>
+        <div class="hero-suggest" id="workHeroSuggest" role="group" aria-label="试试这些任务" hidden>
+          <button class="suggest-chip" type="button" data-task="调研一个话题，整理成一份带来源的简要报告：">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v11H9l-5 4z"></path></svg>
+            <span>调研并写一份报告</span>
+          </button>
+          <button class="suggest-chip" type="button" data-task="对比两个产品的优缺点，给出选择建议：">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"></path><path d="M3 12l9 5 9-5M3 16l9 5 9-5"></path></svg>
+            <span>对比并给建议</span>
+          </button>
+          <button class="suggest-chip" type="button" data-task="把下面的内容整理成一份结构清晰的要点笔记：">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"></path><path d="M12 3a6 6 0 0 0-4 10.5c.7.6 1 1.4 1 2.5h6c0-1.1.3-1.9 1-2.5A6 6 0 0 0 12 3z"></path></svg>
+            <span>整理成要点笔记</span>
+          </button>
+          <button class="suggest-chip" type="button" data-task="汇总最近的重要新闻，做成一份简要晨报：">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M3.5 12h17M12 3.5c2.6 2.3 4 5.2 4 8.5s-1.4 6.2-4 8.5c-2.6-2.3-4-5.2-4-8.5s1.4-6.2 4-8.5z"></path></svg>
+            <span>汇总最近新闻</span>
           </button>
         </div>
       </div>
@@ -575,6 +676,37 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
       <div class="notice" id="configTip" hidden></div>
     </div>
   </main>
+
+  <aside class="work-panel" id="workPanel" aria-label="工作面板">
+    <div class="work-panel-head">
+      <div class="work-panel-title">
+        <b id="workTitle">工作面板</b>
+        <span class="mini" id="workSub">步骤与成果</span>
+      </div>
+      <button class="work-close" id="workCloseBtn" type="button" aria-label="收起工作面板" title="收起工作面板">×</button>
+    </div>
+    <div class="work-panel-body">
+      <section class="work-block">
+        <div class="work-block-h"><span>执行步骤</span></div>
+        <div class="work-steps" id="workSteps"></div>
+        <div class="work-empty" id="workStepsEmpty">任务开始后会在这里显示步骤。</div>
+      </section>
+      <section class="work-block">
+        <div class="work-block-h">
+          <span>成果</span>
+          <span class="mini" id="workArtifactMeta"></span>
+        </div>
+        <div class="work-artifact">
+          <div class="md-body" id="workArtifactBody"></div>
+          <div class="work-empty" id="workArtifactEmpty">还没有成果。</div>
+        </div>
+        <div class="work-art-acts">
+          <button class="msg-act" id="workCopyBtn" type="button" disabled>复制成果</button>
+          <button class="msg-act" id="workDownloadBtn" type="button" disabled>下载 .md</button>
+        </div>
+      </section>
+    </div>
+  </aside>
 </div>
 
 <input id="fileInput" type="file" hidden multiple
@@ -582,7 +714,7 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/markdown.js?v=2"></script>
-<script src="/static/web-search.js?v=15"></script>
+<script src="/static/web-search.js?v=16"></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>
