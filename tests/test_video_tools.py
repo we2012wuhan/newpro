@@ -19,8 +19,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import storage  # noqa: E402
-import video_tools as vt  # noqa: E402
+from app import storage  # noqa: E402
+from app import video_tools as vt  # noqa: E402
 
 _ENV_KEYS = ('TB_DB_PATH', 'VIDEO_DIR', 'VIDEO_FFMPEG', 'VIDEO_MAX_MB',
              'VIDEO_DAILY_JOBS', 'VIDEO_TTL_DAYS', 'VIDEO_MAX_ACTIVE',

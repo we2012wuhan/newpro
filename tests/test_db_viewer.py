@@ -14,8 +14,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import db_viewer  # noqa: E402
-import storage  # noqa: E402
+from app import db_viewer  # noqa: E402
+from app import storage  # noqa: E402
 
 
 class _EnvCase(unittest.TestCase):
@@ -81,7 +81,7 @@ class DownloadTest(_EnvCase):
 
 class VectorBrowserTest(_EnvCase):
     def _seed(self):
-        import kb_vectors
+        from app import kb_vectors
         conn = storage.connect()
         try:
             conn.execute(

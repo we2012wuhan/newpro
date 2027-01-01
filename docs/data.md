@@ -92,6 +92,8 @@ CREATE TABLE history(
 
 任务看板的分类配置存独立表 `kanban_cats`：`ckey` 是分类 key（内置 `study / work / life / health / other`，自定义为 `c_` + 8 位随机串），`name / color` 存用户改过的名称和色板 key（`blue / cyan / green / yellow / orange / red / pink / purple / gray`），`custom` 区分自建分类（删除时真删行）与内置分类，`hidden` 是删内置分类的墓碑（避免删了又重新长出来）；`GET /kanban/api/cats`、`POST /kanban/api/cats`、`PATCH/DELETE /kanban/api/cats/{key}` 维护，按账号隔离，分类最多 20 个、名称 ≤12 字且不允许重名；删除分类会把引用它的任务 `cat` 清空为未分类。
 
+任务看板的法定节假日表不落库：`app/kanban.py` 的 `HOLIDAY_YEARS` 按年维护春节初一 / 清明 / 端午 / 中秋 4 个日期，`_holidays()` 展开成 2025–2040 每年 13 个法定节假日（元旦 1、春节除夕至初三 4、清明 1、劳动节 5/1–5/2 共 2、端午 1、中秋 1、国庆 10/1–10/3 共 3），同一天重合的节日以「·」合并；随 `GET /kanban/api/tasks` 的 `holidays` 字段下发，供月视图标记。
+
 联网搜索的聊天页不写 `history`，用两张独立表：`ws_sessions` 存对话（`user / title / created_at / updated_at`，自动标题取首条用户消息前 30 字）；`ws_messages` 存消息（`role` 为 `user` / `assistant`，`content` 是原文或回答，`meta` 是 JSON：`useChat / useSearch / sources / attachments / search{knowledge, knowledge_label, mode, videoPlatforms} / recordId`）。删对话时连带删除消息；每账号最多 100 个对话、单个对话最多 400 条消息、单条消息 ≤2000 字。只搜索（`useSearch=true, useChat=false`）的那一轮还会往 `history` 写一条 `tool='web-search'` 的旧搜索记录（`payload` 结构同前：`query / answer / sources / followups / mode / knowledge …`），`meta.recordId` 记下这条记录的 id；边聊边搜和纯聊天不写 `history`。旧搜索记录在侧栏「搜索记录」里只读回看，`?r=<记录 id>` 直达；对话用 `?s=<对话 id>` 直达。
 
 学习导图（`tool='study-map'`）同样一份一行：`history.title` 是导图标题，`payload` 存 `version / rev / nodes / updatedAt`。`nodes` 是嵌套森林，每个节点为 `{id,text,collapsed,children}`；`rev` 用于多标签页冲突检测，每次成功保存加一，`updatedAt` 是服务端时间。节点 `id` 只接受 `^[A-Za-z0-9_-]{1,64}$`，非法或重复由服务端重新生成。一个账号最多 100 张，单张最多 500 个节点、10 层、单节点 200 字、标题 80 字；这些行与思维导图助手的 `study-assistant` 行共用 `history` 表，但两边的接口都校验 `tool`，不会互相误改误删。
@@ -167,4 +169,6 @@ SQLite 使用 WAL 模式时，在线复制前最好执行 checkpoint，或在应
 - AI 文生图的提示词和参数会发送到火山方舟，生成图也会落盘；这和图片工坊的「纯本地处理」不同，页面上必须写清楚。
 - AI 文章写作的主题、参考资料、正文和润色 / 扩展选中的文字会发送到文本模型，配图提示词会发送到火山方舟；正文和配图会落盘。公众号导出只提供复制正文和 ZIP，不会自动上传图片或发布。
 - SQLite 备份包含个人内容，不能公开上传。
+- 实时语音「数据助手」场景查询当前账号的笔记、任务、历史记录、记忆、知识库和活动摘要，查询结果会经服务端脱敏（明显密钥 / Bearer / password 等）并限制长度后回传给豆包实时语音模型；不跨账号，也不使用 embedding 外部接口。
+- 「数据助手」的写入只支持在用户明确确认后新建一条任务看板任务或纯文字每日笔记：`create_task` / `add_note` 只返回待确认内容，不写库；待确认操作只存在当前语音 WebSocket 内存里（90 秒过期、最多挂起 4 个、单会话最多成功写入 10 次），会话断开即丢弃；必须同一账号、同一会话、且用户新一轮明确确认后才由服务端执行写入；不支持删除、修改、图片或批量写入，待确认内容不会写入日志。
 - 删除记录是物理删除，执行前需要确认。

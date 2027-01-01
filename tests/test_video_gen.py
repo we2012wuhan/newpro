@@ -17,9 +17,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import model_config  # noqa: E402
-import storage  # noqa: E402
-import video_gen as vg  # noqa: E402
+from app import model_config  # noqa: E402
+from app import storage  # noqa: E402
+from app import video_gen as vg  # noqa: E402
 
 _ENV_KEYS = (
     'TB_DB_PATH', 'VIDEO_GEN_DIR', 'ARK_API_KEY', 'ARK_BASE_URL',

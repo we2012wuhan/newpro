@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-import parametric_3d  # noqa: E402
-import storage  # noqa: E402
+from app import parametric_3d  # noqa: E402
+from app import storage  # noqa: E402
 
 
 def line_segments(count):

@@ -14,8 +14,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import storage  # noqa: E402
-import trip  # noqa: E402
+from app import storage  # noqa: E402
+from app import trip  # noqa: E402
 
 _AMAP_KEYS = ('AMAP_WEB_KEY', 'AMAP_JS_KEY', 'AMAP_SECURITY_CODE')
 

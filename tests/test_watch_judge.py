@@ -16,9 +16,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import content_lab  # noqa: E402
-import overview  # noqa: E402
-import storage  # noqa: E402
+from app import content_lab  # noqa: E402
+from app import overview  # noqa: E402
+from app import storage  # noqa: E402
 
 TRANSCRIPT = (
     '作者说他去年开始做 AI 副业，每天下班写两个小时，第三个月月入过万。'

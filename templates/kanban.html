@@ -149,11 +149,14 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .mcell.is-out .mnum{color:var(--muted);font-weight:500}
 .mcell.is-today{box-shadow:inset 0 0 0 2px var(--acc)}
 .mcell.is-drop{outline:2px dashed var(--acc-line);outline-offset:-4px;background:var(--acc-l)}
-.mhead{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:24px}
+.mhead{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:24px}
 .mnum{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
   border-radius:50%;font-size:13px;font-weight:600;color:var(--ink);flex:0 0 auto}
+.mcell.is-holiday .mnum{color:var(--err)}
 .mcell.is-today .mnum{background:var(--acc);color:var(--tb-acc-on)}
-.mdue{font-size:10px;line-height:1.5;padding:0 5px;border-radius:999px;white-space:nowrap;
+.mholiday{font-size:10px;line-height:1.5;padding:0 5px;border-radius:999px;white-space:nowrap;
+  color:var(--err);border:1px solid var(--err-line);background:var(--err-bg);font-weight:600}
+.mdue{margin-left:auto;font-size:10px;line-height:1.5;padding:0 5px;border-radius:999px;white-space:nowrap;
   color:var(--p0);border:1px solid var(--p0-line);background:var(--p0-bg)}
 .mtasks{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
 .mtask{display:flex;align-items:center;gap:4px;width:100%;padding:2px 6px;
@@ -305,6 +308,17 @@ input[type=text],input[type=date],input[type=month],textarea,select{width:100%;b
 textarea{resize:vertical;min-height:88px}
 input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   box-shadow:0 0 0 3px var(--acc-l)}
+.title-row{display:flex;align-items:stretch;gap:8px}
+.title-row input[type=text]{flex:1 1 auto;min-width:0;width:auto}
+.mic{flex:0 0 auto;width:42px;min-height:42px;padding:0;display:inline-flex;align-items:center;
+  justify-content:center;border-radius:10px;border:1px solid var(--line2);background:var(--field);
+  color:var(--muted);cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.mic svg{display:block;width:19px;height:19px}
+.mic:hover{border-color:var(--acc-line);color:var(--ink)}
+.mic.rec{border-color:var(--err);background:var(--err-bg);color:var(--err);animation:micPulse 1.3s ease-out infinite}
+.mic.busy{border-color:var(--acc-line);color:var(--acc)}
+@keyframes micPulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.30)}70%{box-shadow:0 0 0 8px rgba(192,57,43,0)}100%{box-shadow:0 0 0 0 rgba(192,57,43,0)}}
+@media (prefers-reduced-motion:reduce){.mic.rec{animation:none}}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .hint{margin:10px 0 0;font-size:12px;color:var(--muted);line-height:1.6}
 .err{margin:12px 0 0;font-size:12.5px;color:var(--err);line-height:1.6}
@@ -394,7 +408,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
   <form id="form" novalidate>
     <h2 id="editorTitle">新建任务</h2>
     <label class="lbl" for="fTitle">标题 <span class="req">*</span></label>
-    <input type="text" id="fTitle" maxlength="120" autocomplete="off" placeholder="要做什么？">
+    <div class="title-row">
+      <input type="text" id="fTitle" maxlength="120" autocomplete="off" placeholder="要做什么？">
+      <button class="mic" type="button" id="fTitleMic" aria-label="语音输入标题" title="语音输入（点一下开始，再点一下结束）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>
+      </button>
+    </div>
     <label class="lbl" for="fNote">备注</label>
     <textarea id="fNote" maxlength="1000" placeholder="可留空：补充说明、完成标准、链接……"></textarea>
     <div class="row2">
@@ -448,9 +467,9 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/kanban.js?v=10" defer></script>
-<script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
+<script src="/static/kanban.js?v=11" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>
 </html>

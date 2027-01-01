@@ -10,7 +10,7 @@
 Caddy 反向代理
         |
         v
-FastAPI main.py
+FastAPI app/main.py
         |
         +-- LoginGate 认证中间件
         +-- 首页、工具页面与公共前后端组件
@@ -32,13 +32,17 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 
 ### 2.1 接入层
 
+- **入口**：根目录 `main.py` 只做兼容转发（`from app.main import app`），业务代码集中在 `app/` 包；
+  `run.py` 和 `launcher.py` 仍从根目录启动，`uvicorn main:app` 用法不变。
+- **入口**：根目录 `main.py` 只做兼容转发（`from app.main import app`），业务代码集中在 `app/` 包；
+  `run.py` 和 `launcher.py` 仍从根目录启动，`uvicorn main:app` 用法不变。
 - **Caddy**：HTTPS、域名、反向代理和基础访问控制。
 - **FastAPI**：页面、JSON API、SSE 和 WebSocket。
 - **LoginGate**：页面未登录跳转 `/login`，接口未登录返回 `401`。
 
 ### 2.2 业务层
 
-每个小工具通常对应一个独立 Python 模块，例如：
+每个小工具通常对应 `app/` 包下的一个独立 Python 模块，例如（下表模块均位于 `app/`）：
 
 | 模块 | 职责 |
 | --- | --- |
@@ -60,15 +64,16 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `animation.py` | 动画制作页面与接口（已并入 `/video-gen?tab=animation`，旧 `/animation` 仍可独立访问；支持 `?embed=1` 隐藏顶栏）；文字拆分镜（大模型或规则兜底）、火山 TTS 逐镜配音、Canvas 预览与录制导出 MP4；项目存 `history`（`tool='animation'`），文件落 `generated/animation/`；支持 `from=kb\|quiz&auto=1` 交接讲解稿 |
 | `video_tools.py` | 视频小工具页面与任务队列（已并入 `/video-gen?tab=tools`，旧 `/video-tools` 仍可独立访问；支持 `?embed=1` 隐藏顶栏）；复用 `imageio-ffmpeg` 自带的 ffmpeg（不新增依赖），上传一次后可截取 / 转 GIF / 提取音频 / 抽帧 / 九宫格 / 压缩；素材入 `video_uploads`，任务入 `video_jobs`，额度入 `video_usage`，文件落在数据卷 `generated/video/`，按用户哈希、素材和任务目录隔离并定期清理；所有 ffmpeg 参数都由白名单字段拼成 argv 列表 |
 | `quiz.py` | 出题小工具页面、出题提示词、题目校验和本地判分；题目、答案、解析和作答记录写 `history` 表（`tool='quiz'`），下发给页面前裁掉答案；客观题由服务端比对，不二次调用模型 |
-| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、难度（简单 / 中等 / 困难，默认中等，`difficulty` 存 `easy/medium/hard`，不参与排序）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，新建任务默认选第一个分类、不提供「未分类」，编辑已有任务时仍保留「未分类」选项，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口和当前查看月份的完成统计（已完成 / 未完成数量），点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
+| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、难度（简单 / 中等 / 困难，默认中等，`difficulty` 存 `easy/medium/hard`，不参与排序）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，新建任务默认选第一个分类、不提供「未分类」，编辑已有任务时仍保留「未分类」选项，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口和当前查看月份的完成统计（已完成 / 未完成数量），法定节假日当天日期旁显示红色节日标签（`HOLIDAY_YEARS` 按年维护 4 个农历 / 节气日期，展开 2025–2040 每年 13 个法定节假日，重合日合并，随 `GET /kanban/api/tasks` 的 `holidays` 下发），点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图）；新建 / 编辑弹窗标题输入框右侧有语音输入按钮（`TBASR.bind` 写 `fTitle`，不自动保存）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
 | `pm.py` | 项目管理页面与接口（PMBOK 第六版轻量工作台，第一期试水）；项目章程存 `pm_projects.payload`，WBS / 风险 / 问题变更 / 复盘分别存 `pm_wbs` / `pm_risks` / `pm_issues` / `pm_lessons` 独立表，全部按登录账号隔离并随项目级联删除；WBS 父节点进度按叶子工作包工时加权汇总（全为 0 工时时取平均），工时累加；风险按 `probability × impact` 服务端算分与等级（≥15 高、8–14 中、≤7 低）；暂不关联任务看板与专注台 |
 | `daily_notes.py` | 每日笔记页面与接口；按天记录文字 / 标签 / 图片，图片流式写入数据卷 `notes/`，元数据入 `daily_notes` / `daily_note_images`；图片按账号哈希和笔记 ID 隔离，只认文件头白名单，登录后才能读取；不做自动过期；左栏底部提供 `GET /notes/api/throwback` 给「往年今日 / 随机旧笔记」卡片（只读查询，按账号隔离）；另挂日 / 周 / 月 AI 分析接口，以及首页的「今天写点什么」本地提示轮换（纯前端，不落库） |
 | `notes_analysis.py` | 笔记分析业务层：服务端先算确定性统计，再按重要程度挑正文（月按周汇总）交给模型；按标签 / 关键词从更早记录中挑关联候选；输出含做得好的地方、不足、怎么改进、下一步计划和历史关联；支持当天未结束的阶段性分析（`partial` / `as_of`）；发送前遮挡明显的密钥 / 密码、手机号、证件号和邮箱；结果做 JSON 校验 / 降级，按 `input_hash`（当前 + 历史候选）缓存在 `note_analyses`，生成次数记 `note_analysis_usage`；图片只统计数量，不读取内容 |
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
 | `beat_em_up.py` | 原创 Canvas 2D 横版清版格斗页面 |
-| `third_party/thousand-town/` | 第三方静态作品「千人小镇」；`main.py` 以 `StaticFiles(html=True)` 挂在 `/thousand-town`，位于 `/static` 之外以继续受 `LoginGate` 保护；纯静态、无 Python 依赖，许可证与改动见目录内 `ATTRIBUTION.md` |
-| `realtime_voice.py` | 豆包端到端实时语音代理 |
+| `third_party/thousand-town/` | 第三方静态作品「千人小镇」；`app/main.py` 以 `StaticFiles(html=True)` 挂在 `/thousand-town`，位于 `/static` 之外以继续受 `LoginGate` 保护；纯静态、无 Python 依赖，许可证与改动见目录内 `ATTRIBUTION.md` |
+| `realtime_voice.py` | 豆包端到端实时语音代理；「数据助手」场景把查询 / 两阶段确认写入工具声明放进 `session.create`，转发中处理模型下行函数调用并回传工具结果；每次连接维护会话级 `ToolContext`，按豆包下行 VAD 事件推进用户轮次，断开即丢弃待确认操作 |
+| `voice_data.py` | 实时语音「数据助手」角色的 SQLite 工具层：按账号查询每日笔记 / 任务看板 / 历史记录 / 长期记忆 / 知识库 BM25 / 最近活动摘要；写入只支持新建任务和纯文字笔记，`create_task` / `add_note` 只挂起待确认操作，`confirm_action` 要求同账号同会话、90 秒内、且用户新一轮明确确认后才调用 `kanban.create_task_for_user` / `daily_notes.create_note_for_user` 写库，`cancel_action` 取消；结果脱敏、限制条数与 3500 字符上限，不提供删除、修改或批量写入 |
 | `opc_news.py` | GitHub 开源趋势与项目解读 |
 
 业务模块应：
@@ -80,6 +85,8 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 - 将需要复用的业务状态写入 SQLite。
 
 ### 2.3 公共组件层
+
+以下公共组件同样位于 `app/` 包内（如 `app/storage.py`）：
 
 | 文件 | 作用 |
 | --- | --- |
@@ -161,6 +168,37 @@ POST /reply
   -> 上行 PCM / 下行 PCM
   -> 字幕事件与音频同时返回
 ```
+
+「数据助手」场景使用函数调用（function calling）按需读取 SQLite 并做两阶段确认写入，而不是把整库塞进提示词：
+
+```text
+session.create（带 6 个查询 + 4 个写入 / 确认工具声明）
+  -> 用户提问 / 明确要求新建任务或笔记
+  -> 豆包下行 response.function_call_arguments.done
+  -> 服务端用当前登录账号执行 voice_data.run_tool（线程池，脱敏、限长；写入工具带会话 ToolContext）
+  -> 上行 conversation.item.create（role=tool，逐条带 call_id 与 input_text）
+  -> 豆包基于工具结果继续语音回答
+```
+
+写入流程：
+
+```text
+create_task / add_note
+  -> 复用 kanban.prepare_task_for_user / daily_notes.prepare_note 校验，不写库
+  -> 在当前 WebSocket 的 ToolContext 里挂起待确认操作，返回 action_id + 中文 summary
+  -> 模型把 summary 念给用户听，只问一次是否确认（用户提出时直接调用工具，不先追问）
+  -> 用户新一轮说话（豆包 VAD 的 input_audio_buffer.committed / speech_started / conversation.item.input_audio_transcription.started / completed 事件推进轮次；模型发声时忽略输入事件避免回声）
+  -> confirm_action(action_id 可留空)：同账号、同会话、90 秒内、轮次晚于挂起时，才调用 kanban.create_task_for_user / daily_notes.create_note_for_user 写库
+  -> cancel_action(action_id 可留空)：直接丢弃待确认操作，不写库
+```
+
+- 只对登录用户且选择「数据助手」场景时下发 tools；其他场景或未登录不开放工具。
+- 一次最多执行 `TOOL_CALL_MAX = 8` 个调用，超出的调用回传错误结果，保证每个 `call_id` 都有响应；工具参数原文上限 24000 字符，避免长笔记参数被截断成非法 JSON。
+- 工具层查询和写入全部带 `user = 当前账号`；知识库语音检索只用 BM25（不调 embedding 网络接口），结果按 3500 字符裁剪。
+- 待确认操作只存在内存：单会话最多挂起 4 个、成功写入最多 10 次、每个操作 90 秒过期；同一轮里模型自己调用 `confirm_action` 会被服务端拒绝；会话断开或重新 `start` 即清空。`confirm_action` / `cancel_action` 的 `action_id` 可留空，默认取当前会话最近一个待确认操作；只有一个待确认操作时，模型传错 id 也会兜底到它，避免因记错 id 让用户反复确认。
+- 日志只额外记录每次工具结果的 `ok` / `fail` 计数和用户轮次事件类型 / 轮次号，不记录工具参数或写入内容，便于排查线上确认流程问题。
+- 写入校验与页面接口共用 `app/kanban.py` / `app/daily_notes.py` 里的共享函数；语音只支持新建任务和纯文字笔记，不支持删除、修改、图片或批量写入。
+- 工具只在服务端执行；`conversation.item.create` 也只由服务端在 `send` 锁内发送。
 
 ### 3.5 异步文生图
 

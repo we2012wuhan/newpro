@@ -15,9 +15,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import content_lab  # noqa: E402
-import storage  # noqa: E402
-import video_download  # noqa: E402
+from app import content_lab  # noqa: E402
+from app import storage  # noqa: E402
+from app import video_download  # noqa: E402
 
 _KEYS = ('TB_DB_PATH', 'REDFOX_API_KEY', 'CONTENT_LAB_DAILY_BUDGET')
 

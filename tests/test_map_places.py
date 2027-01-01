@@ -14,9 +14,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import map_common  # noqa: E402
-import map_places  # noqa: E402
-import storage  # noqa: E402
+from app import map_common  # noqa: E402
+from app import map_places  # noqa: E402
+from app import storage  # noqa: E402
 
 _AMAP_KEYS = ('AMAP_WEB_KEY', 'AMAP_JS_KEY', 'AMAP_SECURITY_CODE',
               'MAP_POI_DAILY_CAP', 'MAP_QUOTA_GUARD')

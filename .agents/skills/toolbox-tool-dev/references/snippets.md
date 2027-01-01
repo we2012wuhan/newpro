@@ -1,8 +1,8 @@
 # 可复制骨架
 
-以工具 `weekly-review` 为例：文件 `weekly_review.py`，模板 `templates/weekly-review.html`，存储 tool 名 `weekly-review`。
+以工具 `weekly-review` 为例：文件 `app/weekly_review.py`，模板 `templates/weekly-review.html`，存储 tool 名 `weekly-review`。
 
-## 1. 工具模块 `weekly_review.py`
+## 1. 工具模块 `app/weekly_review.py`
 
 ```python
 # -*- coding: utf-8 -*-
@@ -14,14 +14,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-import storage
+from . from . import storage
 
 router = APIRouter()
 
 TOOL = 'weekly-review'
 LIST_MAX = 50
 
-_BASE_DIR = Path(__file__).resolve().parent
+_BASE_DIR = Path(__file__).resolve().parent.parent
 _TEMPLATE_FILE = _BASE_DIR / 'templates' / 'weekly-review.html'
 
 
@@ -143,14 +143,14 @@ def weekly_review_delete(rid: int, request: Request) -> JSONResponse:
     return JSONResponse({'ok': True})
 ```
 
-## 3. `main.py` 挂载
+## 3. `app/main.py` 挂载
 
 按文件末尾现有注释块的样式加，不要另起一套风格：
 
 ```python
 # 附加功能：周复盘（写下这周的事 -> 拆出下周能改的三件事）
 # 浏览器访问 http://127.0.0.1:8000/weekly-review 即可使用。
-from weekly_review import router as weekly_review_router  # noqa: E402
+from .weekly_review import router as weekly_review_router  # noqa: E402
 app.include_router(weekly_review_router)
 ```
 ## 4. 模板 `templates/weekly-review.html`

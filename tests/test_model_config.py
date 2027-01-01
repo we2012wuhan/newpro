@@ -15,8 +15,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import model_config  # noqa: E402
-import model_settings  # noqa: E402
+from app import model_config  # noqa: E402
+from app import model_settings  # noqa: E402
 
 _KEYS = (
     'DEEPSEEK_API_KEY', 'DEEPSEEK_BASE_URL', 'DEEPSEEK_MODEL', 'DEEPSEEK_MODELS',

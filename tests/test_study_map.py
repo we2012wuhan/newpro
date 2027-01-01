@@ -17,9 +17,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import storage  # noqa: E402
-import study_assistant  # noqa: E402
-import study_map  # noqa: E402
+from app import storage  # noqa: E402
+from app import study_assistant  # noqa: E402
+from app import study_map  # noqa: E402
 
 ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
@@ -449,8 +449,8 @@ class ScriptTest(unittest.TestCase):
 
 class RegistryTest(unittest.TestCase):
     def test_overview_and_awareness_register_map(self):
-        import awareness
-        import overview
+        from app import awareness
+        from app import overview
         meta = overview.TOOL_META.get('study-map')
         self.assertIsNotNone(meta)
         self.assertEqual(meta['href'], '/study-assistant?tab=maps')

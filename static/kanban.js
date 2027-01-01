@@ -10,6 +10,7 @@
   var form = document.getElementById('form');
   var editorTitle = document.getElementById('editorTitle');
   var fTitle = document.getElementById('fTitle');
+  var fTitleMic = document.getElementById('fTitleMic');
   var fNote = document.getElementById('fNote');
   var fStatus = document.getElementById('fStatus');
   var fPriority = document.getElementById('fPriority');
@@ -56,7 +57,8 @@
     statuses: [], priorities: [], defaultPriority: 'p2',
     difficulties: [], defaultDifficulty: 'medium',
     titleMax: 120, noteMax: 1000, limit: 500,
-    categories: [], catColors: [], catNameMax: 12, catMax: 20
+    categories: [], catColors: [], catNameMax: 12, catMax: 20,
+    holidays: {}
   };
   var tasks = [];
   var dayTasks = [];
@@ -65,6 +67,7 @@
   var editCat = '';
   var busy = {};
   var toastTimer = null;
+  var titleMicState = 'idle';
   var selectedDay = initialDay();
   var viewMode = initialView();
   var viewMonth = initialMonth();
@@ -86,6 +89,7 @@
   }
 
   newBtn.disabled = true;
+  bindTitleMic();
   syncDayUI();
 
   function api(path, options) {
@@ -124,6 +128,20 @@
       toastEl.classList.remove('show');
       window.setTimeout(function () { toastEl.hidden = true; }, 200);
     }, 2400);
+  }
+
+  function bindTitleMic() {
+    if (!fTitleMic) { return; }
+    if (!window.TBASR) {
+      fTitleMic.hidden = true;
+      return;
+    }
+    window.TBASR.bind(fTitleMic, {
+      input: fTitle,
+      maxSeconds: 30,
+      onError: function (message) { toast(message || '语音输入失败，请再试一次。', true); },
+      onState: function (state) { titleMicState = state; }
+    });
   }
 
   function labelOf(key) {
@@ -686,11 +704,22 @@
     return order;
   }
 
+  function holidayName(day) {
+    if (meta.holidays && meta.holidays[day]) { return meta.holidays[day]; }
+    var md = day.slice(5);
+    if (md === '01-01') { return '元旦'; }
+    if (md === '05-01' || md === '05-02') { return '劳动节'; }
+    if (md === '10-01' || md === '10-02' || md === '10-03') { return '国庆'; }
+    return '';
+  }
+
   function makeMonthCell(day, isOut, byDay, dueByDay) {
     var cell = document.createElement('div');
     cell.className = 'mcell' + (isOut ? ' is-out' : '');
     cell.dataset.day = day;
     if (day === todayStr()) { cell.classList.add('is-today'); }
+    var holiday = isOut ? '' : holidayName(day);
+    if (holiday) { cell.classList.add('is-holiday'); }
 
     var list = isOut ? [] : (byDay[day] || []);
     if (!isOut) {
@@ -718,6 +747,13 @@
     num.className = 'mnum';
     num.textContent = String(parseInt(day.slice(8, 10), 10));
     head.appendChild(num);
+    if (holiday) {
+      var hb = document.createElement('span');
+      hb.className = 'mholiday';
+      hb.textContent = holiday;
+      hb.title = '法定节假日：' + holiday;
+      head.appendChild(hb);
+    }
     if (!isOut) {
       var dueCount = (dueByDay[day] || []).length;
       if (dueCount) {
@@ -1246,6 +1282,8 @@
       ? data.catColors : FALLBACK_CAT_COLORS.slice();
     meta.catNameMax = data.catNameMax || 12;
     meta.catMax = data.catMax || 20;
+    meta.holidays = data.holidays && typeof data.holidays === 'object'
+      ? data.holidays : {};
     tasks = Array.isArray(data.items) ? data.items : [];
     order = meta.statuses.map(function (s) { return s.k; });
     fTitle.maxLength = meta.titleMax;
@@ -1302,7 +1340,13 @@
     if (validMonth(monthPick.value)) { setMonth(monthPick.value); } else { syncMonthUI(); }
   });
   cancelBtn.addEventListener('click', function () { editor.close(); });
-  editor.addEventListener('close', function () { editing = null; });
+  editor.addEventListener('close', function () {
+    editing = null;
+    if (titleMicState === 'rec' && window.TBASR && window.TBASR.recording()) {
+      try { window.TBASR.cancel(); } catch (e) { /* 忽略 */ }
+    }
+    titleMicState = 'idle';
+  });
   editor.addEventListener('click', function (e) {
     if (e.target === editor) { editor.close(); }
   });

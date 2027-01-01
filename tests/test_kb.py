@@ -20,11 +20,11 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import kb  # noqa: E402
-import kb_vectors  # noqa: E402
-import model_config  # noqa: E402
-import storage  # noqa: E402
-import study_map  # noqa: E402
+from app import kb  # noqa: E402
+from app import kb_vectors  # noqa: E402
+from app import model_config  # noqa: E402
+from app import storage  # noqa: E402
+from app import study_map  # noqa: E402
 
 _MAP_JSON = ('```json\n'
              '{"title":"测试导图","nodes":[{"text":"根节点","children":['
@@ -4090,7 +4090,7 @@ class AskHubEmbedTest(unittest.TestCase):
 
 class RealtimeChatAssetsTest(unittest.TestCase):
     def test_chill_scene_and_shared_client(self):
-        import realtime_voice
+        from app import realtime_voice
         self.assertIn('chill', realtime_voice.SCENES)
         self.assertEqual(realtime_voice.SCENES['chill']['name'], '学习歇会')
         self.assertTrue(realtime_voice.SCENES['chill']['prompt'])

@@ -15,8 +15,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import media_library as media  # noqa: E402
-import storage  # noqa: E402
+from app import media_library as media  # noqa: E402
+from app import storage  # noqa: E402
 
 _KEYS = ('TB_DB_PATH', 'ALIST_URL', 'ALIST_USERNAME', 'ALIST_PASSWORD', 'ALIST_ROOT',
          'ALIST_SHARE_REFRESH_TOKEN', 'ALIST_RESOURCE_DIR')

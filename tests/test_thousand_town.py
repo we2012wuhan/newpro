@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import auth  # noqa: E402
+from app import auth  # noqa: E402
 
 TOWN = ROOT / 'third_party' / 'thousand-town'
 
@@ -93,7 +93,7 @@ class TownIntegrationTest(unittest.TestCase):
             self.assertFalse(auth.is_public(path), path)
 
     def test_main_mount_requires_login(self):
-        import main
+        from app import main
 
         client = TestClient(main.app)
         for path in ('/thousand-town/', '/thousand-town/vendor/three.min.js'):
@@ -102,14 +102,14 @@ class TownIntegrationTest(unittest.TestCase):
             self.assertTrue(response.headers['location'].startswith('/login?next='), path)
 
     def test_home_has_town_card(self):
-        import main
+        from app import main
 
         page = main._home_html('u1')
         self.assertIn('href="/thousand-town/"', page)
         self.assertIn('千人小镇', page)
 
     def test_voice_nav_opens_town(self):
-        import voice_nav
+        from app import voice_nav
 
         result = voice_nav.match('打开千人小镇')
         self.assertTrue(result['ok'], result)

@@ -13,10 +13,10 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import flow  # noqa: E402
-import overview  # noqa: E402
-import storage  # noqa: E402
-import voice_nav  # noqa: E402
+from app import flow  # noqa: E402
+from app import overview  # noqa: E402
+from app import storage  # noqa: E402
+from app import voice_nav  # noqa: E402
 
 
 class _EnvCase(unittest.TestCase):

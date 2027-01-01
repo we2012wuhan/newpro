@@ -11,7 +11,7 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import volc_tts  # noqa: E402
+from app import volc_tts  # noqa: E402
 
 
 class _Resp:

@@ -7,7 +7,7 @@ from unittest import mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import web_search
+from app import web_search
 
 VIDEO_ITEM = {
     'platform': 'xiaohongshu',

@@ -16,8 +16,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import podcast  # noqa: E402
-import storage  # noqa: E402
+from app import podcast  # noqa: E402
+from app import storage  # noqa: E402
 
 _KEYS = ('DEEPSEEK_API_KEY', 'VOLC_TTS_API_KEY', 'PODCAST_DAILY_LIMIT',
          'PODCAST_TTL_DAYS', 'PODCAST_DIR', 'PODCAST_FFMPEG')

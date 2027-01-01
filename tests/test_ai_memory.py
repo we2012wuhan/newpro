@@ -14,9 +14,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import ai_memory  # noqa: E402
-import quick_ai  # noqa: E402
-import storage  # noqa: E402
+from app import ai_memory  # noqa: E402
+from app import quick_ai  # noqa: E402
+from app import storage  # noqa: E402
 
 
 class MemoryDbTest(unittest.TestCase):

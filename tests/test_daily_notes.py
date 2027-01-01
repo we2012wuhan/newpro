@@ -16,8 +16,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import daily_notes  # noqa: E402
-import storage  # noqa: E402
+from app import daily_notes  # noqa: E402
+from app import storage  # noqa: E402
 
 _PNG = base64.b64decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl2kAAAAASUVORK5CYII='

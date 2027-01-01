@@ -17,9 +17,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import daily_notes  # noqa: E402
-import notes_analysis  # noqa: E402
-import storage  # noqa: E402
+from app import daily_notes  # noqa: E402
+from app import notes_analysis  # noqa: E402
+from app import storage  # noqa: E402
 
 _GOOD = {
     'headline': '这周推进了主要任务',

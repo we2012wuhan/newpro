@@ -15,9 +15,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import article_editor  # noqa: E402
-import article_writer  # noqa: E402
-import storage  # noqa: E402
+from app import article_editor  # noqa: E402
+from app import article_writer  # noqa: E402
+from app import storage  # noqa: E402
 
 
 class _EnvCase(unittest.TestCase):

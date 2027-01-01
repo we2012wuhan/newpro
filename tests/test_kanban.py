@@ -15,8 +15,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import kanban  # noqa: E402
-import storage  # noqa: E402
+from app import kanban  # noqa: E402
+from app import storage  # noqa: E402
 
 
 class _EnvCase(unittest.TestCase):
@@ -113,6 +113,38 @@ class PageTest(_EnvCase):
                      '.cat-blue{', '.mcell{', 'var(--cell-bg,var(--card))'):
             self.assertIn(part, resp.text)
 
+    def test_holidays_and_title_voice_input(self):
+        app = FastAPI()
+        app.include_router(kanban.router)
+        client = TestClient(app)
+        html = client.get('/kanban').text
+        for part in ('id="fTitleMic"', 'class="mic"', 'aria-label="语音输入标题"',
+                     '/static/asr.js?v=3', '/static/kanban.js?v=11',
+                     '.title-row{', '.mic.rec{', '.mholiday{',
+                     '.mcell.is-holiday .mnum{'):
+            self.assertIn(part, html, part)
+        # asr.js 必须先于 kanban.js 执行，页面初始化时才能绑定标题麦克风
+        self.assertLess(html.index('/static/asr.js?v=3'),
+                        html.index('/static/kanban.js?v=11'))
+        with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in (
+            'function holidayName(day)',
+            "if (meta.holidays && meta.holidays[day]) { return meta.holidays[day]; }",
+            "meta.holidays = data.holidays && typeof data.holidays === 'object'",
+            "if (holiday) { cell.classList.add('is-holiday'); }",
+            "hb.className = 'mholiday';",
+            "hb.title = '法定节假日：' + holiday;",
+            'function bindTitleMic()',
+            'window.TBASR.bind(fTitleMic, {',
+            'input: fTitle,',
+            'maxSeconds: 30,',
+            "onError: function (message) { toast(message || '语音输入失败，请再试一次。', true); },",
+            "titleMicState === 'rec'",
+            'window.TBASR.cancel()',
+        ):
+            self.assertIn(marker, js, marker)
+
     def test_priority_badges_and_sorting_script(self):
         app = FastAPI()
         app.include_router(kanban.router)
@@ -120,7 +152,7 @@ class PageTest(_EnvCase):
         html = client.get('/kanban').text
         for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
                      '.chip.diff-easy', '.chip.diff-medium', '.chip.diff-hard',
-                     '/static/kanban.js?v=10',
+                     '/static/kanban.js?v=11',
                      '.mcell.heat-1', '.mtask.p-p0', '日视图', '月视图',
                      '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip',
                      '.legend-stats', '.legend-stat.done', '.legend-stat.todo'):
@@ -179,6 +211,42 @@ class PageTest(_EnvCase):
         self.assertIn("? 'month' : 'day'", block)
         # 不把视图偏好写进 localStorage，避免下次进来不再是日视图
         self.assertNotIn('tb_kanban_view', js)
+
+
+class HolidayTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.holidays = kanban._holidays()
+
+    def test_fixed_and_lunar_holidays(self):
+        h = self.holidays
+        for day, name in (
+            ('2025-01-01', '元旦'), ('2025-01-28', '春节'), ('2025-01-29', '春节'),
+            ('2025-01-31', '春节'), ('2025-04-04', '清明'),
+            ('2025-05-01', '劳动节'), ('2025-05-02', '劳动节'),
+            ('2025-05-31', '端午'), ('2025-10-06', '中秋'),
+            ('2025-10-01', '国庆'), ('2025-10-03', '国庆'),
+            ('2026-02-16', '春节'), ('2026-02-17', '春节'),
+            ('2026-04-05', '清明'), ('2026-06-19', '端午'), ('2026-09-25', '中秋'),
+            ('2027-02-05', '春节'), ('2027-02-06', '春节'), ('2027-06-09', '端午'),
+            ('2027-09-15', '中秋'),
+        ):
+            self.assertEqual(h.get(day), name, day)
+        for day in ('2025-01-02', '2025-02-01', '2025-05-03', '2025-10-04',
+                    '2026-02-15', '2027-02-09'):
+            self.assertNotIn(day, h)
+
+    def test_full_year_counts_and_collision(self):
+        for year in range(2025, 2041):
+            days = [d for d in self.holidays if d.startswith('%d-' % year)]
+            # 个别年份中秋与国庆重合，合并成一天，当天仍只占一个标记
+            if year in (2028, 2031, 2039):
+                self.assertEqual(len(days), 12, year)
+            else:
+                self.assertEqual(len(days), 13, year)
+        self.assertEqual(self.holidays['2028-10-03'], '国庆·中秋')
+        self.assertEqual(self.holidays['2031-10-01'], '国庆·中秋')
+        self.assertEqual(self.holidays['2039-10-02'], '国庆·中秋')
 
 
 class ApplyFocusTest(_EnvCase):
@@ -261,6 +329,9 @@ class TaskApiTest(_ApiCase):
         self.assertEqual([d['n'] for d in data['difficulties']], ['简单', '中等', '困难'])
         self.assertEqual(data['defaultDifficulty'], 'medium')
         self.assertEqual(data['limit'], 500)
+        self.assertEqual(data['holidays']['2025-01-29'], '春节')
+        self.assertEqual(data['holidays']['2026-02-17'], '春节')
+        self.assertEqual(data['holidays']['2027-10-01'], '国庆')
 
     def test_create_and_patch_priority_levels(self):
         p0 = self._create(title='最急', priority='P0')

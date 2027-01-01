@@ -17,9 +17,9 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import content_lab  # noqa: E402
-import storage  # noqa: E402
-import web_search  # noqa: E402
+from app import content_lab  # noqa: E402
+from app import storage  # noqa: E402
+from app import web_search  # noqa: E402
 
 
 def _xhs_search_payload():

@@ -33,7 +33,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
-import storage  # noqa: E402
+from app import storage  # noqa: E402
 
 DEFAULT_SRC = BASE_DIR / 'downloads' / '每日笔记-EJ9NOMXn'
 SKIP_FILES = {'index.md'}                 # 导出目录的索引页，不是笔记

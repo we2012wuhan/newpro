@@ -169,7 +169,7 @@
 | POST | `/quiz/api/fav/toggle` | `{quizId, index}` 切换收藏状态，返回 `{fav:true\|false}`；原题删除后可从错题快照继续切换；找不到题 `404` |
 | DELETE | `/quiz/api/fav/{id}` | 取消一条收藏；跨账号 `404` |
 | POST | `/quiz/api/analysis-brief` | `{sources: both\|wrong\|fav, days: 0\|30\|90, keyword?, purpose: review\|knowledge\|plan}`，合并当前账号的错题和收藏并按 `(quizId, index)` 去重，做时间 / 关键词筛选后返回确定性统计（来源数、重叠数、题型、考点、试卷分布、时间跨度）、代表题目和不超过 6000 字的 `digest`；`digest` 明确标注「当前遗留错题不是历史错误率」，可直接作为 `/article` 的参考资料；参数范围不合法 `400`，存储不可用 `503` |
-| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、难度键名（`difficulties: [{k,n}]`，`easy` 简单 / `medium` 中等 / `hard` 困难，默认 `defaultDifficulty=medium`）、标题 / 备注长度上限和 500 条上限；还返回 `categories`（内置 + 自定义分类 `[{k,n,c}]`，`c` 是色板 key）、`catColors`（可选色板）、`catNameMax=12`、`catMax=20`；日视图按 `day` 过滤成当天看板，月视图在前端按 `day` 前缀（`YYYY-MM`）分月铺成月历，不另设接口 |
+| GET | `/kanban/api/tasks` | 当前账号的全部任务，附带状态 / 优先级键名（优先级键 `p0`~`p3`，对应 P0 紧急 / P1 高 / P2 中 / P3 低，并带默认值 `defaultPriority=p2`）、难度键名（`difficulties: [{k,n}]`，`easy` 简单 / `medium` 中等 / `hard` 困难，默认 `defaultDifficulty=medium`）、标题 / 备注长度上限和 500 条上限；还返回 `categories`（内置 + 自定义分类 `[{k,n,c}]`，`c` 是色板 key）、`catColors`（可选色板）、`catNameMax=12`、`catMax=20`；另带 `holidays`（`{YYYY-MM-DD: 节日名}`，2025–2040 年法定节假日，春节含除夕至初三 4 天、劳动节 5/1–5/2、国庆 10/1–10/3，重合日以「·」连接如 `国庆·中秋`），供月视图标节假日；日视图按 `day` 过滤成当天看板，月视图在前端按 `day` 前缀（`YYYY-MM`）分月铺成月历，不另设接口 |
 | POST | `/kanban/api/tasks` | `{title, note, status, priority, difficulty, cat, day, due}` 新建任务；页面会带上当前选中日期，不传时默认今天；优先级不传默认 `p2`，代码不区分大小写，旧的 `high / normal / low` 分别归一为 `p1 / p2 / p3`；`difficulty` 存 `easy / medium / hard`，也接受中文 `简单 / 中等 / 困难`（不区分大小写），不传默认 `medium`，其他值 `400`；`cat` 不传或空字符串为未分类（页面新建任务时默认带第一个分类的 key，没有分类时才传空），非空必须是当前账号已有分类 key；标题必填且 ≤120 字，备注 ≤1000 字，状态 / 优先级 / 难度 / 分类 / 日期不合法 `400`，任务已满 `409` |
 | PATCH | `/kanban/api/tasks/{id}` | `{patch:{title?, note?, status?, priority?, difficulty?, cat?, day?, due?}}` 只更新白名单字段；切到已完成时记完成时间，移出时清掉；优先级同样接受 `p0`~`p3`（及旧别名）；`difficulty` 只接受 `easy / medium / hard` 或中文 `简单 / 中等 / 困难`，其他值（含空字符串）`400`；`cat` 清空字符串表示取消分类，未知分类 `400`；跨账号 `404` |
 | DELETE | `/kanban/api/tasks/{id}` | 删除一条任务；跨账号 `404` |
@@ -287,7 +287,7 @@ WebSocket 不经过 HTTP 登录中间件，因此服务端单独验证 Cookie。
 
 - PCM16 音频二进制；
 - `start` 场景和音色参数；
-- `commit` 提交音频；
+- `commit` 提交音频（可选；当前实时语音页发送连续音频流，默认由豆包 VAD 自动提交）；
 - `interrupt` 打断；
 - `hangup` 结束会话。
 
@@ -297,6 +297,34 @@ WebSocket 不经过 HTTP 登录中间件，因此服务端单独验证 Cookie。
 - ASR 文字事件；
 - AI 回复文字事件；
 - 状态和错误事件。
+
+场景列表接口 `GET /voice-chat/api/scenes` 返回 `free` / `data` / `chill` / `en` / `yue` 及名称（默认 `free`，`data` 显示为「数据助手」）。选择 `data`（数据助手）且已登录时，`session.create` 的 `session.tools` 会带上 `app/voice_data.py` 的 10 个函数声明。
+
+查询工具（6 个）：
+
+- `search_notes`：每日笔记（关键词、单日、日期范围、条数）
+- `search_tasks`：任务看板（状态、日期、关键词、条数）
+- `search_records`：跨工具历史记录（工具键或中文名、关键词、日期范围、条数）
+- `get_memories`：AI 长期记忆（关键词、类别、条数）
+- `search_kb`：知识库文档列表 / BM25 段落检索（关键词、条数）
+- `get_activity_summary`：最近 7 / 14 / 30 天活动摘要
+
+写入工具（两阶段确认，4 个）：
+
+- `create_task`：校验并挂起一条待创建任务（标题、备注、日期、截止日期、优先级 p0~p3、难度 easy/medium/hard、分类名称或 key），返回 `status: "pending"`、`action_id` 与中文 `summary`，**不写数据库**；
+- `add_note`：校验并挂起一条纯文字每日笔记（正文、日期、标签、重要程度 0/1/2），返回 `status: "pending"`、`action_id` 与中文 `summary`，**不写数据库**；
+- `confirm_action`：执行待确认操作；`action_id` 可省略（留空或记不清时默认当前会话最近一个待确认操作，只有一个待确认操作时错误 id 也会兜底到它）；必须是同一登录账号、同一语音会话、90 秒内、且用户已在新一轮说话（豆包下行 `input_audio_buffer.committed` / `input_audio_buffer.speech_started` / `conversation.item.input_audio_transcription.started` / `conversation.item.input_audio_transcription.completed` 或客户端 `commit` 推进轮次；模型正在发声时的输入事件不计入，避免回声误触），同一轮里模型自行确认会被拒绝；成功后返回 `status: "done"` 与写入结果；
+- `cancel_action`：取消待确认操作，`action_id` 同样可省略，返回 `status: "cancelled"`，不写数据库。
+
+待确认操作只保存在当前 WebSocket 的内存 `ToolContext` 里：单会话最多同时挂起 4 个、最多成功写入 10 次、每个操作 90 秒过期；会话断开或重新 `start` 即清空。写入校验复用 `kanban.prepare_task_for_user` / `create_task_for_user` 与 `daily_notes.prepare_note` / `create_note_for_user`，不提供删除、修改、图片或批量写入。
+
+服务端收到豆包下行的 `response.function_call_arguments.done`（兼容 `items[]` 和扁平字段两种格式）后，在服务端线程池执行对应工具，再上行：
+
+```json
+{"type":"conversation.item.create","items":[{"call_id":"...","role":"tool","content":[{"type":"input_text","text":"{\"ok\":true,...}"}]}]}
+```
+
+工具结果由服务端脱敏并限制为最多 3500 字符；一次最多执行 8 个调用，多出的调用收到错误结果；工具参数原文上限 24000 字符；不发送 `response.create`。非登录用户或非 `data` 场景不会下发 tools，收到函数调用事件时回传错误结果而不执行工具。
 
 ## 7. 公共接口
 

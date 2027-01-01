@@ -15,8 +15,8 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _BASE not in sys.path:
     sys.path.insert(0, _BASE)
 
-import storage  # noqa: E402
-import writing_ideas  # noqa: E402
+from app import storage  # noqa: E402
+from app import writing_ideas  # noqa: E402
 
 
 def _ideas(n=3):

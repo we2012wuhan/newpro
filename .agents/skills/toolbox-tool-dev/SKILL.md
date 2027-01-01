@@ -1,6 +1,6 @@
 ---
 name: toolbox-tool-dev
-description: 在「我的工具箱」（D:\pythonproject\newpro）这个仓库里新增或改造小工具时使用。覆盖必须同步改动的五处（工具模块 router / templates 模板 / main.py 挂载 / home.html 卡片 / README 与分类）、业务数据一律落 SQLite 的 storage.py 约定、模板 head 四件套与深色主题适配规则、Windows+PowerShell 下的文件写入与编码硬约束（禁用 apply_patch、保 LF、.ps1 带 BOM）、用临时库真跑测试的方法，以及 deploy\deploy.ps1 发布与「服务器改动先问」的规则。当用户要求新增小工具、重构某个工具、给工具接数据库存历史记录、调整首页卡片或分类、修前端主题或布局问题、或把改动发布到服务器时使用。
+description: 在「我的工具箱」（D:\pythonproject\newpro）这个仓库里新增或改造小工具时使用。覆盖必须同步改动的五处（app/ 工具模块 router / templates 模板 / app/main.py 挂载 / home.html 卡片 / README 与分类）、业务数据一律落 SQLite 的 storage.py 约定、模板 head 四件套与深色主题适配规则、Windows+PowerShell 下的文件写入与编码硬约束（禁用 apply_patch、保 LF、.ps1 带 BOM）、用临时库真跑测试的方法，以及 deploy\deploy.ps1 发布与「服务器改动先问」的规则。当用户要求新增小工具、重构某个工具、给工具接数据库存历史记录、调整首页卡片或分类、修前端主题或布局问题、或把改动发布到服务器时使用。
 ---
 
 # 工具箱小工具开发
@@ -9,7 +9,7 @@ description: 在「我的工具箱」（D:\pythonproject\newpro）这个仓库�
 
 1. 仓库根 `AGENTS.md` —— 服务器操作规则，优先级最高
 2. 本次要动的工具模块和它的模板（改之前先读，别凭印象）
-3. 参照同类工具：`translator.py`（无数据库，最简）、`reading_practice.py`（有数据库 + 完整 CRUD 五件套）
+3. 参照同类工具：`app/translator.py`（无数据库，最简）、`app/reading_practice.py`（有数据库 + 完整 CRUD 五件套）
 
 ## 硬约束：文件写入
 
@@ -24,7 +24,7 @@ description: 在「我的工具箱」（D:\pythonproject\newpro）这个仓库�
 
 ## 硬约束：数据
 
-- **业务记录一律进 SQLite**，走 `storage.py`。不要把历史记录写 localStorage —— 用户明确要求过，换设备或清缓存就没了
+- **业务记录一律进 SQLite**，走 `app/storage.py`（包内模块用 `from . import storage`）。不要把历史记录写 localStorage —— 用户明确要求过，换设备或清缓存就没了
 - localStorage 只允许放纯外观偏好（现存的只有 `tb_theme` 这一个）
 - **必须把 `TB_DB_PATH` 指到临时库**做测试，绝不碰 `data/app.db`
 
@@ -32,9 +32,9 @@ description: 在「我的工具箱」（D:\pythonproject\newpro）这个仓库�
 
 | # | 位置 | 做什么 |
 | --- | --- | --- |
-| 1 | `weekly_review.py` | 新建工具模块，`router = APIRouter()` |
+| 1 | `app/weekly_review.py` | 新建工具模块，`router = APIRouter()`（包内模块之间用相对导入，如 `from . import storage`） |
 | 2 | `templates/weekly-review.html` | 新建单文件页面（原生 JS，无构建步骤） |
-| 3 | `main.py` | `from xxx import router as xxx_router` + `app.include_router(xxx_router)`，挨着现有注释块排 |
+| 3 | `app/main.py` | `from .xxx import router as xxx_router` + `app.include_router(xxx_router)`，挨着现有注释块排 |
 | 4 | `templates/home.html` | `<div class="grid">` 里加一张 `<a class="tool" data-cat="..." href="/xxx">` 卡片 |
 | 5 | `README.md` | 加一行 `http://127.0.0.1:8000/xxx` + 一句话说明 |
 
@@ -98,7 +98,7 @@ var EX = (window.TBExport && typeof window.TBExport.chat === 'function') ? windo
 ## 数据库：storage.py 用法
 
 ```python
-import storage
+from . import storage
 
 TOOL = 'weekly-review'
 
