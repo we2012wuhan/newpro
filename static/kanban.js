@@ -76,6 +76,7 @@
   var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1';
   var refreshTimer = null;
   var refreshing = false;
+  var highlightTaskId = initialTaskId();
 
   function notifyKanban(reason) {
     var detail = { origin: 'kanban', reason: reason || '', at: Date.now() };
@@ -237,6 +238,13 @@
     return validDay(selectedDay) ? selectedDay.slice(0, 7) : todayStr().slice(0, 7);
   }
 
+  function initialTaskId() {
+    try {
+      var id = parseInt(new URLSearchParams(window.location.search).get('task') || '', 10);
+      return id > 0 ? id : 0;
+    } catch (e) { return 0; }
+  }
+
   function monthDays(month) {
     var y = parseInt(month.slice(0, 4), 10);
     var m = parseInt(month.slice(5, 7), 10);
@@ -322,6 +330,7 @@
     try {
       var url = new URL(window.location.href);
       url.searchParams.set('day', selectedDay);
+      url.searchParams.delete('task');
       if (viewMode === 'month') {
         url.searchParams.set('view', 'month');
         url.searchParams.set('month', viewMonth);
@@ -1292,8 +1301,38 @@
     renderCatPicker();
     newBtn.disabled = false;
     loaded = true;
+    if (highlightTaskId && viewMode === 'day') {
+      for (var hi = 0; hi < tasks.length; hi++) {
+        if (tasks[hi].id === highlightTaskId) {
+          selectedDay = taskDay(tasks[hi]);
+          break;
+        }
+      }
+    }
     syncDayUI();
     render();
+    flashTask();
+  }
+
+  // 从每日笔记等页面 ?task=ID 跳过来：切到任务那天，滚动到卡片并闪一下高亮。
+  function flashTask() {
+    var id = highlightTaskId;
+    if (!id) { return; }
+    var exists = false;
+    for (var i = 0; i < tasks.length; i++) {
+      if (tasks[i].id === id) { exists = true; break; }
+    }
+    if (!exists) { highlightTaskId = 0; return; }
+    highlightTaskId = 0;
+    if (viewMode !== 'day') { return; }
+    var card = board.querySelector('.task[data-id="' + id + '"]');
+    if (!card) { return; }
+    if (card.scrollIntoView) {
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      catch (e) { card.scrollIntoView(); }
+    }
+    card.classList.add('is-flash');
+    window.setTimeout(function () { card.classList.remove('is-flash'); }, 3600);
   }
 
   function load() {

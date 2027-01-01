@@ -68,6 +68,7 @@
 /quiz
 /kanban
 /notes
+/notes/quick
 /writing-ideas      # 302 -> /article?tab=ideas
 ```
 
@@ -184,6 +185,7 @@
 | GET | `/study-assistant/api/maps/{id}` | 单张完整导图（含嵌套 `nodes` 与 `rev`）；不存在 / 跨账号 / 非 `study-map` 记录一律 `404` |
 | PATCH | `/study-assistant/api/maps/{id}` | `{patch:{title?, nodes?, rev?}}`，`nodes` 为整棵森林替换；`rev` 过期 `409` 且带 `conflict:true` 与最新 `item`；成功保存 `rev+1`；空 patch / 非法结构 / 空标题 `400` |
 | DELETE | `/study-assistant/api/maps/{id}` | 删除一张导图；不存在 / 跨账号 / 非本工具 `404` |
+| GET | `/notes/quick` | 快捷语音速记页（登录后）：打开后由 `TBASR`（`live: true`、`autoStop: true`）自动开始听，说完一句停顿自动停止识别，调用 `POST /notes/api/notes` 存成今天的笔记；支持 `PUT /notes/api/notes/{id}` 编辑和 `DELETE /notes/api/notes/{id}` 撤销 |
 | GET | `/notes/api/status` | 笔记上限、日期列表、标签、总条数、图片已用空间和连续记录天数；可选 `today=YYYY-MM-DD` 指定浏览器本地日期，返回 `streak.current` / `longest` / `last` |
 | GET | `/notes/api/month` | 某个月每天的记录条数，给左侧月历热力图用：`month=YYYY-MM`，不传默认本月；格式不对或年份超出 1970–2100 `400` |
 | GET | `/notes/api/throwback` | 左栏「往年今日 / 随机旧笔记」：`day=YYYY-MM-DD`（默认今天）先找更早年份的同月同日记录，返回最近一年的一条代表笔记和当天条数 `sameDay`；没有时退回随机旧笔记（排除 `day` 当天），`random=1` 强制随机并可用 `skip=<note_id>` 避开当前显示的笔记；返回 `{kind: same_day\|random\|empty, anchor, note, sameDay}`；`day` 格式不对 `400`，非法 `skip` 忽略 |
@@ -228,9 +230,9 @@
 | GET | `/animation/api/projects/{id}/audio` | 返回本人项目的 `audio.mp3`；没有配音或文件已清理 `404` |
 | GET | `/animation/api/projects/{id}/video` | 返回本人项目的 MP4，默认 inline；`?download=1` 作为附件下载；没有成片 `404` |
 | POST | `/animation/api/projects/{id}/export` | multipart 上传浏览器录制的 WebM / MP4（`file`），校验 WebM 魔数 `1A 45 DF A3` 或 MP4 `ftyp`，大小上限 `ANIMATION_MAX_MB`（默认 300 MB），调用 ffmpeg 转成 H.264/AAC MP4 并更新记录。坏文件 `400`、超限 `413`、缺 ffmpeg / 编码器 `503`、转码失败 `502` |
-| POST | `/web-search/api/chat` | 聊天 / 搜索统一 SSE 入口：`{session_id?, message, use_chat, use_search, mode?, time_range?, knowledge?, video?, video_platforms?, attachments?}`；`use_chat` / `use_search` 至少一个为真，两个都为真时先联网检索再带着聊天历史 + 来源回答，只搜索不带历史并写一条旧搜索记录（`done.record_id`）；事件含 `session` / `phase` / `sources` / `t` / `notice` / `err` / `done`；消息 1–2000 字，未配置 `DEEPSEEK_API_KEY` `503`，新对话达到 100 个 `409`，会话不存在或跨账号 `404`，每分钟最多 12 次 `429` |
+| POST | `/web-search/api/chat` | 聊天 / 搜索 / 知识库 / RedFox库统一 SSE 入口：`{session_id?, message, use_chat, use_search, use_kb, use_redfox, mode?, time_range?, knowledge?, video?, video_platforms?, attachments?}`；`use_chat` / `use_search` / `use_kb` / `use_redfox` 至少一个为真（网页上四个模式按钮单选，只会传其中一个为真；接口仍兼容组合），`use_redfox` 为真时互斥地把另外三个置假，先提取关键词在 RedFox 库 14 个平台匹配（最多 30 条来源，`kind=redfox`，`phase=redfox`）再用引用提示词回答，不使用附件、不写旧搜索记录；未配置 `REDFOX_API_KEY` 时 `use_redfox` 返回 `503`；`use_chat` 与 `use_search` 都为真时先联网检索再带着聊天历史 + 来源回答，只搜索不带历史并写一条旧搜索记录（`done.record_id`）；事件含 `session` / `phase` / `sources` / `t` / `notice` / `err` / `done`；消息 1–2000 字，未配置 `DEEPSEEK_API_KEY` `503`，新对话达到 100 个 `409`，会话不存在或跨账号 `404`，每分钟最多 12 次 `429` |
 | GET | `/web-search/api/sessions` | 当前账号的对话列表（`q` 可搜标题和消息内容，`page` / `size` 分页），返回 `{items:[{id, title, createdAt, updatedAt, messageCount}], page, pages, total}` |
-| GET | `/web-search/api/sessions/{id}` | 单个对话和全部消息（`role / content / meta`，`meta` 含 `useChat / useSearch / sources / recordId`）；跨账号 `404` |
+| GET | `/web-search/api/sessions/{id}` | 单个对话和全部消息（`role / content / meta`，`meta` 含 `useChat / useSearch / useKb / useRedfox / sources / recordId`，RedFox 库轮次另有 `redfox:{keyword, platforms, total}`）；跨账号 `404` |
 | PATCH | `/web-search/api/sessions/{id}` | `{title}` 改对话名（≤60 字）；空名 `400`，跨账号 `404` |
 | DELETE | `/web-search/api/sessions/{id}` | 删对话并连带删除消息；跨账号 `404` |
 | GET | `/web-search/api/records` / `/api/records/{id}` / `DELETE /api/records/{id}` | 旧「搜索记录」列表 / 详情 / 删除（`?r=<id>` 在页面只读回看）；只搜索的轮次会写入这里 |

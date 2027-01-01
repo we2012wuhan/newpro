@@ -66,6 +66,15 @@
     promptIndex: 0,
     throwbackSeq: 0,
     throwback: null,
+    todo: {
+      items: [],
+      loaded: false,
+      loading: false,
+      error: '',
+      at: 0,
+      open: false,
+      seq: 0
+    },
     analysis: {
       period: 'day',
       date: todayStr(),
@@ -477,6 +486,205 @@
       actions.appendChild(back);
     }
     body.appendChild(actions);
+  }
+
+  // ---------------- 未完成任务（来自任务看板） ----------------
+  var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1';
+  var TODO_SHOW = 8;
+  var TODO_PRIORITY_RANK = { p0: 0, p1: 1, p2: 2, p3: 3 };
+  var TODO_STATUS_NAMES = { todo: '待办', doing: '进行中' };
+
+  function todoRank(task) {
+    var key = String((task && task.priority) || '');
+    return Object.prototype.hasOwnProperty.call(TODO_PRIORITY_RANK, key)
+      ? TODO_PRIORITY_RANK[key] : 9;
+  }
+
+  function sortTodoItems(items) {
+    return (items || []).slice().sort(function (a, b) {
+      var rank = todoRank(a) - todoRank(b);
+      if (rank) return rank;
+      var ad = String((a && a.due) || '');
+      var bd = String((b && b.due) || '');
+      if (ad !== bd) {
+        if (!ad) return 1;
+        if (!bd) return -1;
+        return ad < bd ? -1 : 1;
+      }
+      var ac = String((a && a.createdAt) || '');
+      var bc = String((b && b.createdAt) || '');
+      if (ac !== bc) return ac < bc ? 1 : -1;
+      return (Number(b && b.id) || 0) - (Number(a && a.id) || 0);
+    });
+  }
+
+  function todoDueLabel(task) {
+    var due = String((task && task.due) || '');
+    if (!isDay(due)) return '';
+    var target = parseDay(due);
+    var today = parseDay(todayStr());
+    if (!target || !today) return '';
+    var days = Math.round((target.getTime() - today.getTime()) / 86400000);
+    if (days < 0) return '已逾期 ' + (-days) + ' 天';
+    if (days === 0) return '今天截止';
+    if (days === 1) return '明天截止';
+    return '截止 ' + (due.slice(0, 4) === todayStr().slice(0, 4) ? due.slice(5) : due);
+  }
+
+  function renderTodoChip() {
+    var chip = $('todoChip');
+    if (!chip) return;
+    var todo = state.todo;
+    chip.hidden = false;
+    if (!todo.loaded && todo.error) {
+      chip.textContent = '未完成 ? ▾';
+      chip.title = '任务没读出来，点一下重试';
+      return;
+    }
+    if (!todo.loaded) {
+      chip.textContent = '未完成 …';
+      chip.title = '正在读取任务看板';
+      return;
+    }
+    chip.textContent = '未完成 ' + todo.items.length + ' ▾';
+    chip.title = '当前任务看板里还有 ' + todo.items.length + ' 条未完成';
+  }
+
+  function loadTodos(force) {
+    var todo = state.todo;
+    if (todo.loading) return;
+    if (!force && todo.loaded) return;
+    var seq = ++todo.seq;
+    todo.loading = true;
+    todo.error = '';
+    if (todo.open) renderTodos();
+    return api('/kanban/api/tasks').then(function (data) {
+      if (seq !== todo.seq) return;
+      var items = Array.isArray(data.items) ? data.items : [];
+      items = items.filter(function (item) {
+        return item && item.id && String(item.status || 'todo') !== 'done';
+      });
+      todo.items = sortTodoItems(items);
+      todo.loaded = true;
+      todo.loading = false;
+      todo.error = '';
+      todo.at = Date.now();
+      renderTodoChip();
+      if (todo.open) renderTodos();
+    }).catch(function (err) {
+      if (seq !== todo.seq) return;
+      todo.loading = false;
+      todo.error = (err && err.message) || '任务加载失败。';
+      renderTodoChip();
+      if (todo.open) renderTodos();
+    });
+  }
+
+  function renderTodos() {
+    var pop = $('todoPop');
+    if (!pop) return;
+    var todo = state.todo;
+    pop.textContent = '';
+    var head = el('div', 'tpop-head');
+    head.appendChild(el('span', '', '未完成任务'));
+    head.appendChild(el('small', '', '当前看板 · 按优先级排序'));
+    pop.appendChild(head);
+
+    if (!todo.loaded && !todo.error) {
+      pop.appendChild(el('div', 'tpop-msg', '正在读取任务……'));
+      return;
+    }
+    if (!todo.loaded && todo.error) {
+      var fail = el('div', 'tpop-msg');
+      fail.appendChild(el('div', '', todo.error));
+      var retry = el('button', 'btn sm', '重试');
+      retry.type = 'button';
+      retry.addEventListener('click', function () { loadTodos(true); });
+      fail.appendChild(retry);
+      pop.appendChild(fail);
+      return;
+    }
+    if (!todo.items.length) {
+      var empty = el('div', 'tpop-msg');
+      empty.appendChild(document.createTextNode('任务看板里没有未完成的任务。'));
+      var link = el('a', '', '去任务看板');
+      link.href = '/kanban';
+      empty.appendChild(document.createTextNode(' '));
+      empty.appendChild(link);
+      pop.appendChild(empty);
+      return;
+    }
+    if (todo.error) pop.appendChild(el('div', 'tpop-msg', '刷新失败：' + todo.error));
+    var list = el('div', 'tpop-list');
+    todo.items.slice(0, TODO_SHOW).forEach(function (task) {
+      list.appendChild(todoItemNode(task));
+    });
+    pop.appendChild(list);
+
+    var foot = el('div', 'tpop-foot');
+    var rest = todo.items.length - TODO_SHOW;
+    foot.appendChild(el('span', '', rest > 0 ? '还有 ' + rest + ' 条' : '共 ' + todo.items.length + ' 条'));
+    var all = el('a', '', (rest > 0 ? '去任务看板查看' : '打开任务看板') + ' →');
+    all.href = '/kanban';
+    foot.appendChild(all);
+    pop.appendChild(foot);
+  }
+
+  function todoItemNode(task) {
+    var day = String(task.day || '').slice(0, 10);
+    var link = el('a', 'tpop-item');
+    link.href = '/kanban?day=' + encodeURIComponent(isDay(day) ? day : todayStr()) +
+      '&task=' + encodeURIComponent(task.id);
+    link.title = '去任务看板打开：' + String(task.title || '');
+    var priority = String(task.priority || '');
+    var badge = el('span', 'tpop-pri' + (/^p[0-3]$/.test(priority) ? ' ' + priority : ''),
+      priority ? priority.toUpperCase() : 'P?');
+    link.appendChild(badge);
+    var body = el('span', 'tpop-body');
+    body.appendChild(el('span', 'tpop-title', String(task.title || '未命名任务')));
+    var meta = el('span', 'tpop-meta');
+    var status = String(task.status || 'todo');
+    meta.appendChild(el('span', '', TODO_STATUS_NAMES[status] || '待办'));
+    var dueText = todoDueLabel(task);
+    if (dueText) {
+      meta.appendChild(el('span', dueText.indexOf('已逾期') === 0 ? 'tpop-late' : '', dueText));
+    }
+    body.appendChild(meta);
+    link.appendChild(body);
+    return link;
+  }
+
+  function openTodoPop() {
+    var todo = state.todo;
+    var chip = $('todoChip');
+    var pop = $('todoPop');
+    if (!chip || !pop) return;
+    todo.open = true;
+    pop.hidden = false;
+    chip.setAttribute('aria-expanded', 'true');
+    renderTodoChip();
+    renderTodos();
+    if (!todo.loading && (!todo.loaded || Date.now() - todo.at > 15000)) loadTodos(true);
+  }
+
+  function closeTodoPop() {
+    var todo = state.todo;
+    var chip = $('todoChip');
+    var pop = $('todoPop');
+    if (!todo.open) return;
+    todo.open = false;
+    if (pop) pop.hidden = true;
+    if (chip) chip.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleTodoPop() {
+    if (state.todo.open) closeTodoPop();
+    else openTodoPop();
+  }
+
+  function refreshTodos() {
+    if (state.todo.loading) return;
+    loadTodos(true);
   }
 
   // 左侧月历热力图：一个月一个网格，记录越多颜色越深。
@@ -2264,6 +2472,7 @@
     if (view !== 'notes' && view !== 'analysis') return;
     if (state.view === view) return;
     if (state.view === 'notes') persistDraft();
+    if (view === 'analysis') closeTodoPop();
     state.view = view;
     document.body.classList.toggle('view-analysis', view === 'analysis');
     syncViewSwitch();
@@ -2303,6 +2512,40 @@
     });
     $('promptText').addEventListener('click', usePrompt);
     $('promptNext').addEventListener('click', nextPrompt);
+    var todoChip = $('todoChip');
+    if (todoChip) {
+      todoChip.addEventListener('click', function (event) {
+        event.stopPropagation();
+        toggleTodoPop();
+      });
+    }
+    document.addEventListener('click', function (event) {
+      if (!state.todo.open) return;
+      var pop = $('todoPop');
+      var chip = $('todoChip');
+      if (pop && pop.contains(event.target)) return;
+      if (chip && chip.contains(event.target)) return;
+      closeTodoPop();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || !state.todo.open) return;
+      closeTodoPop();
+      if ($('todoChip')) $('todoChip').focus();
+    });
+    document.addEventListener('tb-kanban-changed', function () {
+      if (state.todo.loaded || state.todo.open) refreshTodos();
+    });
+    window.addEventListener('storage', function (event) {
+      if (event.key === KANBAN_SYNC_KEY && (state.todo.loaded || state.todo.open)) {
+        refreshTodos();
+      }
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && (state.todo.loaded || state.todo.open) &&
+          Date.now() - state.todo.at > 10000) {
+        refreshTodos();
+      }
+    });
     $('tagInput').addEventListener('input', function () {
       scheduleDraft();
       updateSaveState();
@@ -2492,6 +2735,7 @@
     loadStatus().catch(function (err) { toast(err.message || '状态加载失败。', true); });
     loadNotes();
     loadThrowback(state.day, false, 0, true);
+    loadTodos(false);
   }
 
   init();

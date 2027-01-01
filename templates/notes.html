@@ -266,8 +266,43 @@ h1 .record{font-size:12px;font-weight:600;letter-spacing:0;color:var(--acc);
 .composer{background:var(--card);border:1px solid var(--line);border-radius:16px;
   box-shadow:var(--tb-glow-soft);padding:13px 14px 12px}
 .composer:focus-within{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-l),var(--tb-glow-soft)}
-.composer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
+.composer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   font-size:12.5px;color:var(--muted);margin-bottom:7px}
+.composer-head-right{display:flex;align-items:center;gap:8px;margin-left:auto;min-width:0}
+.todo-wrap{position:relative;flex:0 0 auto}
+.todo-chip{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;
+  border-radius:999px;border:1px solid var(--acc-line);background:var(--acc-l);color:var(--acc);
+  font-family:inherit;font-size:12px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap}
+.todo-chip:hover{filter:brightness(1.04)}
+.todo-chip[aria-expanded="true"]{background:var(--acc);border-color:var(--acc);color:var(--acc-on)}
+.todo-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:40;
+  width:min(330px,calc(100vw - 44px));max-height:min(420px,62vh);overflow-y:auto;
+  background:var(--tb-menu-bg);border:1px solid var(--line2);border-radius:14px;
+  box-shadow:0 18px 44px -18px rgba(0,0,0,.45);padding:10px}
+.tpop-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  margin:0 2px 7px;font-size:12px;font-weight:600;color:var(--ink)}
+.tpop-head small{font-weight:400;color:var(--muted);font-size:10.5px}
+.tpop-list{display:flex;flex-direction:column;gap:2px}
+.tpop-item{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:9px;
+  text-decoration:none;color:var(--text);border:1px solid transparent}
+.tpop-item:hover{background:var(--acc-l);border-color:var(--acc-line)}
+.tpop-pri{flex:0 0 auto;font-size:10.5px;font-weight:700;line-height:18px;padding:0 6px;
+  border-radius:999px;border:1px solid var(--line);background:var(--field);color:var(--muted);margin-top:1px}
+.tpop-pri.p0{color:var(--err);background:var(--err-bg);border-color:var(--err-line)}
+.tpop-pri.p1{color:var(--acc);background:var(--acc-l);border-color:var(--acc-line)}
+.tpop-pri.p2{color:var(--fmt-blue);background:var(--mark-blue);border-color:transparent}
+.tpop-pri.p3{color:var(--muted);background:var(--field);border-color:var(--line)}
+.tpop-body{min-width:0;flex:1 1 auto}
+.tpop-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:13px;line-height:1.55;color:var(--ink);word-break:break-word}
+.tpop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:1px;font-size:11px;color:var(--muted);line-height:1.5}
+.tpop-late{color:var(--err)}
+.tpop-msg{font-size:12px;color:var(--muted);padding:8px 4px;line-height:1.65}
+.tpop-msg .btn{margin-top:8px}
+.tpop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:8px;padding:8px 2px 0;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.tpop-foot a,.tpop-msg a{color:var(--acc);text-decoration:none}
+.tpop-foot a:hover,.tpop-msg a:hover{text-decoration:underline}
 #draftHint{color:var(--ok);font-size:12px;opacity:0;transition:opacity .2s}
 #draftHint.show{opacity:1}
 #noteText{width:100%;border:0;background:transparent;color:var(--text);font-size:15.5px;
@@ -558,7 +593,14 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
       <section class="composer" id="composer" aria-label="快速记录">
         <div class="composer-head">
           <span id="composerTitle">今天 · 写一条</span>
-          <span id="draftHint">已自动保存草稿</span>
+          <div class="composer-head-right">
+            <span id="draftHint">已自动保存草稿</span>
+            <div class="todo-wrap">
+              <button class="todo-chip" id="todoChip" type="button"
+                      aria-expanded="false" aria-controls="todoPop" hidden>未完成 0 ▾</button>
+              <div class="todo-pop" id="todoPop" hidden></div>
+            </div>
+          </div>
         </div>
         <textarea id="noteText" maxlength="10000" placeholder="写点什么…… 可以直接 Ctrl+V 粘贴截图"></textarea>
         <div class="queue" id="queue" hidden></div>
@@ -682,7 +724,7 @@ dialog::backdrop{background:rgba(15,23,42,.45)}
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/notes.js?v=10" defer></script>
+<script src="/static/notes.js?v=11" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

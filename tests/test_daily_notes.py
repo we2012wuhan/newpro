@@ -95,7 +95,7 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         resp = client.get('/notes')
         self.assertEqual(resp.status_code, 200)
-        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=10', '/static/theme.js', 'tb-mount',
+        for part in ('<title>记录</title>', '<h1>记录', '/static/notes.js?v=11', '/static/theme.js', 'tb-mount',
                      'id="composer"', 'id="timeline"', 'id="editor"',
                      'id="lightbox"', 'id="searchInput"', 'id="heatmap"', 'id="recordDays"',
                      'hm-legend', 'id="viewSwitch"', 'id="analysisView"',
@@ -103,6 +103,7 @@ class PageTest(_EnvCase):
                      'id="analysisToday"', 'id="composerFmt"', 'id="editorFmt"',
                      'id="promptPanel"', 'id="promptText"', 'id="promptNext"',
                      'id="throwbackPanel"', 'id="throwbackBody"', 'id="throwbackLabel"',
+                     'id="todoChip"', 'id="todoPop"', 'aria-controls="todoPop"',
                      'data-fmt="bold"', 'id="noteMic"', '/static/asr.js'):
             self.assertIn(part, resp.text)
 
@@ -138,6 +139,94 @@ class PageTest(_EnvCase):
         self.assertIn('class="prompt-text" id="promptText"', page)
         self.assertIn('class="panel-link" id="promptNext"', page)
         self.assertIn("el('button', 'throwback-note')", js)
+
+    def test_todo_popover_reads_kanban_unfinished(self):
+        with open(os.path.join(_BASE, 'static', 'notes.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in (
+            "api('/kanban/api/tasks')",
+            "String(item.status || 'todo') !== 'done'",
+            'function sortTodoItems(items)',
+            'function todoDueLabel(task)',
+            'function renderTodoChip()',
+            'function renderTodos()',
+            'function todoItemNode(task)',
+            'function toggleTodoPop()',
+            '/kanban?day=',
+            "'&task=' + encodeURIComponent(task.id)",
+            "'tb-kanban-changed'",
+            "var KANBAN_SYNC_KEY = 'tb_kanban_sync_v1'",
+            '当前看板 · 按优先级排序',
+            '还有 ',
+            'loadTodos(false)',
+        ):
+            self.assertIn(marker, js, marker)
+        with open(os.path.join(_BASE, 'templates', 'notes.html'), encoding='utf-8') as fh:
+            page = fh.read()
+        for part in ('.todo-chip{', '.todo-pop{', '.tpop-item{', '.tpop-pri.p0{',
+                     '.tpop-foot{', 'class="todo-wrap"'):
+            self.assertIn(part, page, part)
+        self.assertNotIn('.innerHTML', js)
+
+
+class QuickNotePageTest(_EnvCase):
+    def test_home_page_has_quick_note_button(self):
+        path = os.path.join(_BASE, 'templates', 'home.html')
+        with open(path, encoding='utf-8') as fh:
+            page = fh.read()
+        for part in ('id="quickNoteBtn"', 'href="/notes/quick"', '语音速记',
+                     '.abtn.quick-link{'):
+            self.assertIn(part, page, part)
+        self.assertLess(page.index('id="quickNoteBtn"'), page.index('class="tb-mount"'))
+
+    def test_quick_page_served_with_expected_ids(self):
+        app = FastAPI()
+        app.include_router(daily_notes.router)
+        client = TestClient(app)
+        resp = client.get('/notes/quick')
+        self.assertEqual(resp.status_code, 200)
+        for part in ('<title>语音速记</title>', '<h1>语音速记',
+                     '/static/quick-note.js?v=1', '/static/asr.js?v=3',
+                     '/static/theme.js', '/static/auth-guard.js',
+                     '/static/quick-ai.js?v=3', '/static/fish-mascot.js?v=4',
+                     '/static/focus-widget.js?v=11', '/static/voice-nav.js?v=1',
+                     'rel="manifest"', 'tb-mount',
+                     'id="qnDay"', 'id="qnMic"', 'id="qnStatus"', 'id="qnError"',
+                     'id="qnResult"', 'id="qnResultText"', 'id="qnResultMeta"',
+                     'id="qnAgain"', 'id="qnEditBtn"', 'id="qnUndoBtn"',
+                     'id="qnEdit"', 'id="qnEditText"', 'id="qnCancelBtn"', 'id="qnSaveBtn"'):
+            self.assertIn(part, resp.text, part)
+
+    def test_quick_js_auto_stop_save_edit_undo(self):
+        path = os.path.join(_BASE, 'static', 'quick-note.js')
+        with open(path, encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in ('live: true', 'autoStop: true', 'onText: onAsrText',
+                       'onState: onAsrState', '/notes/api/notes',
+                       "method: 'POST'", "method: 'PUT'", "method: 'DELETE'",
+                       'saveNew(', 'openEditor(', 'onUndo(', 'autoStart(',
+                       'todayStr()'):
+            self.assertIn(marker, js, marker)
+        self.assertNotIn('innerHTML', js)
+
+    def test_asr_supports_auto_stop_after_silence(self):
+        path = os.path.join(_BASE, 'static', 'asr.js')
+        with open(path, encoding='utf-8') as fh:
+            js = fh.read()
+        self.assertIn('autoStop: true', js)
+        self.assertIn('if (done && opts.autoStop) { stop(); return; }', js)
+
+    def test_pwa_manifest_has_quick_note_shortcut(self):
+        import json
+        path = os.path.join(_BASE, 'static', 'pwa', 'manifest.webmanifest')
+        with open(path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        shortcuts = data.get('shortcuts') or []
+        self.assertTrue(shortcuts)
+        hit = [s for s in shortcuts if s.get('url') == '/notes/quick']
+        self.assertEqual(len(hit), 1)
+        self.assertEqual(hit[0].get('name'), '语音速记')
+        self.assertTrue(hit[0].get('icons'))
 
 
 class NoteApiTest(_ApiCase):

@@ -64,9 +64,9 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `animation.py` | 动画制作页面与接口（已并入 `/video-gen?tab=animation`，旧 `/animation` 仍可独立访问；支持 `?embed=1` 隐藏顶栏）；文字拆分镜（大模型或规则兜底）、火山 TTS 逐镜配音、Canvas 预览与录制导出 MP4；项目存 `history`（`tool='animation'`），文件落 `generated/animation/`；支持 `from=kb\|quiz&auto=1` 交接讲解稿 |
 | `video_tools.py` | 视频小工具页面与任务队列（已并入 `/video-gen?tab=tools`，旧 `/video-tools` 仍可独立访问；支持 `?embed=1` 隐藏顶栏）；复用 `imageio-ffmpeg` 自带的 ffmpeg（不新增依赖），上传一次后可截取 / 转 GIF / 提取音频 / 抽帧 / 九宫格 / 压缩；素材入 `video_uploads`，任务入 `video_jobs`，额度入 `video_usage`，文件落在数据卷 `generated/video/`，按用户哈希、素材和任务目录隔离并定期清理；所有 ffmpeg 参数都由白名单字段拼成 argv 列表 |
 | `quiz.py` | 出题小工具页面、出题提示词、题目校验和本地判分；题目、答案、解析和作答记录写 `history` 表（`tool='quiz'`），下发给页面前裁掉答案；客观题由服务端比对，不二次调用模型 |
-| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、难度（简单 / 中等 / 困难，默认中等，`difficulty` 存 `easy/medium/hard`，不参与排序）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，新建任务默认选第一个分类、不提供「未分类」，编辑已有任务时仍保留「未分类」选项，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口和当前查看月份的完成统计（已完成 / 未完成数量），法定节假日当天日期旁显示红色节日标签（`HOLIDAY_YEARS` 按年维护 4 个农历 / 节气日期，展开 2025–2040 每年 13 个法定节假日，重合日合并，随 `GET /kanban/api/tasks` 的 `holidays` 下发），点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图）；新建 / 编辑弹窗标题输入框右侧有语音输入按钮（`TBASR.bind` 写 `fTitle`，不自动保存）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
+| `kanban.py` | 任务看板页面与任务增删改查；默认日视图，顶部日期选框按天查看（默认今天，新任务记在选中日期），待办 / 进行中 / 已完成三列（进行中黄色、已完成绿色）、优先级（彩色 P0~P3，旧高/中/低自动归为 P1/P2/P3）、难度（简单 / 中等 / 困难，默认中等，`difficulty` 存 `easy/medium/hard`，不参与排序）、单选分类（内置学习 / 工作 / 生活 / 健康 / 其他，新建任务默认选第一个分类、不提供「未分类」，编辑已有任务时仍保留「未分类」选项，可新增 / 改名 / 换色 / 删除，任务 `payload.cat` 存分类 key，配置存独立表 `kanban_cats`，内置分类打底 + 只存用户改动）、截止日期和完成时间，三列按优先级从高到低排序；同页可切月视图（纯前端按 `day` 分组的 7 列月历，任务条按分类色（未分类沿用优先级色）、格子背景按当天任务分类浅色渐变铺底（无分类任务时回退任务量热力，多分类多色渐变，空白天白底），顶部图例带管理分类入口和当前查看月份的完成统计（已完成 / 未完成数量），法定节假日当天日期旁显示红色节日标签（`HOLIDAY_YEARS` 按年维护 4 个农历 / 节气日期，展开 2025–2040 每年 13 个法定节假日，重合日合并，随 `GET /kanban/api/tasks` 的 `holidays` 下发），点日期回日视图、拖任务改日期，仅显式 `?view=month` 进入，专注旋钮跳转仍默认日视图；`?task=ID` 深链在加载后切到任务所在日期并用 `.is-flash` 滚动高亮卡片，之后从 URL 去掉 `task` 参数）；新建 / 编辑弹窗标题输入框右侧有语音输入按钮（`TBASR.bind` 写 `fTitle`，不自动保存）；每条任务写 `history` 表（`tool='kanban'`），按登录账号隔离；只做单一看板，不做多项目、子任务、多选标签和协作 |
 | `pm.py` | 项目管理页面与接口（PMBOK 第六版轻量工作台，第一期试水）；项目章程存 `pm_projects.payload`，WBS / 风险 / 问题变更 / 复盘分别存 `pm_wbs` / `pm_risks` / `pm_issues` / `pm_lessons` 独立表，全部按登录账号隔离并随项目级联删除；WBS 父节点进度按叶子工作包工时加权汇总（全为 0 工时时取平均），工时累加；风险按 `probability × impact` 服务端算分与等级（≥15 高、8–14 中、≤7 低）；暂不关联任务看板与专注台 |
-| `daily_notes.py` | 每日笔记页面与接口；按天记录文字 / 标签 / 图片，图片流式写入数据卷 `notes/`，元数据入 `daily_notes` / `daily_note_images`；图片按账号哈希和笔记 ID 隔离，只认文件头白名单，登录后才能读取；不做自动过期；左栏底部提供 `GET /notes/api/throwback` 给「往年今日 / 随机旧笔记」卡片（只读查询，按账号隔离）；另挂日 / 周 / 月 AI 分析接口，以及首页的「今天写点什么」本地提示轮换（纯前端，不落库） |
+| `daily_notes.py` | 每日笔记页面与接口；按天记录文字 / 标签 / 图片，图片流式写入数据卷 `notes/`，元数据入 `daily_notes` / `daily_note_images`；图片按账号哈希和笔记 ID 隔离，只认文件头白名单，登录后才能读取；不做自动过期；左栏底部提供 `GET /notes/api/throwback` 给「往年今日 / 随机旧笔记」卡片（只读查询，按账号隔离）；另挂日 / 周 / 月 AI 分析接口，以及首页的「今天写点什么」本地提示轮换（纯前端，不落库）；笔记页的「未完成 N ▾」弹层纯前端读取 `GET /kanban/api/tasks` 并过滤未完成项，不新增后端接口，随 `tb-kanban-changed` 事件、`tb_kanban_sync_v1` localStorage 变化和页面重新可见时刷新；`GET /notes/quick` 提供快捷语音速记页（`templates/quick-note.html` + `static/quick-note.js`），复用 `TBASR` 的 live 模式并新增 `autoStop`（说完一句停顿即自动停止），自动调用现有新建笔记接口保存，PWA 清单含 `/notes/quick` 快捷方式 |
 | `notes_analysis.py` | 笔记分析业务层：服务端先算确定性统计，再按重要程度挑正文（月按周汇总）交给模型；按标签 / 关键词从更早记录中挑关联候选；输出含做得好的地方、不足、怎么改进、下一步计划和历史关联；支持当天未结束的阶段性分析（`partial` / `as_of`）；发送前遮挡明显的密钥 / 密码、手机号、证件号和邮箱；结果做 JSON 校验 / 降级，按 `input_hash`（当前 + 历史候选）缓存在 `note_analyses`，生成次数记 `note_analysis_usage`；图片只统计数量，不读取内容 |
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
@@ -93,11 +93,11 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `storage.py` | 全站 SQLite 存储入口 |
 | `auth.py` | 账号、密码哈希、签名会话和访问控制 |
 | `model_config.py` | 文本模型服务商注册表与全局选择，以及火山语音、第三方 Key 配置 |
-| `model_settings.py` | 首页全站文本模型切换接口；选择写 `data/llm.json`，Key 不经过页面 |
+| `model_settings.py` | 全站文本模型切换接口（联网搜索页「知识库」开关旁的下拉与知识库提问区共用）；选择写 `data/llm.json`，Key 不经过页面 |
 | `quick_ai.py` | 全站 AI 助手的多轮对话、划词问答、复盘 / 训练 / 计划场景与长期记忆接口 |
 | `ai_memory.py` | 跨会话长期记忆：中文二元组检索、按相关度 + 新近度挑选、手动「记住」解析、后台自动提取；只依赖 `storage` / `model_config` |
 | `activity_digest.py` | 把当前账号最近 7 / 14 / 30 天的足迹和历史记录压成复盘摘要；只读、限长、不碰完整 payload |
-| `web_search.py` | 联网搜索聊天页：会话 CRUD（`ws_sessions` / `ws_messages`）+ `/web-search/api/chat` 三态 SSE（只聊 / 只搜 / 边聊边搜）、IQS 联网检索与 RedFox 视频热点、文档解析与图片 OCR 附件、来源总结；旧的 `/api/search`、`/api/followup`、`/api/records` 保留兼容 |
+| `web_search.py` | 联网搜索聊天页：会话 CRUD（`ws_sessions` / `ws_messages`）+ `/web-search/api/chat` 多态 SSE（聊天 / 搜索 / 知识库可单开或组合，另有互斥的 `use_redfox`）、IQS 联网检索与 RedFox 视频热点、RedFox 库 14 平台内容匹配（`redfox_library.py`，`kind='redfox'` 来源，`RF:` 账本前缀与独立预算缓存）、文档解析与图片 OCR 附件、来源总结；「知识库」模式通过函数调用复用 `voice_data` 只读工具（失败时本地关键词兜底），把笔记 / 任务 / 历史 / 记忆 / 知识库 / 活动摘要转成 `kind='toolbox'` 来源并与联网来源统一编号；旧的 `/api/search`、`/api/followup`、`/api/records` 保留兼容 |
 | `voice_nav.py` | 全站语音打开工具；前端公共件为 `static/voice-nav.js` |
 | `awareness.py` | 使用足迹、通知待办和本周觉察 |
 | `home_cats.py` | 首页工具分类和归属 |
@@ -118,7 +118,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/quick-ai.js` | AI 助手：常驻入口（✦ 圆球）与划词浮标只在首页显示，其他页面保留 `TBQuickAI.open()` 接口；多轮对话、自由 / 复盘 / 训练 / 计划场景、会话历史、长期记忆面板 |
 | `static/fish-mascot.js` | 大肥鱼精灵（目前全站暂时隐藏，`HIDDEN_EVERYWHERE = true`）：恢复后提供 PNG 三视图、呼吸/眨眼/眼神跟随、点击弹出动作面板（吐泡泡/贴贴/转圈圈/睡觉觉/喷水，纯 CSS 粒子）、右键弹出菜单「隐藏大肥鱼」（本次页面隐藏，刷新后回来）；可拖动到任意位置并用 localStorage 记住，双击复位，落点避开 AI 入口 |
 | `static/video-hub.js` | 视频制作合并页页签切换：`vgen` / `tools` / `animation`，iframe 懒加载（`/video-tools?embed=1`、`/animation?embed=1`），把 `from` / `auto` / `r` 透传给动画 iframe，地址栏同步 `?tab=` |
-| `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 + 搜索双开关（默认只开聊天）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
+| `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 / 搜索 / 知识库 / RedFox库四个单选模式按钮（默认选聊天，点哪个切哪个，同一时间只生效一个；RedFox库位于模型切换旁）、全站文本模型切换（位于「知识库」按钮旁，调 `/api/model/*`，切换后下一次提问即生效）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位（工具箱来源单独标色与「查看原页面」）、模式标签、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
 | `static/media.js` | 影音库交互：目录 / 搜索 / 收藏 / 最近、音频续播与视频弹窗、进度保存 |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
@@ -341,7 +341,7 @@ OpenList 的 token 在进程内按 `URL + 账号 + 密码` 缓存，上游返回
 ### 3.9 全局文本模型切换
 
 ```text
-首页搜索框旁的下拉
+联网搜索页「知识库」开关旁的下拉（知识库页提问区同款）
   -> GET /api/model/state
        model_config.llm_state()：当前 provider + model、各服务商是否配好 Key / base
        Key 内容不返回，只返回变量名
@@ -358,7 +358,7 @@ OpenList 的 token 在进程内按 `URL + 账号 + 密码` 缓存，上游返回
 
 影响范围：只有调用 `model_config.llm_*` 的文本工具会跟着切；文生图（`ARK_*`）、朗读/语音识别（`VOLC_*`）、OCR、联网搜索（`IQS`）各自独立。`POST /api/model/test` 用当前选择发一句最短请求，只验证 Key / 地址，不写历史记录。
 
-Key 永远在服务端环境变量里；首页只改 `provider + model`，不接收也不回传 Key。
+Key 永远在服务端环境变量里；页面只改 `provider + model`，不接收也不回传 Key。
 
 ### 3.10 视频小工具任务队列
 

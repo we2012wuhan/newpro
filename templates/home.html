@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>我的工具箱</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="manifest" href="/static/pwa/manifest.webmanifest">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
 <script src="/static/theme.js"></script>
@@ -144,65 +145,9 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 #toolSearch::placeholder{color:#71809f}
 .search-row{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
 .search-row .search-box{flex:1 1 0;min-width:170px;width:auto}
-/* 首页：全站文本模型切换 */
-.model-switch{position:relative;flex:0 0 auto}
-.model-btn{display:inline-flex;align-items:center;gap:6px;min-height:48px;max-width:180px;padding:0 10px;
-  border-radius:14px;border:1px solid var(--line);background:var(--tb-card);color:var(--text);
-  font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap;
-  transition:border-color .2s,background .2s,box-shadow .2s}
-.model-btn:hover{border-color:rgba(109,124,255,.6);background:var(--tb-hover)}
-.model-btn[aria-expanded="true"]{border-color:rgba(109,124,255,.7);box-shadow:0 0 0 3px rgba(109,124,255,.14)}
-.model-btn:disabled{opacity:.6;cursor:default}
-.model-dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;flex:none;
-  box-shadow:0 0 0 3px rgba(61,220,151,.16)}
-.model-dot.off{background:#e0575f;box-shadow:0 0 0 3px rgba(224,87,95,.16)}
-.model-cur{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.model-caret{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;
-  transition:transform .2s}
-.model-btn[aria-expanded="true"] .model-caret{transform:rotate(180deg)}
-.model-pop{position:absolute;z-index:80;top:calc(100% + 8px);left:0;width:min(370px,calc(100vw - 40px));
-  padding:12px;border-radius:16px;border:1px solid var(--tb-line);background:var(--tb-card);
-  box-shadow:0 24px 60px -20px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:10px}
-.model-pop[hidden]{display:none}
-.model-pop-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px}
-.model-pop-head b{font-weight:600}
-.model-test{min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--tb-line);
-  background:transparent;color:var(--tb-muted);font:inherit;font-size:11.5px;cursor:pointer}
-.model-test:hover{border-color:rgba(45,212,191,.55);color:#14b8a6}
-.model-test:disabled{opacity:.5;cursor:default}
-.model-list{display:flex;flex-direction:column;gap:8px;max-height:48vh;overflow:auto}
-.model-group{display:flex;flex-direction:column;gap:5px}
-.model-group + .model-group{padding-top:8px;border-top:1px dashed var(--tb-line)}
-.model-group-name{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--tb-muted);letter-spacing:.04em}
-.model-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;
-  padding:6px 10px;border-radius:10px;border:1px solid transparent;background:transparent;
-  color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
-.model-opt:hover{border-color:rgba(109,124,255,.5);background:var(--tb-hover)}
-.model-opt.on{border-color:rgba(109,124,255,.65);background:rgba(109,124,255,.12)}
-.model-opt:disabled{opacity:.45;cursor:not-allowed}
-.mo-main{min-width:0;display:flex;flex-direction:column;gap:1px}
-.mo-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mo-id{font-size:11px;color:var(--tb-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mo-tag{flex:none;font-size:10.5px;color:var(--tb-muted);border:1px solid var(--tb-line);
-  padding:2px 7px;border-radius:999px}
-.model-hint{font-size:11px;line-height:1.6;color:var(--tb-muted);padding:0 10px 2px}
-.model-custom{display:flex;gap:6px}
-.model-custom input{flex:1;min-width:0;padding:9px 10px;border-radius:10px;border:1px solid var(--line);
-  background:var(--tb-card);color:var(--text);font:inherit;font-size:12.5px;outline:none}
-.model-custom input:focus{border-color:rgba(109,124,255,.65)}
-.model-custom button{flex:none;padding:0 12px;border-radius:10px;border:1px solid rgba(109,124,255,.55);
-  background:rgba(109,124,255,.16);color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}
-.model-custom button:disabled{opacity:.5;cursor:default}
-.model-scope{margin:0;padding-top:8px;border-top:1px dashed var(--tb-line);
-  font-size:11.5px;line-height:1.7;color:var(--tb-muted)}
-.model-msg{font-size:12px;min-height:1em;color:var(--tb-muted);word-break:break-word}
-.model-msg.err{color:#e0575f}
-.model-msg.ok{color:#2fbf87}
 @media(max-width:760px){
   .hero{flex-direction:column;align-items:stretch}
   .search-col{max-width:none;width:100%;margin-left:0}
-  .model-pop{position:fixed;left:16px;right:16px;bottom:16px;top:auto;width:auto}
-  .model-list{max-height:40vh}
 }
 .voice-btn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
   width:48px;min-height:48px;padding:0;border-radius:14px;border:1px solid var(--line);
@@ -346,6 +291,10 @@ body.is-dragging .tool:not(.dragging){transition:none}
 .abtn:hover{background:var(--tb-hover);color:var(--tb-ink)}
 .abtn.danger:hover{color:var(--c-fda4af);border-color:rgba(251,113,133,.45);background:rgba(251,113,133,.12)}
 .abtn.primary{color:#08101f;font-weight:700;border-color:transparent;background:linear-gradient(135deg,#818cf8,#5eead4)}
+.abtn.quick-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap;
+  color:var(--tb-ink);border-color:rgba(109,124,255,.45);background:var(--tb-hover)}
+.abtn.quick-link:hover{color:#6d7cff;border-color:rgba(109,124,255,.75);background:var(--tb-hover)}
+.abtn.quick-link svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .pwbox{margin-bottom:26px;padding:18px 20px;border-radius:16px;border:1px solid var(--line);
   background:linear-gradient(180deg,var(--tb-card),var(--tb-card-2))}
 .pwgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -479,6 +428,10 @@ body.is-dragging .tool:not(.dragging){transition:none}
   <div class="acct">
     <!--USER_CHIP-->
     <div class="acct-right">
+      <a class="abtn quick-link" id="quickNoteBtn" href="/notes/quick" title="打开语音速记页，说一句自动存进每日笔记">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/><path d="M8 21h8"/></svg>
+        <span>速记</span>
+      </a>
       <span class="tb-mount"></span>
       <button class="notice-btn" id="toolNotice" type="button" aria-label="通知" title="通知">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -506,31 +459,6 @@ body.is-dragging .tool:not(.dragging){transition:none}
   <div class="hero">
     <div class="brand">
       <div class="mark">🧰</div>
-      <div class="model-switch" id="modelSwitch">
-          <button class="model-btn" id="modelBtn" type="button" aria-haspopup="true"
-                  aria-expanded="false" title="切换全站文本模型">
-            <span class="model-dot" id="modelDot"></span>
-            <span class="model-cur" id="modelCur">模型加载中…</span>
-            <svg class="model-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M6 9l6 6 6-6"></path>
-            </svg>
-          </button>
-          <div class="model-pop" id="modelPop" hidden>
-            <div class="model-pop-head">
-              <b>全站文本模型</b>
-              <button class="model-test" id="modelTest" type="button">测试连接</button>
-            </div>
-            <div class="model-list" id="modelList"></div>
-            <div class="model-custom">
-              <input id="modelCustom" type="text" name="model-id" autocomplete="off"
-                     autocapitalize="off" autocorrect="off" spellcheck="false"
-                     placeholder="给当前服务商手动输入模型 ID">
-              <button id="modelApply" type="button">应用</button>
-            </div>
-            <p class="model-scope">切换后，所有调用 model_config 的文本工具（对话、分析、复盘等）一起生效；文生图（ARK_*）、朗读与语音识别（VOLC_*）、OCR、联网搜索（IQS）是各自独立的配置，不受影响。</p>
-            <div class="model-msg" id="modelMsg"></div>
-          </div>
-      </div>
     </div>
     <div class="search-col">
       <div class="search-row">
@@ -1791,209 +1719,6 @@ if(document.readyState === 'loading'){
   } else {
     load();
   }
-})();
-</script>
-<script>
-/* 首页：全站文本模型切换（选择存在服务端 data/llm.json） */
-(function(){
-'use strict';
-
-var root = document.getElementById('modelSwitch');
-if(!root){ return; }
-
-var btn    = document.getElementById('modelBtn');
-var pop    = document.getElementById('modelPop');
-var curEl  = document.getElementById('modelCur');
-var dotEl  = document.getElementById('modelDot');
-var listEl = document.getElementById('modelList');
-var input  = document.getElementById('modelCustom');
-var apply  = document.getElementById('modelApply');
-var testBtn= document.getElementById('modelTest');
-var msgEl  = document.getElementById('modelMsg');
-
-var state = null;
-var busy = false;
-// 浏览器会把保存过的登录名自动填进页面里的文本框（之前就填进了 admin）。
-// 只有用户自己敲键或粘贴过才算数，否则打开下拉时清空。
-var customTouched = false;
-
-function setMsg(text, kind){
-  msgEl.textContent = text || '';
-  msgEl.className = 'model-msg' + (kind ? ' ' + kind : '');
-}
-
-function setBusy(on){
-  busy = !!on;
-  btn.disabled = busy;
-  apply.disabled = busy;
-  testBtn.disabled = busy;
-}
-
-function close(){
-  pop.setAttribute('hidden', '');
-  btn.setAttribute('aria-expanded', 'false');
-}
-
-function open(){
-  if(!pop.hasAttribute('hidden')){ close(); return; }
-  if(!customTouched){ input.value = ''; }
-  pop.removeAttribute('hidden');
-  btn.setAttribute('aria-expanded', 'true');
-  if(!state){ load(); }
-}
-
-function request(method, url, body){
-  return fetch(url, {
-    method: method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined
-  }).then(function(r){
-    return r.json().catch(function(){ return null; }).then(function(d){
-      if(!r.ok || !d || d.ok === false){
-        throw new Error((d && (d.error || d.detail)) || ('请求失败（' + r.status + '）'));
-      }
-      return d;
-    });
-  });
-}
-
-function paint(){
-  if(!state){
-    curEl.textContent = '模型不可用';
-    dotEl.classList.add('off');
-    return;
-  }
-  curEl.textContent = state.model || '选择模型';
-  dotEl.classList.toggle('off', !state.ready);
-  btn.title = '切换全站文本模型；当前：' + (state.provider_label || state.provider) +
-              ' / ' + state.model;
-}
-
-function option(p, m){
-  var b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'model-opt' + (p.id === state.provider && m.id === state.model ? ' on' : '');
-  b.disabled = !p.ready;
-  b.setAttribute('aria-pressed', b.classList.contains('on') ? 'true' : 'false');
-
-  var main = document.createElement('span');
-  main.className = 'mo-main';
-  var name = document.createElement('span');
-  name.className = 'mo-name';
-  name.textContent = m.label || m.id;
-  var id = document.createElement('span');
-  id.className = 'mo-id';
-  id.textContent = m.id;
-  main.appendChild(name);
-  main.appendChild(id);
-  b.appendChild(main);
-
-  if(m.note){
-    var tag = document.createElement('span');
-    tag.className = 'mo-tag';
-    tag.textContent = m.note;
-    b.appendChild(tag);
-  }
-  b.addEventListener('click', function(){ choose(p.id, m.id); });
-  return b;
-}
-
-function render(){
-  listEl.textContent = '';
-  if(!state){ return; }
-  (state.providers || []).forEach(function(p){
-    // 已经配好 Key、但没有配任何模型的服务商不占位置（比如中转没设 OPENAI_MODEL）。
-    if(p.ready && !(p.models || []).length){ return; }
-    var group = document.createElement('div');
-    group.className = 'model-group';
-
-    var head = document.createElement('div');
-    head.className = 'model-group-name';
-    var label = document.createElement('span');
-    label.textContent = p.label;
-    head.appendChild(label);
-    if(!p.ready){
-      var tag = document.createElement('span');
-      tag.className = 'mo-tag';
-      tag.textContent = '未配置';
-      head.appendChild(tag);
-    }
-    group.appendChild(head);
-
-    (p.models || []).forEach(function(m){ group.appendChild(option(p, m)); });
-
-    if(!p.ready){
-      var hint = document.createElement('div');
-      hint.className = 'model-hint';
-      hint.textContent = '去 .env 填 ' + p.hint;
-      group.appendChild(hint);
-    }
-    listEl.appendChild(group);
-  });
-}
-
-function load(){
-  setBusy(true);
-  setMsg('读取配置…');
-  request('GET', '/api/model/state').then(function(d){
-    state = d;
-    paint();
-    render();
-    setMsg('');
-  }).catch(function(e){
-    curEl.textContent = '模型读取失败';
-    dotEl.classList.add('off');
-    setMsg(e.message || '读取失败', 'err');
-  }).then(function(){ setBusy(false); });
-}
-
-function choose(provider, model){
-  if(busy){ return; }
-  setBusy(true);
-  setMsg('切换中…');
-  request('POST', '/api/model/select', { provider: provider, model: model })
-    .then(function(d){
-      state = d;
-      paint();
-      render();
-      setMsg('');
-      close();
-    })
-    .catch(function(e){ setMsg(e.message || '切换失败', 'err'); })
-    .then(function(){ setBusy(false); });
-}
-
-btn.addEventListener('click', open);
-apply.addEventListener('click', function(){
-  var value = String(input.value || '').trim();
-  if(!value){ setMsg('先填模型 ID', 'err'); return; }
-  if(!state){ return; }
-  choose(state.provider, value);
-});
-input.addEventListener('keydown', function(e){
-  customTouched = true;
-  if(e.key === 'Enter'){ e.preventDefault(); apply.click(); }
-});
-input.addEventListener('paste', function(){ customTouched = true; });
-testBtn.addEventListener('click', function(){
-  if(busy){ return; }
-  setBusy(true);
-  setMsg('测试中…');
-  request('POST', '/api/model/test')
-    .then(function(d){
-      setMsg('连接正常 · ' + d.ms + 'ms' + (d.reply ? ' · ' + d.reply : ''), 'ok');
-    })
-    .catch(function(e){ setMsg(e.message || '测试失败', 'err'); })
-    .then(function(){ setBusy(false); });
-});
-document.addEventListener('click', function(e){
-  if(!root.contains(e.target)){ close(); }
-});
-document.addEventListener('keydown', function(e){
-  if(e.key === 'Escape'){ close(); }
-});
-
-load();
 })();
 </script>
 </body>

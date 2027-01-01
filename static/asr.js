@@ -23,7 +23,8 @@
          input: document.getElementById('say'),   // 文字填这儿，也可以不给
          onError: function (msg) { toast(msg); },  // 出错时的唯一出口
          maxSeconds: 60,                           // 保险丝：录太久自动停
-         live: true                                // 边说边出字（不加就是录完再转）
+         live: true,                               // 边说边出字（不加就是录完再转）
+         autoStop: true                            // live 模式下说完一句（停顿）就自动停
        });
 
    对外 API：
@@ -345,8 +346,9 @@
         }
         liveLastSpeech = end;
       } else if (liveSegStart >= 0 && end - liveLastSpeech >= quiet) {
-        liveCut(liveSegStart, Math.min(liveLen, liveLastSpeech + tail));
+        var done = liveCut(liveSegStart, Math.min(liveLen, liveLastSpeech + tail));
         liveSegStart = -1;
+        if (done && opts.autoStop) { stop(); return; }
       }
       if (liveSegStart >= 0 && liveScan - liveSegStart >= cap) {
         // 一口气说太久，在最近 1.5 秒里找最安静的一点切，少把一个词切两半；
@@ -372,10 +374,10 @@
   }
 
   function liveCut(from, to) {
-    if (!liveRate || to <= from) { return; }
+    if (!liveRate || to <= from) { return false; }
     if (to - from < liveRate * LIVE.minSeg) {
       if (to > liveFloor) { liveFloor = to; }
-      return;
+      return false;
     }
     var seg = new Float32Array(to - from);
     seg.set(liveBuf.subarray(from, to));
@@ -383,6 +385,7 @@
     liveTried += 1;
     liveQueue.push(resampleLive(seg, liveRate));
     pumpLive();
+    return true;
   }
 
   /* OfflineAudioContext 不可用时的兜底：线性插值重采样到 16k（识别接口按 16k 收） */

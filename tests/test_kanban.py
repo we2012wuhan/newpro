@@ -119,13 +119,13 @@ class PageTest(_EnvCase):
         client = TestClient(app)
         html = client.get('/kanban').text
         for part in ('id="fTitleMic"', 'class="mic"', 'aria-label="语音输入标题"',
-                     '/static/asr.js?v=3', '/static/kanban.js?v=11',
+                     '/static/asr.js?v=3', '/static/kanban.js?v=12',
                      '.title-row{', '.mic.rec{', '.mholiday{',
                      '.mcell.is-holiday .mnum{'):
             self.assertIn(part, html, part)
         # asr.js 必须先于 kanban.js 执行，页面初始化时才能绑定标题麦克风
         self.assertLess(html.index('/static/asr.js?v=3'),
-                        html.index('/static/kanban.js?v=11'))
+                        html.index('/static/kanban.js?v=12'))
         with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
             js = fh.read()
         for marker in (
@@ -152,7 +152,7 @@ class PageTest(_EnvCase):
         html = client.get('/kanban').text
         for part in ('.task.p-p0', '.task.p-p3', '.chip.pri-p0', '.chip.pri-p3',
                      '.chip.diff-easy', '.chip.diff-medium', '.chip.diff-hard',
-                     '/static/kanban.js?v=11',
+                     '/static/kanban.js?v=12',
                      '.mcell.heat-1', '.mtask.p-p0', '日视图', '月视图',
                      '.mtask.has-cat', '.task.has-cat', '.chip.cat-chip',
                      '.legend-stats', '.legend-stat.done', '.legend-stat.todo'):
@@ -211,6 +211,27 @@ class PageTest(_EnvCase):
         self.assertIn("? 'month' : 'day'", block)
         # 不把视图偏好写进 localStorage，避免下次进来不再是日视图
         self.assertNotIn('tb_kanban_view', js)
+
+    def test_task_deeplink_flashes_card(self):
+        app = FastAPI()
+        app.include_router(kanban.router)
+        client = TestClient(app)
+        html = client.get('/kanban').text
+        self.assertIn('.task.is-flash{', html)
+        self.assertIn('@keyframes taskFlash{', html)
+        with open(os.path.join(_BASE, 'static', 'kanban.js'), encoding='utf-8') as fh:
+            js = fh.read()
+        for marker in (
+            'function initialTaskId()',
+            "get('task') || ''",
+            'var highlightTaskId = initialTaskId();',
+            "url.searchParams.delete('task');",
+            'function flashTask()',
+            "board.querySelector('.task[data-id=\"' + id + '\"]')",
+            "card.classList.add('is-flash');",
+            'card.scrollIntoView({ behavior:',
+        ):
+            self.assertIn(marker, js, marker)
 
 
 class HolidayTest(unittest.TestCase):

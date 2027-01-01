@@ -224,6 +224,11 @@ h1 .stat{font-size:12.5px;font-weight:400;color:var(--muted);letter-spacing:0}
 .task.p-p2{border-left-color:var(--p2)}
 .task.p-p3{border-left-color:var(--p3)}
 .task.has-cat{border-left-color:var(--cat-c)}
+.task.is-flash{animation:taskFlash 1.6s ease-out 2}
+@keyframes taskFlash{
+  0%,100%{box-shadow:none}
+  30%{box-shadow:0 0 0 3px var(--acc-l),0 0 0 1px var(--acc-line)}
+}
 .task h3{font-size:14.5px;font-weight:600;line-height:1.5;color:var(--ink);
   margin:0;word-break:break-word}
 .task.is-done h3{text-decoration:line-through;color:var(--muted);font-weight:500}
@@ -356,6 +361,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important}
+  .task.is-flash{animation:none;box-shadow:0 0 0 2px var(--acc-line)}
 }
 </style>
 <script src="/static/quick-ai.js?v=3" defer></script>
@@ -468,7 +474,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--acc-line);
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/asr.js?v=3" defer></script>
-<script src="/static/kanban.js?v=11" defer></script>
+<script src="/static/kanban.js?v=12" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>

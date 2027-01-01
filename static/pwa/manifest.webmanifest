@@ -10,6 +10,21 @@
   "orientation": "any",
   "background_color": "#0d1020",
   "theme_color": "#6d7cff",
+  "shortcuts": [
+    {
+      "name": "语音速记",
+      "short_name": "速记",
+      "description": "打开麦克风说一句话，自动存进今天的每日笔记",
+      "url": "/notes/quick",
+      "icons": [
+        {
+          "src": "/static/pwa/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
   "icons": [
     {
       "src": "/static/pwa/icon-192.png",

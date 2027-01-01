@@ -1,4 +1,4 @@
-/* 联网搜索：DeepSeek 式聊天页 —— 「聊天」「搜索」两个开关可单开或同时开，
+/* 联网搜索：DeepSeek 式聊天页 —— 「聊天」「搜索」「知识库」三个开关可单开或组合，
    会话与消息存 SQLite（ws_sessions / ws_messages），旧的搜索记录从侧栏回看。 */
 (function () {
   'use strict';
@@ -142,7 +142,8 @@
   var S = {
     mode: 'quick', knowledge: 'general', knowledgeLabel: '综合网络',
     iqs: false, ai: false, videoReady: false, video: false,
-    chatOn: true, searchOn: false,
+    chatOn: true, searchOn: false, kbOn: false,
+    redfoxReady: false, redfoxOn: false,
     busy: false, ctrl: null,
     sessionId: null, legacyId: 0, legacyAt: '',
     messages: [], sessions: [],
@@ -151,8 +152,10 @@
   };
 
   var app = $('app');
+  var mainEl = $('main');
   var sideMask = $('sideMask');
   var sideToggle = $('sideToggle');
+  var sideReopen = $('sideReopen');
   var sideClose = $('sideClose');
   var newChatBtn = $('newChatBtn');
   var sessionList = $('sessionList');
@@ -165,6 +168,8 @@
   var stopBtn = $('stopBtn');
   var chatChip = $('chatChip');
   var searchChip = $('searchChip');
+  var kbChip = $('kbChip');
+  var redfoxChip = $('redfoxChip');
   var searchOpts = $('searchOpts');
   var voiceBtn = $('voiceBtn');
   var fileBtn = $('fileBtn');
@@ -210,6 +215,34 @@
     serviceSignal.title = title || text;
   }
 
+  /* ---------------- 空态：标题与输入框居中 ---------------- */
+  function setEmptyState(empty) {
+    hero.hidden = !empty;
+    if (mainEl) { mainEl.classList.toggle('is-empty', !!empty); }
+  }
+
+  function applySuggestion(text, mode) {
+    if (S.busy) { return; }
+    S.redfoxOn = false;
+    if (mode === 'search' || mode === 'deep') {
+      S.chatOn = false;
+      S.searchOn = true;
+      S.kbOn = false;
+      setMode(mode === 'deep' ? 'deep' : 'quick');
+    } else {
+      S.chatOn = true;
+      S.searchOn = false;
+      S.kbOn = false;
+      setMode('quick');
+    }
+    syncModes();
+    queryEl.value = text || '';
+    autoGrow();
+    syncSendState();
+    queryEl.focus();
+    try { queryEl.setSelectionRange(queryEl.value.length, queryEl.value.length); } catch (e) {}
+  }
+
   /* ---------------- 侧栏开合 ---------------- */
   function isMobile() {
     try { return window.matchMedia('(max-width: 900px)').matches; } catch (e) { return false; }
@@ -228,18 +261,52 @@
     app.classList.toggle('side-off');
   }
   sideToggle.onclick = toggleSide;
+  sideReopen.onclick = toggleSide;
   sideClose.onclick = closeSideOnMobile;
   sideMask.onclick = closeSideOnMobile;
 
-  /* ---------------- 模式开关：聊天 / 搜索，可同时开 ---------------- */
+  /* ---------------- 模式开关：聊天 / 搜索 / 知识库 / RedFox库，单选 ---------------- */
+  function pickMode(name) {
+    if (S.busy) { return; }
+    if (name === 'redfox' && !S.redfoxOn && !S.redfoxReady) {
+      toast('服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用', true);
+      return;
+    }
+    S.chatOn = name === 'chat';
+    S.searchOn = name === 'search';
+    S.kbOn = name === 'kb';
+    S.redfoxOn = name === 'redfox';
+    syncModes();
+    syncSendState();
+  }
+
   function syncModes() {
     chatChip.classList.toggle('on', S.chatOn);
     chatChip.setAttribute('aria-pressed', S.chatOn ? 'true' : 'false');
     searchChip.classList.toggle('on', S.searchOn);
     searchChip.setAttribute('aria-pressed', S.searchOn ? 'true' : 'false');
+    if (kbChip) {
+      kbChip.classList.toggle('on', S.kbOn);
+      kbChip.setAttribute('aria-pressed', S.kbOn ? 'true' : 'false');
+    }
+    if (redfoxChip) {
+      redfoxChip.classList.toggle('on', S.redfoxOn);
+      redfoxChip.setAttribute('aria-pressed', S.redfoxOn ? 'true' : 'false');
+      redfoxChip.disabled = !!S.busy || (!S.redfoxReady && !S.redfoxOn);
+      redfoxChip.title = S.redfoxReady
+        ? '只在 RedFox 库里匹配 14 个内容平台的结果并回答；四个模式单选，点了别的会切换过去'
+        : '服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用';
+    }
+    // 四个模式按钮单选：只禁用正在忙碌时的按钮，其它模式随时可点切换
+    chatChip.disabled = !!S.busy;
+    searchChip.disabled = !!S.busy;
+    if (kbChip) { kbChip.disabled = !!S.busy; }
+    if (fileBtn) { fileBtn.disabled = !!S.busy || !!S.uploading || S.redfoxOn; }
     searchOpts.hidden = !S.searchOn;
-    if (S.chatOn && S.searchOn) {
-      queryEl.placeholder = '边聊天边搜资料…（Enter 发送，Shift + Enter 换行）';
+    if (S.redfoxOn) {
+      queryEl.placeholder = '在 RedFox 库里匹配内容并回答…（Enter 发送）';
+    } else if (S.kbOn) {
+      queryEl.placeholder = '问问工具箱里的笔记、任务和文档（Enter 发送）';
     } else if (S.searchOn) {
       queryEl.placeholder = '想搜什么？先联网找资料再回答（Enter 发送）';
     } else {
@@ -248,22 +315,14 @@
     syncVideoUI();
   }
 
-  chatChip.onclick = function () {
-    if (S.chatOn && !S.searchOn) {
-      toast('至少保留「聊天」或「搜索」中的一种', true);
-      return;
-    }
-    S.chatOn = !S.chatOn;
-    syncModes();
-  };
-  searchChip.onclick = function () {
-    if (S.searchOn && !S.chatOn) {
-      toast('至少保留「聊天」或「搜索」中的一种', true);
-      return;
-    }
-    S.searchOn = !S.searchOn;
-    syncModes();
-  };
+  chatChip.onclick = function () { pickMode('chat'); };
+  searchChip.onclick = function () { pickMode('search'); };
+  if (kbChip) {
+    kbChip.onclick = function () { pickMode('kb'); };
+  }
+  if (redfoxChip) {
+    redfoxChip.onclick = function () { pickMode('redfox'); };
+  }
 
   function selectedVideoPlatforms() {
     if (!videoPlatforms) { return []; }
@@ -302,7 +361,7 @@
   /* ---------------- 输入区 / 发送按钮状态 ---------------- */
   function autoGrow() {
     queryEl.style.height = 'auto';
-    queryEl.style.height = Math.min(170, Math.max(46, queryEl.scrollHeight)) + 'px';
+    queryEl.style.height = Math.min(190, Math.max(64, queryEl.scrollHeight)) + 'px';
   }
 
   function syncSendState() {
@@ -326,7 +385,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
       b.disabled = !!on;
     });
-    syncVideoUI();
+    syncModes();
     syncSendState();
   }
 
@@ -489,7 +548,7 @@
     var grid = el('div', 'msg-src-grid');
     sources.forEach(function (item, i) {
       var rank = Number(item.rank || (i + 1));
-      var card = el('article', 'source');
+      var card = el('article', 'source' + (item.kind === 'toolbox' ? ' toolbox' : ''));
       card.setAttribute('data-rank', String(rank));
       var top = el('div', 'source-top');
       top.appendChild(el('span', 'source-rank', '[' + rank + ']'));
@@ -502,7 +561,7 @@
       if (metaBits.length) { card.appendChild(el('div', 'source-meta', metaBits.join(' · '))); }
       var text = item.snippet || item.summary || item.main_text || '';
       if (text) { card.appendChild(el('div', 'source-text', text)); }
-      if (item.kind === 'video' && item.metrics) {
+      if ((item.kind === 'video' || item.kind === 'redfox') && item.metrics) {
         var bits = [];
         [['likes', '赞'], ['collects', '藏'], ['comments', '评'],
           ['shares', '转'], ['views', '播放']].forEach(function (pair) {
@@ -512,13 +571,14 @@
         if (bits.length) { card.appendChild(el('div', 'source-hot', bits.join(' · '))); }
       }
       if (item.url) {
-        var link = el('a', 'source-link', '打开原文');
+        var link = el('a', 'source-link', item.kind === 'toolbox' ? '查看原页面' : '打开原文');
         link.href = String(item.url);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         card.appendChild(link);
       } else {
-        card.appendChild(el('span', 'source-link source-local', '已作为本次资料'));
+        card.appendChild(el('span', 'source-link source-local',
+          item.kind === 'toolbox' ? '来自工具箱数据' : '已作为本次资料'));
       }
       grid.appendChild(card);
     });
@@ -578,6 +638,20 @@
     fillSources(sourcesEl, (msg.meta && msg.meta.sources) || []);
   }
 
+  function modeTag(meta) {
+    meta = meta || {};
+    if (meta.useRedfox) { return 'RedFox 库'; }
+    var useChat = meta.useChat !== false;
+    var useSearch = !!meta.useSearch;
+    var useKb = !!meta.useKb;
+    var parts = [];
+    if (useChat) { parts.push('聊天'); }
+    if (useKb) { parts.push('知识库'); }
+    if (useSearch) { parts.push('搜索'); }
+    if (!parts.length) { parts.push('聊天'); }
+    return parts.join(' + ');
+  }
+
   function buildMessage(msg) {
     var isUser = msg.role === 'user';
     var row = el('div', 'msg ' + (isUser ? 'user' : 'bot'));
@@ -624,10 +698,7 @@
       }
     });
     acts.appendChild(speakBtn);
-    var useSearchTag = !!(msg.meta && msg.meta.useSearch);
-    var useChatTag = msg.meta ? msg.meta.useChat !== false : true;
-    acts.appendChild(el('span', 'msg-tag',
-      useSearchTag ? (useChatTag ? '聊天 + 搜索' : '搜索') : '聊天'));
+    acts.appendChild(el('span', 'msg-tag', modeTag(msg.meta)));
     row.appendChild(acts);
     fillAssistant(row, msg);
     return row;
@@ -636,7 +707,7 @@
   function renderMessages() {
     msgsEl.textContent = '';
     var hasContent = S.messages.length > 0 || !!S.legacyId;
-    hero.hidden = hasContent;
+    setEmptyState(!hasContent);
     if (S.legacyId) {
       msgsEl.appendChild(el('div', 'legacy-note',
         '历史搜索记录' + (S.legacyAt ? ' · ' + S.legacyAt : '') +
@@ -769,6 +840,10 @@
   function uploadFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) { return; }
+    if (S.redfoxOn) {
+      uploadMessage('RedFox 库模式不使用附件，切换到别的模式再上传。', true);
+      return;
+    }
     if (S.busy) {
       uploadMessage('先等当前回答结束，再添加附件。', true);
       return;
@@ -979,22 +1054,26 @@
       notice('消息太长了，控制在 2000 个字以内。', true);
       return;
     }
-    if (!S.chatOn && !S.searchOn) {
-      notice('至少选择「聊天」或「搜索」中的一种。', true);
+    var useRedfox = S.redfoxOn;
+    if (!useRedfox && !S.chatOn && !S.searchOn && !S.kbOn) {
+      notice('至少选择「聊天」「搜索」「知识库」或「RedFox库」中的一种。', true);
       return;
     }
     notice('', false);
     uploadMessage('', false);
 
-    var useChat = S.chatOn;
-    var useSearch = S.searchOn;
-    var attached = S.attachments.slice();
+    var useChat = useRedfox ? false : S.chatOn;
+    var useSearch = useRedfox ? false : S.searchOn;
+    var useKb = useRedfox ? false : S.kbOn;
+    var attached = useRedfox ? [] : S.attachments.slice();
     var platforms = useSearch ? selectedVideoPlatforms() : [];
     var payload = {
       session_id: S.sessionId || 0,
       message: text,
       use_chat: useChat,
       use_search: useSearch,
+      use_kb: useKb,
+      use_redfox: useRedfox,
       mode: S.mode,
       time_range: 'NoLimit',
       knowledge: S.knowledge,
@@ -1012,20 +1091,26 @@
     var userMsg = {
       id: 0, role: 'user', content: text,
       meta: {
-        useChat: useChat, useSearch: useSearch,
+        useChat: useChat, useSearch: useSearch, useKb: useKb, useRedfox: useRedfox,
         attachments: attached.map(function (a) { return { name: a.name || '附件' }; })
       },
       createdAt: ''
     };
+    var initialPhase = useRedfox
+      ? '正在 RedFox 库里匹配内容…'
+      : useKb
+        ? (useSearch ? '正在检索工具箱资料并联网搜索…' : '正在检索工具箱资料…')
+        : (useSearch ? '正在联网检索资料…' : '正在思考…');
     var botMsg = {
       id: 0, role: 'assistant', content: '',
-      meta: { useChat: useChat, useSearch: useSearch, sources: [] },
-      _phase: useSearch ? '正在联网检索资料…' : '正在思考…',
+      meta: { useChat: useChat, useSearch: useSearch, useKb: useKb,
+              useRedfox: useRedfox, sources: [] },
+      _phase: initialPhase,
       createdAt: ''
     };
     S.messages.push(userMsg);
     S.messages.push(botMsg);
-    hero.hidden = true;
+    setEmptyState(false);
     msgsEl.appendChild(buildMessage(userMsg));
     var botRow = buildMessage(botMsg);
     msgsEl.appendChild(botRow);
@@ -1086,21 +1171,22 @@
     document.addEventListener('paste', handlePaste);
 
     if (window.TBASR) {
+      // 边说边出字：live 模式每说完一句就把文字追加进输入框，不用等整段录完
       window.TBASR.bind(voiceBtn, {
-        onText: function (text) {
-          var current = queryEl.value.trim();
-          queryEl.value = (current ? current + '\n' : '') + String(text || '').trim();
-          autoGrow();
-          syncSendState();
-          queryEl.focus();
-        },
+        onText: appendVoiceText,
         onError: function (msg) { notice(msg, true); },
+        live: true,
         maxSeconds: 60
       });
     } else {
       voiceBtn.hidden = true;
     }
 
+    Array.prototype.forEach.call(document.querySelectorAll('#heroSuggest button[data-q]'), function (btn) {
+      btn.addEventListener('click', function () {
+        applySuggestion(btn.getAttribute('data-q') || '', btn.getAttribute('data-mode') || 'chat');
+      });
+    });
     sendBtn.onclick = sendMessage;
     stopBtn.onclick = function () {
       if (S.ctrl) { try { S.ctrl.abort(); } catch (e) {} }
@@ -1114,9 +1200,244 @@
     };
   }
 
+  function appendVoiceText(text) {
+    var chunk = String(text || '').trim();
+    if (!chunk) { return; }
+    var cur = queryEl.value;
+    var sep = '';
+    if (cur && !/\s$/.test(cur) && /[A-Za-z0-9.,!?;:]$/.test(cur) && /^[A-Za-z0-9]/.test(chunk)) {
+      sep = ' ';
+    }
+    queryEl.value = cur + sep + chunk;
+    autoGrow();
+    syncSendState();
+    queryEl.focus();
+    try { queryEl.selectionStart = queryEl.selectionEnd = queryEl.value.length; } catch (e) {}
+  }
+
+  /* ---------------- 全站文本模型切换（位于「知识库」开关旁） ---------------- */
+  function initModelSwitch() {
+    var root = $('modelSwitch');
+    if (!root) { return; }
+    var btn = $('modelBtn');
+    var pop = $('modelPop');
+    var curEl = $('modelCur');
+    var dotEl = $('modelDot');
+    var listEl = $('modelList');
+    var input = $('modelCustom');
+    var apply = $('modelApply');
+    var testBtn = $('modelTest');
+    var msgEl = $('modelMsg');
+    if (!btn || !pop || !curEl || !dotEl || !listEl || !input || !apply ||
+        !testBtn || !msgEl) { return; }
+
+    var state = null;
+    var busy = false;
+    var customTouched = false;
+
+    function setMsg(text, kind) {
+      msgEl.textContent = text || '';
+      msgEl.className = 'model-msg' + (kind ? ' ' + kind : '');
+    }
+
+    function setBusy(on) {
+      busy = !!on;
+      btn.disabled = busy;
+      apply.disabled = busy;
+      testBtn.disabled = busy;
+    }
+
+    function isOpen() { return !pop.hasAttribute('hidden'); }
+
+    function place() {
+      pop.style.left = '0px';
+      var rr = root.getBoundingClientRect();
+      var vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+      var w = pop.offsetWidth || 320;
+      var delta = 0;
+      if (rr.left + w > vw - 12) { delta = (vw - 12) - (rr.left + w); }
+      var minDelta = 12 - rr.left;
+      if (delta < minDelta) { delta = minDelta; }
+      if (delta < 0) { pop.style.left = delta + 'px'; }
+    }
+
+    function close() {
+      pop.setAttribute('hidden', '');
+      btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function open() {
+      if (isOpen()) { close(); return; }
+      if (!customTouched) { input.value = ''; }
+      pop.removeAttribute('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+      place();
+      if (!state) { load(); }
+    }
+
+    function request(method, url, body) {
+      return fetch(url, {
+        method: method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (resp) {
+        return resp.json().catch(function () { return null; }).then(function (data) {
+          if (!resp.ok || !data || data.ok === false) {
+            throw new Error((data && (data.error || data.message || data.detail)) ||
+              ('请求失败（' + resp.status + '）'));
+          }
+          return data;
+        });
+      }, function () {
+        throw new Error('网络连接失败，请稍后再试');
+      });
+    }
+
+    function paint() {
+      if (!state) {
+        curEl.textContent = '模型不可用';
+        dotEl.classList.add('off');
+        return;
+      }
+      curEl.textContent = state.model || '选择模型';
+      dotEl.classList.toggle('off', !state.ready);
+      btn.title = '切换全站文本模型；当前：' + (state.provider_label || state.provider) +
+        ' / ' + state.model;
+    }
+
+    function option(p, m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      var on = p.id === state.provider && m.id === state.model;
+      b.className = 'model-opt' + (on ? ' on' : '');
+      b.disabled = !p.ready;
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var main = document.createElement('span');
+      main.className = 'mo-main';
+      var name = document.createElement('span');
+      name.className = 'mo-name';
+      name.textContent = m.label || m.id;
+      var id = document.createElement('span');
+      id.className = 'mo-id';
+      id.textContent = m.id;
+      main.appendChild(name);
+      main.appendChild(id);
+      b.appendChild(main);
+      if (m.note) {
+        var tag = document.createElement('span');
+        tag.className = 'mo-tag';
+        tag.textContent = m.note;
+        b.appendChild(tag);
+      }
+      b.addEventListener('click', function () { choose(p.id, m.id); });
+      return b;
+    }
+
+    function render() {
+      listEl.textContent = '';
+      if (!state) { return; }
+      (state.providers || []).forEach(function (p) {
+        if (p.ready && !(p.models || []).length) { return; }
+        var group = document.createElement('div');
+        group.className = 'model-group';
+        var head = document.createElement('div');
+        head.className = 'model-group-name';
+        var label = document.createElement('span');
+        label.textContent = p.label;
+        head.appendChild(label);
+        if (!p.ready) {
+          var tag = document.createElement('span');
+          tag.className = 'mo-tag';
+          tag.textContent = '未配置';
+          head.appendChild(tag);
+        }
+        group.appendChild(head);
+        (p.models || []).forEach(function (m) { group.appendChild(option(p, m)); });
+        if (!p.ready) {
+          var hint = document.createElement('div');
+          hint.className = 'model-hint';
+          hint.textContent = '去 .env 填 ' + p.hint;
+          group.appendChild(hint);
+        }
+        listEl.appendChild(group);
+      });
+    }
+
+    function load() {
+      setBusy(true);
+      setMsg('读取配置…');
+      request('GET', '/api/model/state').then(function (d) {
+        state = d;
+        paint();
+        render();
+        setMsg('');
+        if (isOpen()) { place(); }
+      }).catch(function (e) {
+        curEl.textContent = '模型读取失败';
+        dotEl.classList.add('off');
+        setMsg(e.message || '读取失败', 'err');
+      }).then(function () { setBusy(false); });
+    }
+
+    function choose(provider, model) {
+      if (busy) { return; }
+      setBusy(true);
+      setMsg('切换中…');
+      request('POST', '/api/model/select', { provider: provider, model: model })
+        .then(function (d) {
+          state = d;
+          paint();
+          render();
+          setMsg('');
+          close();
+          toast('已切换模型：' + (d.model || model));
+        })
+        .catch(function (e) { setMsg(e.message || '切换失败', 'err'); })
+        .then(function () { setBusy(false); });
+    }
+
+    btn.addEventListener('click', open);
+    apply.addEventListener('click', function () {
+      var value = String(input.value || '').trim();
+      if (!value) { setMsg('先填模型 ID', 'err'); return; }
+      if (!state) { return; }
+      choose(state.provider, value);
+    });
+    input.addEventListener('keydown', function (e) {
+      customTouched = true;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        apply.click();
+      }
+    });
+    input.addEventListener('paste', function () { customTouched = true; });
+    testBtn.addEventListener('click', function () {
+      if (busy) { return; }
+      setBusy(true);
+      setMsg('测试中…');
+      request('POST', '/api/model/test')
+        .then(function (d) {
+          setMsg('连接正常 · ' + d.ms + 'ms' + (d.reply ? ' · ' + d.reply : ''), 'ok');
+        })
+        .catch(function (e) { setMsg(e.message || '测试失败', 'err'); })
+        .then(function () { setBusy(false); });
+    });
+    document.addEventListener('click', function (e) {
+      if (isOpen() && !root.contains(e.target)) { close(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && isOpen()) { close(); }
+    });
+    window.addEventListener('resize', function () {
+      if (isOpen()) { place(); }
+    });
+    load();
+  }
+
   /* ---------------- 启动 ---------------- */
   function init() {
     bind();
+    initModelSwitch();
     setMode('quick');
     setKnowledge('general');
     syncModes();
@@ -1149,6 +1470,7 @@
       S.iqs = !!data.iqs;
       S.ai = !!data.ai;
       S.videoReady = !!(data.video && data.video.ready);
+      S.redfoxReady = !!(data.redfox && data.redfox.ready);
       if (videoToggleWrap) { videoToggleWrap.hidden = !S.videoReady; }
       if (videoToggle && S.videoReady) {
         try {
@@ -1156,6 +1478,7 @@
         } catch (e) { /* 忽略 */ }
       }
       syncVideoUI();
+      syncModes();
       if (!S.ai) {
         if (S.iqs) {
           setServiceState('ready', 'IQS READY', '可以搜索，但总结模型未配置');
