@@ -186,27 +186,38 @@ class QuickNotePageTest(_EnvCase):
         resp = client.get('/notes/quick')
         self.assertEqual(resp.status_code, 200)
         for part in ('<title>语音速记</title>', '<h1>语音速记',
-                     '/static/quick-note.js?v=1', '/static/asr.js?v=3',
+                     '/static/quick-note.js?v=3', '/static/asr.js?v=3',
                      '/static/theme.js', '/static/auth-guard.js',
                      '/static/quick-ai.js?v=3', '/static/fish-mascot.js?v=4',
                      '/static/focus-widget.js?v=11', '/static/voice-nav.js?v=1',
                      'rel="manifest"', 'tb-mount',
                      'id="qnDay"', 'id="qnMic"', 'id="qnStatus"', 'id="qnError"',
+                     'id="qnDraftWrap"', 'id="qnDraft"',
                      'id="qnResult"', 'id="qnResultText"', 'id="qnResultMeta"',
                      'id="qnAgain"', 'id="qnEditBtn"', 'id="qnUndoBtn"',
                      'id="qnEdit"', 'id="qnEditText"', 'id="qnCancelBtn"', 'id="qnSaveBtn"'):
             self.assertIn(part, resp.text, part)
+        self.assertIn('readonly', resp.text)
+        self.assertIn('[hidden]{display:none !important}', resp.text)
+        self.assertNotIn('qnCancelRec', resp.text)
+        self.assertNotIn('自动开始听', resp.text)
 
-    def test_quick_js_auto_stop_save_edit_undo(self):
+    def test_quick_js_stream_draft_manual_stop_save_edit_undo(self):
         path = os.path.join(_BASE, 'static', 'quick-note.js')
         with open(path, encoding='utf-8') as fh:
             js = fh.read()
-        for marker in ('live: true', 'autoStop: true', 'onText: onAsrText',
-                       'onState: onAsrState', '/notes/api/notes',
+        for marker in ('live: true', 'autoStop: false', 'maxSeconds: 300',
+                       'onText: onAsrText', 'onState: onAsrState',
+                       'appendDraft(', 'setDraft(', 'recActive',
+                       '/notes/api/notes',
                        "method: 'POST'", "method: 'PUT'", "method: 'DELETE'",
-                       'saveNew(', 'openEditor(', 'onUndo(', 'autoStart(',
+                       'saveNew(', 'openEditor(', 'onUndo(',
                        'todayStr()'):
             self.assertIn(marker, js, marker)
+        self.assertNotIn('autoStop: true', js)
+        self.assertNotIn('autoStart(', js)
+        self.assertNotIn('onCancelRec(', js)
+        self.assertNotIn('qnCancelRec', js)
         self.assertNotIn('innerHTML', js)
 
     def test_asr_supports_auto_stop_after_silence(self):

@@ -143,7 +143,7 @@
     mode: 'quick', knowledge: 'general', knowledgeLabel: '综合网络',
     iqs: false, ai: false, videoReady: false, video: false,
     chatOn: true, searchOn: false, kbOn: false,
-    redfoxReady: false, redfoxOn: false, redfoxPlatform: 'xiaohongshu',
+    redfoxReady: false, redfoxOn: false, redfoxPlatform: '',
     busy: false, ctrl: null,
     sessionId: null, legacyId: 0, legacyAt: '',
     messages: [], sessions: [],
@@ -169,9 +169,7 @@
   var chatChip = $('chatChip');
   var searchChip = $('searchChip');
   var kbChip = $('kbChip');
-  var redfoxChip = $('redfoxChip');
   var searchOpts = $('searchOpts');
-  var redfoxOpts = $('redfoxOpts');
   var redfoxPlatform = $('redfoxPlatform');
   var voiceBtn = $('voiceBtn');
   var fileBtn = $('fileBtn');
@@ -226,6 +224,7 @@
   function applySuggestion(text, mode) {
     if (S.busy) { return; }
     S.redfoxOn = false;
+    S.redfoxPlatform = '';
     if (mode === 'search' || mode === 'deep') {
       S.chatOn = false;
       S.searchOn = true;
@@ -267,32 +266,62 @@
   sideClose.onclick = closeSideOnMobile;
   sideMask.onclick = closeSideOnMobile;
 
-  /* ---------------- 模式开关：聊天 / 搜索 / 知识库 / RedFox库，单选 ---------------- */
+  /* ---------------- 模式开关：聊天 / 搜索 / 知识库 / RedFox 平台，单选 ---------------- */
   function pickMode(name) {
     if (S.busy) { return; }
-    if (name === 'redfox' && !S.redfoxOn && !S.redfoxReady) {
-      toast('服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用', true);
-      return;
-    }
     S.chatOn = name === 'chat';
     S.searchOn = name === 'search';
     S.kbOn = name === 'kb';
-    S.redfoxOn = name === 'redfox';
+    if (name === 'redfox') {
+      if (!S.redfoxPlatform) { return; }
+      if (!S.redfoxReady) {
+        toast('服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用', true);
+        return;
+      }
+      S.redfoxOn = true;
+    } else {
+      S.redfoxOn = false;
+      S.redfoxPlatform = '';
+    }
     syncModes();
     syncSendState();
   }
 
-  function redfoxOptionExists(value) {
-    if (!redfoxPlatform) { return false; }
-    return Array.prototype.some.call(redfoxPlatform.options, function (opt) {
-      return opt.value === value;
-    });
+  function redfoxPlatformLabel() {
+    if (!redfoxPlatform) { return ''; }
+    var opt = redfoxPlatform.options[redfoxPlatform.selectedIndex];
+    return (opt && opt.textContent) || '';
   }
 
-  function redfoxPlatformLabel() {
-    if (!redfoxPlatform) { return '小红书'; }
-    var opt = redfoxPlatform.options[redfoxPlatform.selectedIndex];
-    return (opt && opt.textContent) || '小红书';
+  function onRedfoxPlatformChange() {
+    if (!redfoxPlatform) { return; }
+    if (S.busy) {
+      redfoxPlatform.value = S.redfoxOn ? S.redfoxPlatform : '';
+      return;
+    }
+    var value = redfoxPlatform.value || '';
+    if (!value) {
+      S.redfoxPlatform = '';
+      S.redfoxOn = false;
+      if (!S.chatOn && !S.searchOn && !S.kbOn) { S.chatOn = true; }
+      syncModes();
+      syncSendState();
+      return;
+    }
+    if (!S.redfoxReady) {
+      redfoxPlatform.value = '';
+      S.redfoxPlatform = '';
+      toast('服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用', true);
+      syncModes();
+      return;
+    }
+    S.redfoxPlatform = value;
+    S.redfoxOn = true;
+    S.chatOn = false;
+    S.searchOn = false;
+    S.kbOn = false;
+    syncModes();
+    syncSendState();
   }
 
   function syncModes() {
@@ -304,24 +333,19 @@
       kbChip.classList.toggle('on', S.kbOn);
       kbChip.setAttribute('aria-pressed', S.kbOn ? 'true' : 'false');
     }
-    if (redfoxChip) {
-      redfoxChip.classList.toggle('on', S.redfoxOn);
-      redfoxChip.setAttribute('aria-pressed', S.redfoxOn ? 'true' : 'false');
-      redfoxChip.disabled = !!S.busy || (!S.redfoxReady && !S.redfoxOn);
-      redfoxChip.title = S.redfoxReady
-        ? '只在 RedFox 库里按选中的平台（小红书 / 视频号 / B站）匹配结果并回答；每次只查一个平台，四个模式单选'
-        : '服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用';
-    }
-    // 四个模式按钮单选：只禁用正在忙碌时的按钮，其它模式随时可点切换
+    // 四个模式单选：只禁用正在忙碌时的按钮，其它模式随时可点切换
     chatChip.disabled = !!S.busy;
     searchChip.disabled = !!S.busy;
     if (kbChip) { kbChip.disabled = !!S.busy; }
     if (fileBtn) { fileBtn.disabled = !!S.busy || !!S.uploading || S.redfoxOn; }
     searchOpts.hidden = !S.searchOn;
-    if (redfoxOpts) { redfoxOpts.hidden = !S.redfoxOn; }
     if (redfoxPlatform) {
-      redfoxPlatform.disabled = !!S.busy || !S.redfoxOn;
-      if (S.redfoxOn) { S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu'; }
+      redfoxPlatform.value = S.redfoxOn ? S.redfoxPlatform : '';
+      redfoxPlatform.classList.toggle('on', !!S.redfoxOn);
+      redfoxPlatform.disabled = !!S.busy;
+      redfoxPlatform.title = S.redfoxReady
+        ? '选择平台后在 RedFox 库匹配内容并回答（小红书 / 抖音 / B站），每次只查一个平台、只调用一次'
+        : '服务端还没有配置 REDFOX_API_KEY，RedFox 库暂不可用';
     }
     if (S.redfoxOn) {
       queryEl.placeholder = '在 RedFox 库（' + redfoxPlatformLabel() + '）里匹配内容并回答…（Enter 发送）';
@@ -339,9 +363,6 @@
   searchChip.onclick = function () { pickMode('search'); };
   if (kbChip) {
     kbChip.onclick = function () { pickMode('kb'); };
-  }
-  if (redfoxChip) {
-    redfoxChip.onclick = function () { pickMode('redfox'); };
   }
 
   function selectedVideoPlatforms() {
@@ -1074,9 +1095,9 @@
       notice('消息太长了，控制在 2000 个字以内。', true);
       return;
     }
-    var useRedfox = S.redfoxOn;
+    var useRedfox = S.redfoxOn && !!S.redfoxPlatform;
     if (!useRedfox && !S.chatOn && !S.searchOn && !S.kbOn) {
-      notice('至少选择「聊天」「搜索」「知识库」或「RedFox库」中的一种。', true);
+      notice('至少选择「聊天」「搜索」「知识库」或选择一个 RedFox 平台。', true);
       return;
     }
     notice('', false);
@@ -1095,7 +1116,7 @@
       use_search: useSearch,
       use_kb: useKb,
       use_redfox: useRedfox,
-      redfox_platform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
+      redfox_platform: useRedfox ? S.redfoxPlatform : '',
       mode: S.mode,
       time_range: 'NoLimit',
       knowledge: S.knowledge,
@@ -1114,7 +1135,7 @@
       id: 0, role: 'user', content: text,
       meta: {
         useChat: useChat, useSearch: useSearch, useKb: useKb, useRedfox: useRedfox,
-        redfoxPlatform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
+        redfoxPlatform: useRedfox ? S.redfoxPlatform : '',
         redfoxPlatformLabel: useRedfox ? platformLabelNow : '',
         attachments: attached.map(function (a) { return { name: a.name || '附件' }; })
       },
@@ -1128,7 +1149,7 @@
     var botMsg = {
       id: 0, role: 'assistant', content: '',
       meta: { useChat: useChat, useSearch: useSearch, useKb: useKb,
-              useRedfox: useRedfox, redfoxPlatform: useRedfox ? (S.redfoxPlatform || 'xiaohongshu') : '',
+              useRedfox: useRedfox, redfoxPlatform: useRedfox ? S.redfoxPlatform : '',
               redfoxPlatformLabel: useRedfox ? platformLabelNow : '', sources: [] },
       _phase: initialPhase,
       createdAt: ''
@@ -1171,13 +1192,9 @@
       button.onclick = function () { setMode(button.getAttribute('data-mode')); };
     });
     knowledgeScope.onchange = function () { setKnowledge(knowledgeScope.value); };
-  if (redfoxPlatform) {
-    redfoxPlatform.onchange = function () {
-      S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu';
-      try { localStorage.setItem('tb_ws_redfox_platform', S.redfoxPlatform); } catch (e) { /* 忽略 */ }
-      syncModes();
-    };
-  }
+    if (redfoxPlatform) {
+      redfoxPlatform.onchange = onRedfoxPlatformChange;
+    }
     if (videoToggle) {
       videoToggle.onchange = function () {
         try {
@@ -1472,15 +1489,8 @@
     initModelSwitch();
     setMode('quick');
     setKnowledge('general');
-    if (redfoxPlatform) {
-      try {
-        var savedPlatform = localStorage.getItem('tb_ws_redfox_platform');
-        if (savedPlatform && redfoxOptionExists(savedPlatform)) {
-          redfoxPlatform.value = savedPlatform;
-        }
-      } catch (e) { /* 忽略 */ }
-      S.redfoxPlatform = redfoxPlatform.value || 'xiaohongshu';
-    }
+    S.redfoxPlatform = '';
+    if (redfoxPlatform) { redfoxPlatform.value = ''; }
     syncModes();
     syncSendState();
     autoGrow();
@@ -1512,15 +1522,6 @@
       S.ai = !!data.ai;
       S.videoReady = !!(data.video && data.video.ready);
       S.redfoxReady = !!(data.redfox && data.redfox.ready);
-      if (redfoxPlatform && data.redfox && data.redfox.default
-          && data.redfox.default !== S.redfoxPlatform) {
-        var storedPlatform = '';
-        try { storedPlatform = localStorage.getItem('tb_ws_redfox_platform') || ''; } catch (e) { /* 忽略 */ }
-        if (!storedPlatform && redfoxOptionExists(data.redfox.default)) {
-          redfoxPlatform.value = data.redfox.default;
-          S.redfoxPlatform = data.redfox.default;
-        }
-      }
       if (videoToggleWrap) { videoToggleWrap.hidden = !S.videoReady; }
       if (videoToggle && S.videoReady) {
         try {

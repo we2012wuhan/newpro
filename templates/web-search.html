@@ -174,9 +174,34 @@ html[data-theme="dark"] .new-chat:hover{color:#10211F}
 .md-body .md-quote .md-p:last-child{margin-bottom:0}
 .md-body .md-code{padding:1px 5px;border-radius:4px;background:var(--soft);border:1px solid var(--line);
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em}
-.md-body .md-pre{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;
-  background:var(--soft);overflow:auto;max-width:100%;white-space:pre}
-.md-body .md-pre-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:pre}
+/* 代码块：VS Code 深色编辑器风格 */
+.md-body .md-codebox{margin:10px 0;border:1px solid #2d2d30;border-radius:10px;background:#1e1e1e;
+  overflow:hidden;box-shadow:0 8px 22px -16px rgba(0,0,0,.6)}
+.md-body .md-codebar{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:6px 10px 6px 14px;background:#252526;border-bottom:1px solid #333;color:#9da5b4;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.4}
+.md-body .md-codelang{letter-spacing:.04em;text-transform:uppercase;color:#c8c8c8;font-weight:600}
+.md-body .md-copy{min-height:24px;padding:2px 9px;border:1px solid #3c3c3c;border-radius:5px;
+  background:#333;color:#d4d4d4;font:inherit;font-size:11px;cursor:pointer;transition:.15s}
+.md-body .md-copy:hover{background:#3f3f3f;border-color:#4a4a4a;color:#fff}
+.md-body .md-copy.copied{color:#89d185;border-color:#3e5a3e;background:#263326}
+.md-body .md-pre{margin:0;padding:10px 0;border:0;border-radius:0;background:#1e1e1e;color:#d4d4d4;
+  overflow:auto;max-width:100%;white-space:pre;line-height:21px;font-size:13px}
+.md-body .md-pre-code{display:block;min-width:max-content;counter-reset:md-code-line;
+  font-family:'Cascadia Code','JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:13px;line-height:21px;white-space:pre}
+.md-body .md-code-line{display:block;position:relative;padding:0 16px 0 56px;min-height:21px}
+.md-body .md-code-line::before{counter-increment:md-code-line;content:counter(md-code-line);
+  position:absolute;left:0;top:0;width:40px;text-align:right;color:#6e7681;
+  font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none;pointer-events:none}
+.md-body .md-tok-keyword{color:#569cd6}
+.md-body .md-tok-control{color:#c586c0}
+.md-body .md-tok-type{color:#4ec9b0}
+.md-body .md-tok-fn{color:#dcdcaa}
+.md-body .md-tok-string{color:#ce9178}
+.md-body .md-tok-number{color:#b5cea8}
+.md-body .md-tok-comment{color:#6a9955;font-style:italic}
+.md-body .md-tok-literal{color:#569cd6}
 .md-body .md-hr{border:none;border-top:1px solid var(--line);margin:12px 0}
 .md-body .md-link{color:var(--acc);text-decoration:underline;word-break:break-all}
 .md-body .md-image-ref{color:var(--muted);font-size:.92em}
@@ -235,6 +260,13 @@ html[data-theme="dark"] .md-body .md-cite:hover{color:#10211F}
 .chip-btn.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 .chip-btn:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(1);
   border-color:var(--line);background:var(--field);color:var(--muted);box-shadow:none}
+/* RedFox 库：同一行直接选平台，选中平台才进入该模式，默认「选择平台」 */
+.redfox-select{min-height:36px;max-width:132px;padding:0 10px;border-radius:999px;border:1px solid var(--line);
+  background:var(--field);color:var(--muted);font-size:12.5px;font-weight:650;outline:none;
+  cursor:pointer;white-space:nowrap;transition:border-color .15s,background .15s,color .15s}
+.redfox-select:hover{border-color:var(--acc-line);color:var(--ink)}
+.redfox-select.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.redfox-select:disabled{opacity:.42;cursor:not-allowed;filter:grayscale(1)}
 /* 全站文本模型切换（位于「知识库」开关旁，随时可切） */
 .model-switch{position:relative;flex:0 1 auto;min-width:0}
 .model-btn{display:inline-flex;align-items:center;gap:5px;min-height:36px;max-width:190px;padding:0 11px;
@@ -488,11 +520,13 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
                 <div class="model-msg" id="modelMsg"></div>
               </div>
             </div>
-            <button class="chip-btn" id="redfoxChip" type="button" aria-pressed="false"
-                    title="只在 RedFox 库里按选中的平台（小红书 / 视频号 / B站）匹配结果并回答；每次只查一个平台、只调用一次；四个模式单选">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path><path d="M12 3v18M4 7.5l8 4.5 8-4.5"></path></svg>
-              <span>RedFox库</span>
-            </button>
+            <select class="redfox-select" id="redfoxPlatform" aria-label="选择 RedFox 库平台"
+                    title="选择平台后在 RedFox 库匹配内容并回答（小红书 / 抖音 / B站），每次只查一个平台、只调用一次">
+              <option value="">选择平台</option>
+              <option value="xiaohongshu">小红书</option>
+              <option value="douyin">抖音</option>
+              <option value="bilibili">B站</option>
+            </select>
           </div>
           <button class="tool-btn" id="voiceBtn" type="button" aria-label="语音输入" title="语音输入">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -538,14 +572,6 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
           <label><input type="checkbox" value="bilibili" checked>B站</label>
         </div>
       </div>
-      <div class="search-opts" id="redfoxOpts" hidden>
-        <span class="video-toggle" title="每次只查选中的一个平台，只调用一次接口；同一关键词 6 小时内走缓存不重复扣费">RedFox平台（每次只查一个）</span>
-        <select class="knowledge" id="redfoxPlatform" aria-label="选择 RedFox 库平台">
-          <option value="xiaohongshu">小红书</option>
-          <option value="shipinhao">视频号</option>
-          <option value="bilibili">B站</option>
-        </select>
-      </div>
       <div class="notice" id="configTip" hidden></div>
     </div>
   </main>
@@ -555,8 +581,8 @@ html[data-theme="dark"] .seg button.on{color:#0D1D20;text-shadow:none}
        accept=".txt,.md,.markdown,.csv,.json,.log,.html,.htm,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.bmp,.tif,.tiff">
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="/static/markdown.js?v=1"></script>
-<script src="/static/web-search.js?v=14"></script>
+<script src="/static/markdown.js?v=2"></script>
+<script src="/static/web-search.js?v=15"></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>
 </body>
