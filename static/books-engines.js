@@ -5,7 +5,7 @@
  *            setHighlights?, clearSelection?}
  *   callbacks: {onReady, onRelocated, onError, onTap, onSelect?, onHighlightClick?, onContextSave?}
  *   onRelocated({percent, page, total})：EPUB 后台计算进度期间 percent 为 null。
- *   onTap(zone)：'prev' | 'next' | 'toggle'（EPUB 在沙箱 iframe 内直接触发）。
+ *   onTap(zone)：'prev' | 'next'（仅 EPUB 横滑触发）| 'toggle'（点击中间切换工具栏；点击正文不翻页）。
  *   onSelect(info|null)：TXT/MD/EPUB 选中文字变化；info {text, locator, rect, chapter, tooLong}。
  *   onHighlightClick({id, rect})：点击已有划线；onContextSave(info)：选中文字后右键。
  * 所有动态 DOM 都用 TBBooksCore.el 创建，不使用 HTML 字符串。
@@ -1622,11 +1622,10 @@
           return;
         }
         if (target.closest('button,input,textarea,select,label')) return;
+        // 点击正文不翻页：只有点中间区域才切换工具栏。
         var w = win.innerWidth || 1;
         var x = ev.clientX;
-        if (x < w * 0.25) onTap('prev');
-        else if (x > w * 0.75) onTap('next');
-        else onTap('toggle');
+        if (x >= w * 0.25 && x <= w * 0.75) onTap('toggle');
       }, true);
 
       doc.addEventListener('selectionchange', function () {

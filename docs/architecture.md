@@ -26,7 +26,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 
 系统采用单体 FastAPI 应用，不需要独立前端构建流程。每个页面由服务端返回 HTML，页面内使用原生 JavaScript 调用同源接口。
 
-影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。电子书阅读器（`/books`）复用同一套 OpenList 网关（`app/alist_gateway.py`）做只读列目录与 Range 流代理，不调用任何 OpenList 写接口，书文件同样不落本地盘；根目录可用 `BOOKS_ROOT` 单独收窄。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。
+影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。电子书阅读器（`/books`）复用同一套 OpenList 网关（`app/alist_gateway.py`）做只读列目录与 Range 流代理，不调用任何 OpenList 写接口，书文件同样不落本地盘；根目录可用 `BOOKS_ROOT` 单独收窄。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。网易云音乐（`/music`）不部署任何新的 API 服务或容器：`app/music.py` 在当前 Python 进程里直接调 `music.163.com` 的网页端接口（weapi 签名），只把播放直链返回给浏览器，音频由浏览器直连网易云 CDN，既不经过服务器带宽也不落盘。
 
 ## 2. 分层职责
 
@@ -72,6 +72,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
 | `alist_gateway.py` | 共享 OpenList / AList 网关（`/media` 与 `/books` 共用）：登录 token 缓存与 401 重试一次、`/api/fs/list` 12 秒目录缓存、`/api/fs/get`、临时直链容器地址修正、带 `Range` / `If-Range` 透传的上游代理（64 KB 分块、只接受 200/206/416、结束关闭上游连接）；账号密码只在服务端 |
 | `books.py` | 电子书阅读器 `/books` 页面与接口：只读浏览 OpenList（阿里云盘）里的 PDF / EPUB / TXT / MD，根目录取 `BOOKS_ROOT`（未设则 `ALIST_ROOT`），越界路径拒绝；列表合并 `book_state` 的收藏与进度，已知不支持格式置灰提示；`/books/stream` 按扩展名设 Content-Type + `nosniff` 并代理 Range；进度 / 收藏按账号写 SQLite `book_state`，划线 / 摘录写 `book_highlights`（单色 `yellow`，TXT / MD / EPUB，PDF 拒绝），可把选区或已有划线转存为今日 `daily_notes`（同内容当天去重）；代码只调用 OpenList 的登录、列目录、取直链和上游 GET |
+| `music.py` | 网易云音乐 `/music` 页面与接口：在当前 Python 进程里用 weapi 签名（AES-CBC + RSA，`cryptography`）直接调 `music.163.com` 网页端接口，不新增容器 / 端口 / 服务；扫码登录走 `interface.music.163.com` 裸表单接口 `unikey` / `client/login`（`type=3`，桌面客户端 UA）并在服务端轮询，登录 cookie（含 `MUSIC_U`）只写 SQLite `music_auth`，所有接口只回 `uid / nickname / avatar / vipType`，永不回显 cookie、不写日志；`/music/api/song/url` 取网易云 CDN 直链（http→https，音质自动回退 `standard`），音频由浏览器直连播放、不过服务器；搜索、歌单（trackIds 顺序最多 500 首，缺详情分批补）、歌词（含翻译，截断上限 200000 字符）；外部异常统一映射为中文 `MusicError`（`502`），存储不可用 `503` |
 | `golden_circle.py` | 黄金圈思维 `/golden-circle` 页面与接口（阶段一纯确定性，不调用大模型）：五步向导（故事 → 主题 → Why → How → What），`_snapshot` 归一化（丢空条目、重生成非法 / 重复 id、证据与 `howId` 过滤、按上限截断），快照按账号写 `history`（`tool='golden_circle'`），GET / POST / PATCH / DELETE `/golden-circle/api/snapshots*`；`POST .../note` 把快照转存为当天 `daily_notes`（同内容当天去重，返回 `duplicate`）；存储不可用统一 `503` |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
 | `beat_em_up.py` | 原创 Canvas 2D 横版清版格斗页面 |
@@ -128,8 +129,10 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/books.css` | 电子书页面样式：书架用全站 `--tb-*` 变量；阅读视图 `#readerView[data-palette]` 定义 5 套护眼配色（跟随主题 / 暖纸 / 护眼绿 / 深纸 / 夜间）、亮度与暖光遮罩（`#rDim` / `#rWarm`）、PDF 夜间反色、抽屉与响应式、手机安全区，`body.reading` 隐藏全站悬浮挂件，`prefers-reduced-motion` 关闭过渡 |
 | `static/books-core.js` | `window.TBBooksCore`：偏好默认值 / 校验 / `localStorage['tb_reader_prefs_v1']` 读写（含 `columns` 分栏 1–3）、配色与字体表、应用到阅读根节点、`el()` / `fetchJson` / `debounce` / `loadScript` 等公共工具，以及 Cache Storage 封装的 `cacheGetBook / cachePutBook / cacheGetLoc / cachePutLoc`（书字节与 EPUB 进度索引的本地缓存，按大小 / 修改时间 / TTL 失效并限额清理） |
 | `static/books-engines.js` | `window.TBBookEngines`：TXT / MD、PDF、EPUB 三个阅读引擎，统一 `open → {destroy, setPrefs, next, prev, goTo, getLocator, getToc, reset, setZoomMode}` 契约；`fetchBookBytes` 统一做本地缓存命中 → 带进度下载 → 写缓存；按需注入 `static/vendor/` 的 pdf.js / JSZip / epub.js（`allowScriptedContent: false`，EPUB 主题强制覆盖并可切保留原样式），TXT 解码 UTF-8 → GB18030 回退，MD 复用 `TBMarkdown`；TXT / MD 多栏用 CSS 多列 + 水平平移翻页；EPUB 列数由 `layoutColumns` 统一决定，双栏走 `spread:'auto'` / `minSpreadWidth:760`，三栏覆盖 epub.js 的 `Layout.calculate`（每屏列数 3）、关闭 `forceEvenPages` 并把视图宽度按整屏对齐后重建 rendition；EPUB iframe 内也绑定键盘与滚轮翻页 |
-| `static/books.js` | 电子书控制器：书架三页签、面包屑、`?path=` / `?book=` 深链与 `pushState` / `popstate`、打开书与进度恢复提示、加载百分比提示、1.5 秒防抖保存（`keepalive` 冲刷）、工具栏 / 目录与设置抽屉（含始终可点的单栏 / 双栏 / 三栏按钮，滚动模式下点击会自动切回左右翻页，并按格式 / 窗口宽度给出提示）、正文左右两侧悬浮翻页箭头、点击区 / 滑动 / 键盘（与 EPUB iframe 共用 `handleKeyEvent`）翻页；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
+| `static/books.js` | 电子书控制器：书架三页签、面包屑、`?path=` / `?book=` 深链与 `pushState` / `popstate`、打开书与进度恢复提示、加载百分比提示、1.5 秒防抖保存（`keepalive` 冲刷）、工具栏 / 目录与设置抽屉（含始终可点的单栏 / 双栏 / 三栏按钮，滚动模式下点击会自动切回左右翻页，并按格式 / 窗口宽度给出提示）、正文左右两侧悬浮翻页箭头、底栏翻页按钮、触屏左右滑动、键盘（与 EPUB iframe 共用 `handleKeyEvent`）与滚轮翻页，点击或双击正文不翻页（点中间只切换工具栏）；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
 | `static/golden-circle.css` | 黄金圈思维页面样式：三栏布局（画布 / 五步向导 / 历史快照）、同心圆画布、步骤卡片与条目行、证据 chip、Why lint 提示、Toast，深浅色 `--tb-*` 适配、`prefers-reduced-motion` |
+| `static/music.css` | 网易云音乐页面样式：左侧账号 / 歌单、中间搜索与歌曲列表、右侧歌词卡（≤1180px 为右侧浮层）、底部固定播放器（桌面三栏、≤900px 两行、手机隐藏音量条）、扫码登录弹窗与二维码框、Toast；强调色网易云红（深色 `#F06A6A`），跟随全站 `--tb-*`，`prefers-reduced-motion` 关闭过渡 |
+| `static/music.js` | 网易云音乐控制器：搜索与「加载更多」、歌单、播放队列（列表循环 / 单曲循环 / 随机）、`<audio>` 播放网易云 CDN 直链（`referrerPolicy='no-referrer'` 封面）、进度拖动 / 音量 / 静音、音质切换（播放中重取 URL 保持进度）、歌词 LRC 解析 / 翻译合并 / 当前行高亮居中滚动 / 点击跳转、扫码登录弹窗（懒加载 `static/vendor/qrcode/qrcode.js`，SVG `createElementNS` 画码，2 秒轮询，过期提示刷新）、MediaSession、播放失败自动重试一次、`localStorage['tb_music_prefs_v1']` 偏好与上次歌单 / 搜索结果 / 曲目恢复（不自动出声）；全部动态 DOM 用 `el()` / `textContent`，不用 `innerHTML` |
 | `static/golden-circle.js` | 黄金圈思维控制器：五步向导增删改、主题证据关联与合并、Why 候选与 lint、What 关联 How / Why、SVG 同心圆画布（`createElementNS`，点圆环按距离跳到步骤 3/4/5）、快照保存 / 另存为 / 载入 / 删除、`?r=<id>` 深链、导出 SVG / PNG / Markdown、存入每日记录（Toast 带「去查看」）；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
@@ -510,7 +513,7 @@ GET /books/api/progress?path=...  -> 打开书前取上次位置（locator JSON�
                → 多栏：renderTo({spread:'auto', minSpreadWidth:760})；双栏用 epub.js 原生 spread，三栏覆盖 Layout.calculate 列数为 3、关闭 forceEvenPages 并让视图宽度对齐整屏 delta；列数变化时按当前 CFI 重建 rendition
                → locations 先读 Cache Storage（tb-books-loc-v1，最近 40 本），没有才后台 locations.generate(1600)
                  并在完成后 save() 写回；完成前滑条禁用
-               → iframe 内同时绑定点击分区、滑动、键盘（onKey 回到控制器 handleKeyEvent）与滚轮翻页
+               → iframe 内同时绑定划线 / 链接点击与中间点击切换工具栏（点击正文不翻页）、滑动、键盘（onKey 回到控制器 handleKeyEvent）与滚轮翻页
 
 位置变化 → 1.5 秒防抖 → POST /books/api/progress {path, percent, locator, page, total}
   -> _safe_path + 支持格式校验，夹取 percent/page/total，locator 必须是对象且 ≤4096 字符
@@ -571,6 +574,55 @@ GET /golden-circle
 ```
 
 阶段一没有新的数据库表、环境变量或 Python 依赖；`overview.py` 的 `TOOL_META` / `_excerpt` / `_status` / `_detail` 已接入 `golden_circle`，记录总览可回看；`voice_nav.py` 登记了「黄金圈思维」（别名：黄金圈、黄金圈法则、我的 why 等）。
+
+### 3.17 网易云音乐（`/music`）
+
+不新增容器、端口或对外服务：`app/music.py` 在当前进程里用 `requests` 调 `music.163.com` 网页端接口（weapi：`params` 为 AES-CBC 两次加密后的 base64，`encSecKey` 为 RSA 加密的随机密钥），音频字节不经过服务器：
+
+```text
+GET /music
+  -> LoginGate 校验 Cookie → 返回 templates/music.html（static/music.js 控制）
+
+GET /music/api/status
+  -> 读 music_auth（不请求网络）
+  -> 返回 {logged_in, uid, nickname, avatar, vipType}（cookie 永不出现在响应里）
+
+扫码登录（弹窗）
+  POST /music/api/qr/start → 裸表单 POST https://interface.music.163.com/api/login/qrcode/unikey {type:3} → {key, url}
+  （桌面客户端 UA（NeteaseMusicDesktop）+ Referer + type=3；旧的 music.163.com 明文接口 + type=1
+   在手机确认时会被风控 8821，带 Origin 或 os=pc 也会 -462）
+  -> 前端懒加载 static/vendor/qrcode/qrcode.js，按模块矩阵生成 SVG 二维码（无 innerHTML）
+  GET /music/api/qr/check?key= （每 2 秒）
+     -> 裸表单 POST https://interface.music.163.com/api/login/qrcode/client/login {key, type:3}
+     -> 801 waiting / 802 scanned / 800 expired；8821、-462 提示风控稍后重试
+     -> 803：从响应 cookie 字符串（并合并 Set-Cookie）里取 MUSIC_U 等 → 校验账号 → storage.music_auth_set
+        → 返回 {state:'ok', uid, nickname, avatar, vipType}，不返回 cookie
+  POST /music/api/logout → storage.music_auth_clear
+
+歌单 / 搜索
+  GET /music/api/playlists → 带 cookie 调 /weapi/user/playlist（账号失效返回 401 need_login）
+  GET /music/api/playlist?id= → /weapi/v6/playlist/detail 取 trackIds → 缺详情的每 200 个一批
+       调 /weapi/v3/song/detail 补齐（最多 500 首，超出 truncated）
+  GET /music/api/search?q= → /weapi/search/get（limit 1–30、offset 0–1000）
+
+播放
+  GET /music/api/song/url?id=&level=exhigh
+     -> /weapi/song/enhance/player/url/v1 {ids, level, encodeType:'mp3'}（带登录 cookie 时附 csrf_token）
+     -> 所选音质无地址 / code≠200 时回退 standard 重试一次；http 直链换 https
+     -> 失败按登录态给中文 400（未登录 / 无权限 / 下架）；trial 非空表示试听片段
+  -> 浏览器 <audio> 直连网易云 CDN；封面 img 带 referrerPolicy='no-referrer'
+  -> 播放出错自动重取一次直链并尽量保留进度，再失败提示换歌
+
+歌词
+  GET /music/api/lyric?id= → /weapi/song/lyric {id, lv:-1, kv:-1, tv:-1}
+  -> 前端解析 LRC 多时间戳 / 翻译合并，按 currentTime 高亮当前行并居中滚动
+
+偏好（浏览器 localStorage['tb_music_prefs_v1']）
+  音质 / 音量 / 播放模式 / 歌词开关 / 上次搜索词 / 上次歌单 / 上次曲目与秒数
+  -> 刷新后按偏好恢复歌单或搜索，并把上次那首歌的直链备好（不自动播放）
+```
+
+`music_auth` 表见 `docs/data.md`；`voice_nav.py` 登记「网易云音乐」（别名：网易云、听歌、放歌、点歌、歌单等）；不写 `history`，`overview.py` 无需登记。`requirements.txt` 显式声明 `cryptography`（weapi 签名）。使用的是网易云网页端接口而非官方开放 API，存在风控、登录过期与接口变动风险。
 
 ## 4. 认证与隔离
 

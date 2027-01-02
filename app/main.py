@@ -516,6 +516,13 @@ from .volc_asr import router as volc_asr_router  # noqa: E402
 app.include_router(volc_asr_router)
 
 
+# 网易云音乐：在当前 Python 进程里直接调 music.163.com 网页端接口（weapi），
+# 浏览器播网易云 CDN 直链，音频不过服务器、不加容器 / 端口。
+# 扫码登录后的 cookie（含 MUSIC_U）只存 SQLite music_auth，接口不回显、不打印。
+from .music import router as music_router  # noqa: E402
+app.include_router(music_router)
+
+
 
 # =========================================================
 # 附加功能：工具箱主页（根路径 "/"）

@@ -1214,6 +1214,17 @@ SCHEMA = (
         PRIMARY KEY(user, folder)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS music_auth(
+        user       TEXT PRIMARY KEY,
+        cookie     TEXT NOT NULL DEFAULT '',
+        uid        TEXT NOT NULL DEFAULT '',
+        nickname   TEXT NOT NULL DEFAULT '',
+        avatar     TEXT NOT NULL DEFAULT '',
+        vip_type   INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT ''
+    )
+    """,
 )
 
 
@@ -5522,3 +5533,67 @@ def content_lab_profile_save(user: str, **fields) -> dict:
     data['platforms'] = [str(item)[:32] for item in
                          _content_json(data.get('platforms'), [])][:10]
     return data
+
+
+# ---------------------------------------------------------------
+# 网易云音乐 · 登录态（cookie 只存服务端，按账号隔离，接口永远不回显）
+# ---------------------------------------------------------------
+def _music_auth_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    return {
+        'user': data.get('user') or '',
+        'cookie': data.get('cookie') or '',
+        'uid': data.get('uid') or '',
+        'nickname': data.get('nickname') or '',
+        'avatar': data.get('avatar') or '',
+        'vip_type': int(data.get('vip_type') or 0),
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def music_auth_get(user: str) -> dict:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM music_auth WHERE user=?',
+                           ((user or '').strip(),)).fetchone()
+    finally:
+        conn.close()
+    return _music_auth_row(row)
+
+
+def music_auth_set(user: str, cookie: str, uid: str = '', nickname: str = '',
+                   avatar: str = '', vip_type: int = 0) -> dict:
+    user = (user or '').strip()
+    cookie = (cookie or '').strip()[:8192]
+    if not user or not cookie:
+        raise ValueError('用户和登录凭证不能为空')
+    now = now_str()
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO music_auth(user, cookie, uid, nickname, avatar, vip_type, updated_at) '
+            'VALUES (?,?,?,?,?,?,?) '
+            'ON CONFLICT(user) DO UPDATE SET cookie=excluded.cookie, uid=excluded.uid, '
+            ' nickname=excluded.nickname, avatar=excluded.avatar, '
+            ' vip_type=excluded.vip_type, updated_at=excluded.updated_at',
+            (user, cookie, str(uid or '')[:64], str(nickname or '')[:120],
+             str(avatar or '')[:1024], max(0, int(vip_type or 0)), now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM music_auth WHERE user=?', (user,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _music_auth_row(row)
+
+
+def music_auth_clear(user: str) -> bool:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM music_auth WHERE user=?', ((user or '').strip(),))
+        conn.commit()
+        return bool(cur.rowcount)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()

@@ -8,6 +8,8 @@ python-multipart
 pypdf
 python-docx
 paramiko
+# 网易云音乐 /music 的 weapi 签名（AES-CBC）；paramiko 也依赖它，这里显式声明
+cryptography
 imageio-ffmpeg
 pymilvus>=2.4.3; sys_platform == "linux"
 # Milvus Lite 本地向量索引引擎（Linux/Docker 用；需单独声明，pymilvus 3.x 的 extra 名是 milvus-lite）

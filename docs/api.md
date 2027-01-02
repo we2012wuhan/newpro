@@ -66,6 +66,7 @@
 /video-tools
 /content-lab
 /books
+/music
 /golden-circle
 /quiz
 /kanban
@@ -229,6 +230,16 @@
 | DELETE | `/books/api/highlights/{id}` | 删除当前账号自己的一条划线；返回 `{ok, id}`；不存在或属于其他账号 `404`（「找不到这条划线」），存储不可用 `503` |
 | POST | `/books/api/highlights/note` | 把选中文字或已有划线保存到**今天**的每日记录。传 `{id}` 时读取该划线（跨账号/不存在 `400`），传 `{path, quote, title?, chapter?, percent?}` 时直接保存（`quote` ≤2000 字，否则 `400`）；内容为 `「摘录」\n\n——《书名》 章节 · NN%`（无章节 / 进度为 0 时省略），标签为 `读书摘录` + 书名前 20 字；同一账号当天已有完全相同内容的笔记时不重复写入，返回 `{ok, duplicate:true, item}`，新写入返回 `{ok, duplicate:false, item}`（`item` 含 `id / day / content / tags / importance / createdAt / updatedAt`）；PDF `400`，存储不可用 `503` |
 | GET | `/books/stream?path=` | 经服务端代理电子书字节流（`/books/stream`）：先校验路径在电子书根目录内且为支持格式，再经 OpenList 取临时直链并转发；透传 `Range` / `If-Range` 与上游 `200 / 206 / 416`、`Content-Length`、`Content-Range`、`Accept-Ranges`、`Last-Modified`、`ETag`，64 KB 分块，不落本地盘；`Content-Type` 按扩展名（PDF / EPUB / TXT / Markdown，上游常见 `application/octet-stream` 会被覆盖），加 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, max-age=60`；错误返回纯文本：越界或非支持格式 `404`，未登录 `401`，请求非法 `400`，OpenList / 上游失败 `502`，未配置 `503` |
+| GET | `/music` | 网易云音乐页面（HTML 模板 `templates/music.html`，搜索 / 歌单 / 歌词 / 底部播放器）；未登录工具箱重定向 `/login` |
+| GET | `/music/api/status` | 网易云登录状态：`{ok, logged_in, uid, nickname, avatar, vipType}`；cookie 只存在服务端，**不回显**；未登录工具箱 `401`，存储不可用 `503` |
+| POST | `/music/api/qr/start` | 向网易云申请扫码登录二维码（`interface.music.163.com` 桌面客户端裸表单接口，`type=3`）：返回 `{ok, key, url}`，`url` 为 `https://music.163.com/login?codekey=<key>`（页面用自托管 qrcode-generator 画码）；无需已登录网易云；未登录工具箱 `401`，网易云请求失败 `502`（含风控 `-462` 与通用失败提示） |
+| GET | `/music/api/qr/check?key=` | 轮询扫码状态：`{ok, state, message}`，`state` 为 `waiting`（未扫）/ `scanned`（已扫待手机确认）/ `expired`（已过期）/ `error`（含风控 `8821`、`-462`，提示稍后刷新二维码重试）；网易云返回 803 时在服务端取出 cookie（含 `MUSIC_U`，无则视为失败）写入 / 覆盖当前账号的 `music_auth`，返回 `{ok, state:'ok', message, logged_in:true, uid, nickname, avatar, vipType}`，**永不返回 cookie**；`key` 缺失或超过 128 字符 `400`，未登录工具箱 `401`，存储不可用 `503`，网易云请求失败 `502` |
+| POST | `/music/api/logout` | 删除当前登录账号保存的网易云 cookie：`{ok, logged_in:false}`；未登录工具箱 `401`，存储不可用 `503` |
+| GET | `/music/api/playlists` | 当前账号的网易云歌单（含「我喜欢的音乐」）：`{ok, items, uid, nickname, vipType}`，`items` 每项 `{id, name, cover, trackCount, specialType, subscribed, creator}`；没有保存 cookie 或网易云登录已失效（`need_login: true`）返回 `401`，网易云请求失败 `502`，存储不可用 `503` |
+| GET | `/music/api/playlist?id=` | 歌单详情：`{ok, playlist:{id, name, cover, trackCount, creator, specialType, truncated}, items}`，`items` 每项 `{id, name, artists, artist, album, cover, duration, fee, alias}`；按 `trackIds` 顺序最多取前 500 首，缺详情的每 200 首一批调歌曲详情补齐，`truncated` 表示超过 500 首被截断；`id` 非法 `400`，歌单不存在或不可见 `404`，网易云请求失败 `502` |
+| GET | `/music/api/search?q=&limit=20&offset=0` | 搜歌曲（歌名 / 歌手 / 专辑）：`q` 为空 `400`，`limit` 1–30（默认 20），`offset` 0–1000；返回 `{ok, items, total, limit, offset, q}`，项形状同歌单详情；网易云请求失败 `502` |
+| GET | `/music/api/song/url?id=&level=exhigh` | 取播放直链：`level` 为 `standard / higher / exhigh / lossless / hires`（非法回退 `exhigh`），所选音质拿不到地址或网易云返回非 200 时自动回退 `standard` 重试一次；成功返回 `{ok, id, url, br, size, type, level, trial, expire}`，`http://` 直链统一换成 `https://`，`trial` 非空表示只能播试听片段；拿不到地址按情况返回中文 `400`（未登录「需要登录网易云账号」、已登录「暂时没有播放权限（可能需要 VIP 或已下架）」、歌曲不存在 / 拿不到播放地址）；`id` 非法 `400`，网易云请求失败 `502` |
+| GET | `/music/api/lyric?id=` | 歌词：`{ok, id, lyric, translation, pure}`，`lyric` / `translation` 为 LRC 原文（超过 200000 字符截断），`pure` 表示纯音乐或无歌词；`id` 非法 `400`，网易云请求失败 `502` |
 | POST | `/writing-ideas/api/ideas` | 生成一批选题；成功后自动写一条 `history`（`tool='writing-ideas'`），返回 `historyId`；输入草稿和手动收藏仍存浏览器 |
 | POST | `/writing-ideas/api/develop` | 把一条选题深挖成写作启动包（标题 / 结构 / 证据 / 反驳） |
 | GET | `/writing-ideas/api/history` | 当前账号最近 30 批选题摘要（不含完整选题） |

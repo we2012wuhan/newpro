@@ -1390,12 +1390,11 @@
       return;
     }
     if (target && target.closest && target.closest('button,input,textarea,select,label')) return;
+    // 点击正文不翻页：翻页只走左右侧箭头、底栏箭头、键盘、滚轮和横滑；点中间只切换工具栏。
     var rect = rStage.getBoundingClientRect();
     var w = rect.width || 1;
     var x = ev.clientX - rect.left;
-    if (x < w * 0.25) enginePrev();
-    else if (x > w * 0.75) engineNext();
-    else toggleChrome();
+    if (x >= w * 0.25 && x <= w * 0.75) toggleChrome();
   }
 
   function onStageTouchStart(ev) {
@@ -1548,7 +1547,7 @@
     });
     rSlider.addEventListener('blur', function () { state.draggingSlider = false; });
 
-    // 舞台：点击分区 + 横向滑动
+    // 舞台：链接/划线点击 + 中间点击切换工具栏（点击正文不翻页）+ 横向滑动
     rStage.addEventListener('click', onStageClick);
     rStage.addEventListener('touchstart', onStageTouchStart, { passive: true });
     rStage.addEventListener('touchend', onStageTouchEnd, { passive: true });

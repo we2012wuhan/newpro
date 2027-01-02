@@ -50,6 +50,7 @@ data/app.db
 | `awareness_weekly` | 每周觉察规则缓存 | `user + week` |
 | `mail_messages` | QQ 邮箱本地缓存：文件夹、IMAP UID、主题 / 发件人 / 收件人、时间、摘要、正文纯文本与清洗后的 HTML、正文加载状态与错误、大小、已读 / 星标 / 回复标记、附件元数据 JSON | `user + folder + uid`（唯一） |
 | `mail_sync_state` | 每账号每文件夹的同步状态：`UIDVALIDITY`、`UIDNEXT`、邮件数、未读数、最近同步时间与错误 | `user + folder`（主键） |
+| `music_auth` | 网易云音乐扫码登录凭证：网页端 cookie（含 `MUSIC_U`，只在服务端使用）、网易云 uid、昵称、头像、VIP 类型和更新时间；接口不回显 cookie | `user`（主键） |
 
 ## 3. history 通用记录
 
@@ -176,6 +177,24 @@ CREATE INDEX IF NOT EXISTS idx_book_highlights_user_path ON book_highlights(user
 - 划线 `locator` 约定（JSON，带 `v: 1`）：TXT / MD `{v:1, ranges:[{block,start,end}]}`（段落序号 + 段内字符偏移，相对该块 `textContent`，区间最多 100 段、选区文字最多 2000 字）；EPUB `{v:1, cfiRange}`（epub.js CFI 范围）。PDF 不支持文字划线与摘录。
 - **转存每日记录**（`POST /books/api/highlights/note`）：按 `「摘录」\n\n——《书名》 章节 · NN%` 生成一条**当天**的 `daily_notes`（走 `daily_notes.create_note_for_user`，无章节 / 进度为 0 时省略对应部分），标签固定含 `读书摘录`，书名（≤20 字、与标签不同时）追加为第二个标签；直接传正文时摘录 >2000 字返回 `400`，按划线 `id` 转存时 >2000 字自动截断并加 `…`。同一账号当天已有完全相同内容的笔记时不重复写入，返回已有条目并带 `duplicate: true`。划线本身不因转存而改变或删除。
 
+网易云音乐登录凭证用独立表 `music_auth`（不写 `history`，不存播放记录，按登录账号隔离）：
+
+```sql
+CREATE TABLE music_auth(
+    user       TEXT PRIMARY KEY,
+    cookie     TEXT NOT NULL DEFAULT '',      -- 网易云网页端 cookie（含 MUSIC_U），只在服务端使用
+    uid        TEXT NOT NULL DEFAULT '',
+    nickname   TEXT NOT NULL DEFAULT '',
+    avatar     TEXT NOT NULL DEFAULT '',
+    vip_type   INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT ''
+);
+```
+
+- 只有扫码登录成功（`state=ok` 且拿到 `MUSIC_U`）才写入 / 覆盖；退出登录（`POST /music/api/logout`）直接删行。`storage.music_auth_set` 校验 `user` / `cookie` 非空并把 cookie 截断到 8192 字符。
+- 接口（状态、歌单、登录轮询）只返回 `uid / nickname / avatar / vipType`，**任何接口都不回显 cookie**，也不写日志；cookie 只在本进程调 `music.163.com` 时放进请求头。
+- 播放偏好（音质 / 音量 / 播放模式 / 歌词开关 / 上次歌单与曲目进度）和设备级偏好存浏览器 `localStorage['tb_music_prefs_v1']`，不写数据库。
+
 ## 4. 登录数据
 
 账号文件和签名密钥位于：
@@ -233,5 +252,6 @@ SQLite 使用 WAL 模式时，在线复制前最好执行 checkpoint，或在应
 - SQLite 备份包含个人内容，不能公开上传。
 - 实时语音「数据助手」场景查询当前账号的笔记、任务、历史记录、记忆、知识库、本地缓存的 QQ 邮件和活动摘要，查询结果会经服务端脱敏（明显密钥 / Bearer / password 等）并限制长度后回传给豆包实时语音模型；不跨账号，也不使用 embedding 外部接口。
 - QQ 邮箱的账号地址和授权码（`QQMAIL_ADDR` / `QQMAIL_AUTH_CODE`）只从服务端环境变量读取，不写数据库、不写日志、不返回前端；页面只显示打码地址。IMAP 同步与正文 / 附件拉取走只读命令（`EXAMINE` / `BODY.PEEK`），只有用户在页面点击标记已读 / 未读、星标、删除时才改远端状态；用户在页面写邮件 / 回复 / 转发时经 `smtp.qq.com:465` SSL 用同一授权码发信，只提交到 QQ SMTP，不写入本地数据库、不保存已发送副本（服务器「已发送」以 QQ 邮箱自身保存结果为准）；AI 工具只读查本地缓存（正文未缓存时按需只读拉取），不能标记、删除或发信。邮件正文视为不可信内容：HTML 经服务端白名单清洗、远程图片默认拦截；附件下载按需重新拉取整封邮件，不长期落盘原始邮件。
+- 网易云音乐扫码登录得到的 cookie（含 `MUSIC_U`）是本账号的登录凭证：只写 SQLite `music_auth` 并在服务端调 `music.163.com` 时放进请求头，不返回前端、不写日志、不在页面显示；页面只拿到昵称 / 头像 / VIP 状态。歌曲播放地址是网易云 CDN 直链，由浏览器直连获取，音频字节不经过服务器；搜索词和歌曲 ID 会发给网易云网页端接口（非官方开放 API）。
 - 「数据助手」的写入只支持在用户明确确认后新建一条任务看板任务或纯文字每日笔记：`create_task` / `add_note` 只返回待确认内容，不写库；待确认操作只存在当前语音 WebSocket 内存里（90 秒过期、最多挂起 4 个、单会话最多成功写入 10 次），会话断开即丢弃；必须同一账号、同一会话、且用户新一轮明确确认后才由服务端执行写入；不支持删除、修改、图片或批量写入，待确认内容不会写入日志。
 - 删除记录是物理删除，执行前需要确认。
