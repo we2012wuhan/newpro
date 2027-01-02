@@ -15,6 +15,8 @@
   - 正文按需加载（打开详情或 AI 工具取详情时），太大的邮件跳过正文；
   - 标记已读 / 星标 / 删除只有用户在本页点击时才真去改 IMAP（STORE / MOVE）；
   - HTML 正文先在服务端清洗（去脚本 / 内联事件 / 危险标签），默认不加载远程图片；
+  - 发信走 QQ 邮箱 SMTP（smtp.qq.com:465 SSL），复用同一对地址 + 授权码；
+    只有用户在页面主动点「发送」才会发，发件人固定为配置的 QQ 邮箱；
   - 所有给前端的中文错误都不包含账号授权码。
 """
 from __future__ import annotations
@@ -28,8 +30,11 @@ import email.utils
 import html as html_lib
 import imaplib
 import json
+import mimetypes
 import os
 import re
+import smtplib
+import ssl
 import threading
 from html.parser import HTMLParser
 
@@ -38,6 +43,9 @@ from . import storage
 # ---------------- 常量 ----------------
 IMAP_HOST = 'imap.qq.com'
 IMAP_PORT = 993
+SMTP_HOST = 'smtp.qq.com'
+SMTP_PORT = 465
+SMTP_TIMEOUT = 30
 DELETED_FOLDER = 'Deleted Messages'
 DEFAULT_FOLDERS = (
     'INBOX',
@@ -69,6 +77,12 @@ SUBJECT_MAX = 300
 ADDR_MAX = 200
 ATTACH_MAX = 60
 IMAP_TIMEOUT = 20
+SEND_RCPT_MAX = 20
+SEND_SUBJECT_MAX = 300
+SEND_BODY_MAX = 200000
+SEND_ATTACH_MAX = 10
+SEND_ATTACH_EACH = 10 * 1024 * 1024
+SEND_ATTACH_TOTAL = 20 * 1024 * 1024
 
 _CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
 _IMAP_LOCK = threading.Lock()
@@ -112,6 +126,17 @@ def imap_port() -> int:
     if raw.isdigit():
         return max(1, min(65535, int(raw)))
     return IMAP_PORT
+
+
+def smtp_host() -> str:
+    return _env('QQMAIL_SMTP_HOST', SMTP_HOST)
+
+
+def smtp_port() -> int:
+    raw = _env('QQMAIL_SMTP_PORT')
+    if raw.isdigit():
+        return max(1, min(65535, int(raw)))
+    return SMTP_PORT
 
 
 def mask_addr(addr) -> str:
@@ -1527,6 +1552,184 @@ def get_attachment(user: str, msg_id, index) -> tuple:
     except Exception:
         mime = 'application/octet-stream'
     return filename, mime, payload
+
+
+# ---------------- 发信（SMTP） ----------------
+_SMTP_LOCK = threading.Lock()
+_ADDR_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
+
+
+def _clean_subject(value) -> str:
+    text = str(value or '').replace('\r', ' ').replace('\n', ' ').strip()
+    if len(text) > SEND_SUBJECT_MAX:
+        raise MailError('邮件主题太长（最多 %d 字）。' % SEND_SUBJECT_MAX, 400)
+    return text
+
+
+def _split_addrs(value, label: str) -> list:
+    """把「张三 <a@x.com>, b@y.com」拆成 [(展示地址, 小写地址)]。"""
+    raw_items = ([str(v or '') for v in value]
+                 if isinstance(value, (list, tuple)) else [str(value or '')])
+    out = []
+    for raw in raw_items:
+        for item in re.split(r'[,;，；]+', raw):
+            item = item.strip()
+            if not item:
+                continue
+            if len(item) > ADDR_MAX * 2:
+                raise MailError('%s地址太长。' % label, 400)
+            name, addr = email.utils.parseaddr(item)
+            addr = addr.strip().lower()
+            if (not addr or not _ADDR_RE.match(addr)
+                    or '\r' in item or '\n' in item):
+                raise MailError('%s里有无效的邮箱地址：%s' % (label, item[:80]), 400)
+            formatted = email.utils.formataddr((name, addr)) if name else addr
+            out.append((formatted, addr))
+    return out
+
+
+def _dedupe_addrs(items) -> list:
+    seen = set()
+    out = []
+    for item in items:
+        if item[1] in seen:
+            continue
+        seen.add(item[1])
+        out.append(item)
+    return out
+
+
+def _attach_name(raw) -> str:
+    text = re.split(r'[\\/]+', str(raw or ''))[-1]
+    text = re.sub(r'[\x00-\x1f\x7f"]', '', text).strip()
+    if not text or text in ('.', '..'):
+        text = 'attachment'
+    return text[:200]
+
+
+def build_outgoing(addr: str, to_list, cc_list, subject: str,
+                   body: str, attachments) -> object:
+    """组一封 UTF-8 纯文本邮件（附件按需加上），密送地址只进信封不进头部。"""
+    msg = email.message.EmailMessage()
+    msg['From'] = addr
+    if to_list:
+        msg['To'] = ', '.join(item[0] for item in to_list)
+    if cc_list:
+        msg['Cc'] = ', '.join(item[0] for item in cc_list)
+    msg['Subject'] = subject
+    msg['Date'] = email.utils.formatdate(localtime=True)
+    domain = addr.split('@', 1)[1] if '@' in addr else None
+    msg['Message-ID'] = email.utils.make_msgid(domain=domain)
+    msg.set_content(body or '', subtype='plain', charset='utf-8')
+    for name, data, mime in attachments:
+        safe = _attach_name(name)
+        ctype = str(mime or '').strip().lower()
+        if ctype.count('/') != 1:
+            ctype = mimetypes.guess_type(safe)[0] or 'application/octet-stream'
+        maintype, subtype = ctype.split('/', 1)
+        maintype = maintype.strip() or 'application'
+        subtype = subtype.strip() or 'octet-stream'
+        msg.add_attachment(data, maintype=maintype, subtype=subtype,
+                           filename=safe)
+    return msg
+
+
+def _smtp_connect():
+    try:
+        return smtplib.SMTP_SSL(smtp_host(), smtp_port(),
+                                timeout=SMTP_TIMEOUT,
+                                context=ssl.create_default_context())
+    except (OSError, smtplib.SMTPException) as exc:
+        raise MailError('连接 QQ 邮箱 SMTP 服务失败，请检查网络后再试。', 502) from exc
+
+
+def send_message(user: str, to='', cc='', bcc='', subject='', body='',
+                 attachments=None) -> dict:
+    """发一封邮件；发件人固定为 .env 里配置的 QQ 邮箱。"""
+    require_configured()
+    if not str(user or '').strip():
+        raise MailError('未登录。', 401)
+    addr, code = account()
+    to_list = _dedupe_addrs(_split_addrs(to, '收件人'))
+    cc_list = _dedupe_addrs(_split_addrs(cc, '抄送'))
+    bcc_list = _dedupe_addrs(_split_addrs(bcc, '密送'))
+    recipients = _dedupe_addrs(to_list + cc_list + bcc_list)
+    if not recipients:
+        raise MailError('至少填写一个收件人。', 400)
+    if len(recipients) > SEND_RCPT_MAX:
+        raise MailError('收件人太多了（最多 %d 个）。' % SEND_RCPT_MAX, 400)
+    clean_subject = _clean_subject(subject)
+    text = str(body or '')
+    if len(text) > SEND_BODY_MAX:
+        raise MailError('邮件正文太长（最多 %d 字）。' % SEND_BODY_MAX, 400)
+    atts = list(attachments or [])
+    if len(atts) > SEND_ATTACH_MAX:
+        raise MailError('附件太多了（最多 %d 个）。' % SEND_ATTACH_MAX, 400)
+    cleaned = []
+    total = 0
+    for item in atts:
+        if not isinstance(item, dict):
+            raise MailError('附件数据格式不对。', 400)
+        raw_name = item.get('name') or 'attachment'
+        data = item.get('data')
+        if not isinstance(data, (bytes, bytearray)):
+            raise MailError('附件数据格式不对。', 400)
+        data = bytes(data)
+        if len(data) > SEND_ATTACH_EACH:
+            raise MailError('附件「%s」太大了（单个最多 %d MB）。'
+                            % (_attach_name(raw_name),
+                               SEND_ATTACH_EACH // 1048576), 413)
+        total += len(data)
+        if total > SEND_ATTACH_TOTAL:
+            raise MailError('附件总大小超过 %d MB 上限。'
+                            % (SEND_ATTACH_TOTAL // 1048576), 413)
+        cleaned.append((raw_name, data, item.get('mime') or ''))
+    msg = build_outgoing(addr, to_list, cc_list, clean_subject, text, cleaned)
+    envelope = [item[1] for item in recipients]
+    refused = {}
+    with _SMTP_LOCK:
+        server = None
+        try:
+            server = _smtp_connect()
+            try:
+                server.login(addr, code)
+            except smtplib.SMTPAuthenticationError as exc:
+                raise MailError(
+                    'QQ 邮箱登录失败，请检查 QQMAIL_AUTH_CODE 是否为有效的授权码。',
+                    502) from exc
+            refused = server.send_message(
+                msg, from_addr=addr, to_addrs=envelope) or {}
+        except MailError:
+            raise
+        except smtplib.SMTPRecipientsRefused as exc:
+            raise MailError('收件人被 QQ 邮箱拒绝，请检查地址后重试。', 502) from exc
+        except smtplib.SMTPException as exc:
+            raise MailError('发送邮件失败，请稍后重试。', 502) from exc
+        except OSError as exc:
+            raise MailError('发送邮件失败：连接 QQ 邮箱 SMTP 中断。', 502) from exc
+        finally:
+            if server is not None:
+                try:
+                    server.quit()
+                except Exception:
+                    pass
+    refused_addrs = sorted(str(k) for k in refused.keys()) if refused else []
+    result = {
+        'ok': True,
+        'message': '邮件已发送',
+        'subject': clean_subject,
+        'to': len(to_list),
+        'cc': len(cc_list),
+        'bcc': len(bcc_list),
+        'refused': refused_addrs,
+    }
+    if refused_addrs:
+        result['message'] = ('邮件已发送，但有收件人被拒绝：'
+                             + '，'.join(refused_addrs[:5]))
+    return result
 
 
 # ---------------- 给 AI 工具用的只读入口 ----------------

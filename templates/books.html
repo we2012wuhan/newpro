@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#8a6a3f">
+<title>电子书</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/books.css?v=4">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+</head>
+<body>
+
+<!-- ============ 书架 ============ -->
+<div id="libView" class="lib-view">
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="mark" aria-hidden="true">📖</div>
+      <div class="brand-text">
+        <div class="ttl">电子书</div>
+        <div class="sub" id="libSub">阿里云盘 · 只读阅读 · 护眼排版</div>
+      </div>
+      <div class="top-actions">
+        <span class="tb-mount"></span>
+        <a class="back" href="/">← 首页</a>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="banner" id="libBanner" hidden>
+      <span id="libBannerText"></span>
+      <button type="button" id="libRetry">重试</button>
+    </div>
+    <div class="lib-bar">
+      <nav class="lib-tabs" role="tablist" aria-label="书架分类">
+        <button type="button" class="lib-tab on" data-tab="all" role="tab" aria-selected="true">全部</button>
+        <button type="button" class="lib-tab" data-tab="recent" role="tab" aria-selected="false">最近在读</button>
+        <button type="button" class="lib-tab" data-tab="favorites" role="tab" aria-selected="false">收藏</button>
+      </nav>
+      <div class="crumbs-row" id="crumbsRow">
+        <div class="crumbs" id="crumbs"></div>
+        <button type="button" class="refresh-btn" id="refreshBtn" aria-label="刷新目录" title="刷新目录">↻ 刷新</button>
+      </div>
+    </div>
+    <div class="list-head">
+      <b id="listTitle">书籍</b>
+      <span id="listHint"></span>
+    </div>
+    <div class="book-list" id="bookList"></div>
+    <div class="empty" id="libEmpty" hidden></div>
+  </main>
+</div>
+
+<!-- ============ 阅读视图 ============ -->
+<div id="readerView" class="reader-view" data-palette="paper" hidden>
+  <div class="r-stage" id="rStage">
+    <div class="r-host" id="rHost"></div>
+  </div>
+  <div class="r-scrim r-scrim-dim" id="rDim" aria-hidden="true"></div>
+  <div class="r-scrim r-scrim-warm" id="rWarm" aria-hidden="true"></div>
+
+  <button class="r-arrow r-arrow-prev" type="button" id="rSidePrev" aria-label="上一页" title="上一页">‹</button>
+  <button class="r-arrow r-arrow-next" type="button" id="rSideNext" aria-label="下一页" title="下一页">›</button>
+
+  <header class="r-top" id="rTop">
+    <button class="r-btn" type="button" id="rBack" aria-label="返回书架" title="返回书架">←</button>
+    <div class="r-title" id="rTitle"></div>
+    <button class="r-btn" type="button" id="rFav" aria-label="收藏" title="收藏" aria-pressed="false">☆</button>
+    <button class="r-btn" type="button" id="rTocBtn" aria-label="目录" title="目录">☰</button>
+    <button class="r-btn" type="button" id="rHlBtn" aria-label="划线记录" title="划线记录">✎</button>
+    <button class="r-btn" type="button" id="rSetBtn" aria-label="阅读设置" title="阅读设置">Aa</button>
+  </header>
+
+  <div class="r-selbar" id="rSelBar" role="toolbar" aria-label="选中文字操作" hidden>
+    <button type="button" class="sel-act hl" id="selHl">划线</button>
+    <button type="button" class="sel-act" id="selNote">存入每日记录</button>
+    <button type="button" class="sel-act" id="selCopy">复制</button>
+  </div>
+
+  <div class="r-hlpop" id="rHlPop" role="toolbar" aria-label="划线操作" hidden>
+    <button type="button" class="sel-act" id="hlNote">存入每日记录</button>
+    <button type="button" class="sel-act danger" id="hlDel">删除划线</button>
+  </div>
+
+  <footer class="r-bottom" id="rBottom">
+    <button class="r-btn" type="button" id="rPrev" aria-label="上一页" title="上一页">‹</button>
+    <input class="r-slider" type="range" id="rSlider" min="0" max="1000" step="1" value="0" aria-label="阅读进度">
+    <button class="r-btn" type="button" id="rNext" aria-label="下一页" title="下一页">›</button>
+    <span class="r-progress" id="rProgress" aria-live="polite"></span>
+  </footer>
+
+  <div class="r-drawer-mask" id="rMask"></div>
+
+  <aside class="r-drawer r-toc" id="tocDrawer" aria-label="目录" aria-hidden="true">
+    <div class="r-drawer-head">
+      <b>目录</b>
+      <button class="r-btn" type="button" id="tocClose" aria-label="关闭目录">×</button>
+    </div>
+    <div class="r-drawer-body" id="tocList"></div>
+  </aside>
+
+  <aside class="r-drawer r-highlights" id="hlDrawer" aria-label="划线记录" aria-hidden="true">
+    <div class="r-drawer-head">
+      <b>划线记录</b>
+      <button class="r-btn" type="button" id="hlClose" aria-label="关闭划线记录">×</button>
+    </div>
+    <div class="r-drawer-body" id="hlList"></div>
+  </aside>
+
+  <aside class="r-drawer r-settings" id="setDrawer" aria-label="阅读设置" aria-hidden="true">
+    <div class="r-drawer-head">
+      <b>阅读设置</b>
+      <button class="r-btn" type="button" id="setClose" aria-label="关闭设置">×</button>
+    </div>
+    <div class="r-drawer-body set-body">
+      <section class="set-sec">
+        <div class="set-label">护眼配色</div>
+        <div class="pal-row" id="palRow" role="radiogroup" aria-label="阅读配色"></div>
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>亮度</span><output id="brightVal">100%</output></div>
+        <input type="range" id="brightRange" min="40" max="100" step="1" value="100" aria-label="亮度">
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>暖光（降低蓝光）</span><output id="warmVal">20%</output></div>
+        <input type="range" id="warmRange" min="0" max="100" step="1" value="20" aria-label="暖光">
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>字号</span><output id="fontVal">20</output></div>
+        <div class="set-row">
+          <button type="button" class="step-btn" id="fontMinus" aria-label="减小字号">A−</button>
+          <input type="range" id="fontRange" min="16" max="32" step="1" value="20" aria-label="字号">
+          <button type="button" class="step-btn" id="fontPlus" aria-label="增大字号">A+</button>
+        </div>
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>行距</span><output id="lineVal">1.8</output></div>
+        <input type="range" id="lineRange" min="1.5" max="2.2" step="0.05" value="1.8" aria-label="行距">
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>版心宽度</span><output id="charsVal">34 字/行</output></div>
+        <input type="range" id="charsRange" min="28" max="40" step="1" value="34" aria-label="版心宽度">
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>字体（使用本机字体，不下载网络字体）</span></div>
+        <div class="seg-row" id="fontRow" role="radiogroup" aria-label="字体"></div>
+      </section>
+      <section class="set-sec">
+        <div class="set-label"><span>翻页方式</span></div>
+        <div class="seg-row" id="modeRow" role="radiogroup" aria-label="翻页方式">
+          <button type="button" class="seg" data-mode="paginated" aria-pressed="true">左右翻页</button>
+          <button type="button" class="seg" data-mode="scroll" aria-pressed="false">上下滚动</button>
+        </div>
+      </section>
+      <section class="set-sec" id="colSec">
+        <div class="set-label"><span>分栏显示</span><output id="colVal">单栏</output></div>
+        <div class="seg-row" id="colRow" role="radiogroup" aria-label="分栏显示">
+          <button type="button" class="seg" data-cols="1" aria-pressed="true">单栏</button>
+          <button type="button" class="seg" data-cols="2" aria-pressed="false">双栏</button>
+          <button type="button" class="seg" data-cols="3" aria-pressed="false">三栏</button>
+        </div>
+        <p class="set-note" id="colNote" hidden></p>
+      </section>
+      <section class="set-sec" id="pdfSec" hidden>
+        <div class="set-label"><span>PDF 显示</span></div>
+        <div class="seg-row" id="pdfZoomRow" role="radiogroup" aria-label="PDF 缩放">
+          <button type="button" class="seg" data-zoom="width" aria-pressed="true">适合宽度</button>
+          <button type="button" class="seg" data-zoom="page" aria-pressed="false">适合整页</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="pdfInvert"> 夜间反色（深色配色下生效，会把图片一起反色）</label>
+      </section>
+      <section class="set-sec" id="txtSec" hidden>
+        <label class="chk"><input type="checkbox" id="txtIndent" checked> TXT 段首缩进两字</label>
+      </section>
+      <section class="set-sec" id="epubSec" hidden>
+        <label class="chk"><input type="checkbox" id="epubKeep"> 保留书籍原有字体与配色（关闭时强制使用护眼配色）</label>
+      </section>
+      <p class="set-note">配色、字号等偏好只保存在这台设备；阅读进度按账号同步。</p>
+    </div>
+  </aside>
+
+  <div class="r-resume" id="rResume" role="status" hidden>
+    <span id="rResumeText"></span>
+    <button type="button" class="res-act" id="rRestart">从头开始</button>
+    <button type="button" class="res-act primary" id="rResumeOk">继续</button>
+  </div>
+
+  <div class="r-loading" id="rLoading" hidden><span>正在加载…</span></div>
+  <div class="r-error" id="rError" hidden>
+    <span id="rErrorText"></span>
+    <button type="button" class="res-act" id="rErrorClose">返回书架</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><a class="toast-link" id="toastLink" href="/notes" hidden>去查看</a></div>
+<script src="/static/markdown.js?v=2" defer></script>
+<script src="/static/books-core.js?v=2" defer></script>
+<script src="/static/books-engines.js?v=4" defer></script>
+<script src="/static/books.js?v=5" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

@@ -42,12 +42,12 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import requests
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
-from starlette.background import BackgroundTask
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from . import alist_gateway as alist
 from . import storage
+from .alist_gateway import AlistError
 
 router = APIRouter()
 _BASE_DIR = Path(__file__).resolve().parent.parent
@@ -79,13 +79,6 @@ MIME_FALLBACK = {
     '.ts': 'video/mp2t', '.mts': 'video/mp2t', '.m2ts': 'video/mp2t',
     '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg', '.3gp': 'video/3gpp',
 }
-
-_TOKEN_LOCK = threading.Lock()
-_TOKEN = {'key': None, 'value': ''}
-_LIST_CACHE = {}
-_LIST_LOCK = threading.Lock()
-_LIST_TTL = 12          # AList 自己也有缓存，这里只挡页面反复请求
-_LIST_CACHE_MAX = 80
 
 # 资源搜索 / 转存
 RESOURCE_MAX_ACTIVE = 2
@@ -143,19 +136,15 @@ _WORKER_LOCK = threading.Lock()
 _WORKER_STARTED = False
 
 
-class MediaError(RuntimeError):
-    """可以直接显示给用户的一句话错误。"""
+MediaError = AlistError
 
 
 def _env(name: str, default: str = '') -> str:
-    return (os.environ.get(name) or '').strip() or default
+    return alist.env(name, default)
 
 
 def _alist_url() -> str:
-    raw = _env('ALIST_URL', 'http://127.0.0.1:5244').rstrip('/')
-    if not raw.startswith(('http://', 'https://')):
-        raw = 'http://' + raw
-    return raw
+    return alist.alist_url()
 
 
 def _root() -> str:
@@ -163,14 +152,7 @@ def _root() -> str:
 
 
 def _norm_path(raw) -> str:
-    """把路径规整成 AList 的绝对虚拟路径。
-
-    只保留正常片段，`..` 和 `.` 直接丢掉 —— 与其尝试解析，不如让越界路径
-    根本构造不出来。文件名里真带点号（如 a..b.mp3）不受影响。
-    """
-    text = str(raw or '/').replace('\\', '/')
-    parts = [part for part in text.split('/') if part and part not in ('.', '..')]
-    return '/' + '/'.join(parts)
+    return alist.norm_path(raw)
 
 
 def _safe_path(raw) -> str:
@@ -182,15 +164,11 @@ def _safe_path(raw) -> str:
 
 
 def _join(parent: str, name: str) -> str:
-    parent = _norm_path(parent)
-    name = str(name or '').replace('/', '').strip()
-    if not name:
-        return parent
-    return parent + '/' + name if parent != '/' else '/' + name
+    return alist.join_path(parent, name)
 
 
 def _ext(name: str) -> str:
-    return Path(str(name or '')).suffix.lower()
+    return alist.ext(name)
 
 
 def _kind_of(name: str) -> str:
@@ -224,160 +202,43 @@ def _clean(value, limit: int) -> str:
 
 
 # ---------------------------------------------------------------
-# AList 客户端：登录一次，缓存 token；401 时强制重登一次
+# AList 客户端：薄包装到共享网关（保留原名，方便测试 patch）
 # ---------------------------------------------------------------
 def _credentials():
-    return (_alist_url(), _env('ALIST_USERNAME', 'admin'), _env('ALIST_PASSWORD'))
+    return alist._credentials()
 
 
 def _clear_token():
-    with _TOKEN_LOCK:
-        _TOKEN['key'] = None
-        _TOKEN['value'] = ''
+    alist.clear_token()
 
 
 def _token(force: bool = False) -> str:
-    base, username, password = _credentials()
-    if not password:
-        raise MediaError('还没有配置 ALIST_PASSWORD，影音库无法登录 AList。')
-    key = (base, username, password)
-    with _TOKEN_LOCK:
-        if not force and _TOKEN['key'] == key and _TOKEN['value']:
-            return _TOKEN['value']
-        try:
-            resp = requests.post(
-                base + '/api/auth/login',
-                json={'username': username, 'password': password},
-                timeout=10,
-            )
-        except requests.RequestException:
-            raise MediaError('连不上 AList，请检查 ALIST_URL 和容器状态。') from None
-        try:
-            data = resp.json()
-        except ValueError:
-            raise MediaError('AList 登录接口返回了非 JSON 内容。') from None
-        if not isinstance(data, dict):
-            raise MediaError('AList 登录接口返回格式不对。')
-        if resp.status_code >= 400 or data.get('code') != 200:
-            msg = str(data.get('message') or data.get('msg') or '账号或密码不正确')[:120]
-            raise MediaError('AList 登录失败：%s' % msg)
-        payload = data.get('data') if isinstance(data.get('data'), dict) else {}
-        token = str(payload.get('token') or '')
-        if not token:
-            raise MediaError('AList 登录成功，但没有返回 token。')
-        _TOKEN['key'] = key
-        _TOKEN['value'] = token
-        return token
+    return alist.token(force=force)
 
 
 def _request_data(method: str, path: str, payload: dict | None = None,
                   params: dict | None = None, timeout: int = 20):
-    """调用 AList/OpenList 接口，返回 data 字段（可能是 dict、list 或 None）。
-
-    失败时把 body 里的 data 挂到异常上：创建存储初始化失败时 OpenList 会
-    返回 500，但 data.id 已经写进数据库，调用方需要拿到 id 去清理。
-    """
-    base = _alist_url()
-    last_msg = ''
-    for attempt in range(2):
-        token = _token(force=attempt > 0)
-        headers = {'Authorization': token}
-        if payload is not None:
-            headers['Content-Type'] = 'application/json'
-        try:
-            resp = requests.request(
-                method, base + path, headers=headers,
-                json=payload if payload is not None else None,
-                params=params, timeout=timeout)
-        except requests.RequestException:
-            raise MediaError('连不上 AList，请检查 ALIST_URL 和容器状态。') from None
-        try:
-            body = resp.json()
-        except ValueError:
-            raise MediaError('AList 返回了非 JSON 内容，请检查 ALIST_URL 是否指向 AList。') from None
-        if not isinstance(body, dict):
-            raise MediaError('AList 返回格式不对。')
-        code = body.get('code')
-        if (resp.status_code in (401, 403) or code == 401) and attempt == 0:
-            _clear_token()
-            continue
-        if resp.status_code >= 400 or code not in (200, None):
-            last_msg = str(body.get('message') or body.get('msg') or '')[:200]
-            error = MediaError(last_msg or 'AList 请求失败（HTTP %s）' % resp.status_code)
-            try:
-                error.data = body.get('data')
-            except Exception:
-                pass
-            raise error
-        return body.get('data')
-    raise MediaError(last_msg or 'AList 登录已失效，请重试。')
+    return alist.request_data(method, path, payload=payload, params=params, timeout=timeout)
 
 
 def _request(path: str, payload: dict | None = None, timeout: int = 20) -> dict:
-    """调用 AList 的 POST JSON 接口，返回 data 字段（非 dict 时退化为空）。"""
-    data = _request_data('POST', path, payload=payload or {}, timeout=timeout)
-    return data if isinstance(data, dict) else {}
+    return alist.request(path, payload=payload, timeout=timeout)
 
 
 def _list_dir(path: str, refresh: bool = False) -> list:
-    """取目录内容（AList 原始条目），带 12 秒缓存。"""
-    key = (_alist_url(), path)
-    now = time.time()
-    if not refresh:
-        with _LIST_LOCK:
-            hit = _LIST_CACHE.get(key)
-        if hit and now - hit[0] < _LIST_TTL:
-            return hit[1]
-    data = _request('/api/fs/list', {
-        'path': path, 'password': '', 'page': 1, 'per_page': 0, 'refresh': bool(refresh),
-    })
-    content = data.get('content')
-    if content is None:
-        content = []
-    if not isinstance(content, list):
-        raise MediaError('AList 返回的目录格式不对。')
-    with _LIST_LOCK:
-        if len(_LIST_CACHE) >= _LIST_CACHE_MAX:
-            oldest = min(_LIST_CACHE.items(), key=lambda pair: pair[1][0])[0]
-            _LIST_CACHE.pop(oldest, None)
-        _LIST_CACHE[key] = (now, content)
-    return content
+    return alist.list_dir(path, refresh=refresh)
 
 
 def _clear_cache():
-    with _LIST_LOCK:
-        _LIST_CACHE.clear()
+    alist.clear_cache()
 
 
 def _file_info(path: str) -> dict:
-    data = _request('/api/fs/get', {'path': path, 'password': ''})
-    if not data:
-        raise MediaError('AList 没有返回这个文件的信息，可能已被移动或删除。')
-    if data.get('is_dir'):
-        raise MediaError('这是一个文件夹，不能直接播放。')
-    return data
+    return alist.file_info(path)
 
 
 def _resolve_stream_url(raw: str) -> tuple[str, bool]:
-    """把 AList 的 raw_url 修成容器里能访问的地址。
-
-    返回 (url, 是否 AList 自身地址)。AList 在 Docker 里可能把 raw_url 写成
-    http://127.0.0.1:5244/p/...，对 app 容器来说那是它自己，必须换回服务名。
-    """
-    raw = str(raw or '').strip()
-    if not raw:
-        raise MediaError('AList 没有返回播放地址，请检查存储是否开启 Web 代理。')
-    base = _alist_url()
-    parsed = urlparse(raw)
-    if not parsed.scheme:
-        if raw.startswith('/'):
-            return base + raw, True
-        return base + '/' + raw.lstrip('/'), True
-    if parsed.path.startswith(('/p/', '/d/')):
-        query = ('?' + parsed.query) if parsed.query else ''
-        return base + parsed.path + query, True
-    same_host = parsed.netloc == urlparse(base).netloc
-    return raw, same_host
+    return alist.resolve_stream_url(raw)
 
 
 # ---------------------------------------------------------------
@@ -1343,49 +1204,11 @@ def media_stream(request: Request, path: str = Query('')):
     except Exception:
         return Response('读取播放地址失败', status_code=502, media_type='text/plain; charset=utf-8')
 
-    headers = {'Accept-Encoding': 'identity'}
-    range_header = request.headers.get('range')
-    if range_header:
-        headers['Range'] = range_header
-    if_range = request.headers.get('if-range')
-    if if_range:
-        headers['If-Range'] = if_range
-    if is_alist:
-        try:
-            headers['Authorization'] = _token()
-        except MediaError as exc:
-            return Response(str(exc), status_code=502, media_type='text/plain; charset=utf-8')
-
     try:
-        upstream = requests.get(
-            stream_url, headers=headers, stream=True, timeout=(10, 90), allow_redirects=True)
-    except requests.RequestException:
-        return Response('连接云盘失败', status_code=502, media_type='text/plain; charset=utf-8')
+        upstream = alist.open_upstream(request, stream_url, is_alist)
+    except MediaError as exc:
+        return Response(str(exc), status_code=502, media_type='text/plain; charset=utf-8')
 
-    if upstream.status_code not in (200, 206, 416):
-        upstream.close()
-        return Response('云盘没有返回可播放的数据', status_code=502,
-                        media_type='text/plain; charset=utf-8')
-
-    passthrough = ('Content-Length', 'Content-Range', 'Accept-Ranges', 'Last-Modified', 'ETag')
-    out_headers = {}
-    for key in passthrough:
-        value = upstream.headers.get(key)
-        if value:
-            out_headers[key] = value
-    ctype = upstream.headers.get('Content-Type') or MIME_FALLBACK.get(_ext(target))
-    if ctype:
-        out_headers['Content-Type'] = ctype
-    out_headers['Cache-Control'] = 'private, max-age=60'
-    out_headers['X-Content-Type-Options'] = 'nosniff'
-
-    if upstream.status_code == 416:
-        upstream.close()
-        return Response(status_code=416, headers=out_headers)
-
-    return StreamingResponse(
-        upstream.iter_content(chunk_size=64 * 1024),
-        status_code=upstream.status_code,
-        headers=out_headers,
-        background=BackgroundTask(upstream.close),
-    )
+    return alist.proxy_response(
+        upstream, fallback_type=MIME_FALLBACK.get(_ext(target)),
+        bad_status_message='云盘没有返回可播放的数据')

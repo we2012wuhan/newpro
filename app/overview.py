@@ -45,6 +45,7 @@ TOOL_META = {
     'goal-split': {'name': '目标拆解器', 'ico': '🎯', 'href': '/goal-split', 'deep': True},
     'focus': {'name': '专注台', 'ico': '🍅', 'href': '/focus', 'deep': False},
     'site-collect': {'name': '网站收集', 'ico': '🔖', 'href': '/site-collect', 'deep': True},
+    'prompt-library': {'name': '提示词库', 'ico': '📝', 'href': '/prompt-library', 'deep': True},
     'first_principles': {'name': '第一性原理', 'ico': '🧩', 'href': '/ask-hub?tab=fp', 'deep': True},
     'web-search': {'name': '联网搜索 · 聊天模式', 'ico': '🌐', 'href': '/web-search', 'deep': True},
     'web-search-work': {'name': '联网搜索 · 工作模式', 'ico': '🧭', 'href': '/web-search', 'deep': False},
@@ -63,6 +64,7 @@ TOOL_META = {
     'quiz': {'name': '出题小工具', 'ico': '📋', 'href': '/quiz', 'deep': False},
     'kanban': {'name': '任务看板', 'ico': '📌', 'href': '/kanban', 'deep': False},
     'writing-ideas': {'name': '写作选题', 'ico': '💡', 'href': '/article?tab=ideas', 'deep': False},
+    'golden_circle': {'name': '黄金圈思维', 'ico': '🟡', 'href': '/golden-circle', 'deep': True},
 }
 
 _FALLBACK = (
@@ -139,6 +141,8 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(payload.get('task')) or _text(payload.get('intent'))
     if tool == 'site-collect':
         return _text(payload.get('why')) or _text(payload.get('url'))
+    if tool == 'prompt-library':
+        return _text(payload.get('summary')) or _text(payload.get('body'))
     if tool == 'trip':
         req = payload.get('request') if isinstance(payload.get('request'), dict) else {}
         if req.get('origin') or req.get('destination'):
@@ -185,6 +189,8 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(payload.get('note')) or {
             'todo': '待办', 'doing': '进行中', 'done': '已完成',
         }.get(payload.get('status'), '任务')
+    if tool == 'golden_circle':
+        return _text(payload.get('why')) or _text(payload.get('subject'))
     return ''
 
 
@@ -241,6 +247,14 @@ def _status(tool: str, payload: dict) -> dict:
         # 收藏没有「收尾」这一说，不参与「没收尾」筛选，但状态标签照样显示
         label = {'new': '待看', 'using': '常用', 'archived': '归档'}.get(payload.get('state'), '')
         return {'tracked': False, 'open': False, 'label': label}
+    if tool == 'prompt-library':
+        # 提示词收藏没有「收尾」这一说，不参与「没收尾」筛选
+        bits = []
+        if payload.get('used_n'):
+            bits.append('用过 %s 次' % payload.get('used_n'))
+        if payload.get('rating'):
+            bits.append('★ %s' % payload.get('rating'))
+        return {'tracked': False, 'open': False, 'label': ' · '.join(bits) or '还没用过'}
     if tool == 'web-search':
         return {'tracked': False, 'open': False,
                 'label': '%s 个来源' % _count(payload.get('sources'))}
@@ -325,6 +339,15 @@ def _status(tool: str, payload: dict) -> dict:
     if tool == 'study-map':
         return {'tracked': False, 'open': False,
                 'label': '%s 个节点' % _tree_count(payload.get('nodes'))}
+    if tool == 'golden_circle':
+        hows = payload.get('hows') if isinstance(payload.get('hows'), list) else []
+        whats = payload.get('whats') if isinstance(payload.get('whats'), list) else []
+        if hows or whats:
+            return {'tracked': False, 'open': False,
+                    'label': '%d 条 How · %d 条 What' % (len(hows), len(whats))}
+        if _text(payload.get('why')):
+            return {'tracked': False, 'open': False, 'label': 'Why 已写'}
+        return {'tracked': False, 'open': False, 'label': '还没写 Why'}
     return {'tracked': False, 'open': False, 'label': ''}
 
 
@@ -358,6 +381,23 @@ def _detail(tool: str, payload: dict) -> list:
         add('已走步数', payload.get('step'), 8)
         add('对话轮数', _count(payload.get('turns')), 8)
         add('是否收尾', '是' if payload.get('finished') else '否', 8)
+    elif tool == 'golden_circle':
+        themes = [t for t in (payload.get('themes') or [])
+                  if isinstance(t, dict) and _text(t.get('name'))]
+        if themes:
+            add('主题', '、'.join(_text(t.get('name'), 30) for t in themes), 160)
+        hows = [h for h in (payload.get('hows') or [])
+                if isinstance(h, dict) and _text(h.get('text'))]
+        if hows:
+            add('How', ' / '.join(_text(h.get('text'), 40) for h in hows), 200)
+        whats = [w for w in (payload.get('whats') or [])
+                 if isinstance(w, dict) and _text(w.get('text'))]
+        if whats:
+            add('What', ' / '.join(_text(w.get('text'), 40) for w in whats), 200)
+        stories = [s for s in (payload.get('stories') or [])
+                   if isinstance(s, dict) and _text(s.get('text'))]
+        if stories:
+            add('经历故事', '%d 段' % len(stories), 8)
     elif tool == 'goal-split':
         add('目标', payload.get('statement') or payload.get('raw'))
         add('截止', payload.get('deadline'), 20)
@@ -394,6 +434,13 @@ def _detail(tool: str, payload: dict) -> list:
                 add('AI 分数', analysis.get('score'), 8)
             add('AI 依据', analysis.get('basis'), 60)
         add('备注', payload.get('note'))
+    elif tool == 'prompt-library':
+        add('分类', {'writing': '写作', 'learning': '学习', 'work': '工作', 'analysis': '分析',
+                     'code': '编程', 'media': '图像视频', 'life': '生活', 'other': '其他'}.get(payload.get('cat')), 20)
+        add('一句话总结', payload.get('summary'))
+        add('好在哪', payload.get('why'))
+        add('正文', payload.get('body'))
+        add('我的批注', payload.get('note'))
     elif tool == 'study-assistant':
         add('主题', payload.get('topic'))
         add('现在会的', payload.get('level'))

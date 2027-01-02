@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#B0812F">
+<title>黄金圈思维</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/golden-circle.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <div class="head-main">
+      <h1>黄金圈思维</h1>
+      <p class="sub">从真实经历出发找到你的 Why，再落到 How 和 What。手工向导 + 同心圆画布，不调用 AI。</p>
+    </div>
+    <div class="top-actions">
+      <span class="tb-mount"></span>
+      <a class="back" href="/">← 首页</a>
+    </div>
+  </header>
+
+  <div class="gc-layout">
+    <section class="card canvas-card" aria-label="同心圆画布">
+      <div class="card-h">同心圆画布 <span class="mini">点圆环可跳到对应步骤</span></div>
+      <div class="gc-canvas" id="canvasBox"></div>
+      <div class="canvas-legend" aria-hidden="true">
+        <span class="lg"><i class="lg-dot lg-why"></i>Why · 信念</span>
+        <span class="lg"><i class="lg-dot lg-how"></i>How · 做法</span>
+        <span class="lg"><i class="lg-dot lg-what"></i>What · 在做的事</span>
+      </div>
+      <p class="canvas-note" id="canvasNote"></p>
+      <div class="act-grid">
+        <button type="button" class="btn primary" id="saveBtn">保存</button>
+        <button type="button" class="btn" id="saveAsBtn" disabled>另存为</button>
+        <button type="button" class="btn" id="noteBtn">存入每日记录</button>
+        <button type="button" class="btn" id="newBtn">新建</button>
+        <button type="button" class="btn ghost" id="svgBtn">导出 SVG</button>
+        <button type="button" class="btn ghost" id="pngBtn">导出 PNG</button>
+        <button type="button" class="btn ghost" id="mdBtn">导出 Markdown</button>
+        <button type="button" class="btn ghost danger" id="delBtn" disabled>删除</button>
+      </div>
+      <div class="save-state" id="saveState" role="status" aria-live="polite">新的一份</div>
+    </section>
+
+    <div class="steps-col">
+      <section class="card subject-card">
+        <label class="fld-lbl" for="subjectInput">给这份黄金圈起个名字（可选）</label>
+        <input type="text" class="inp" id="subjectInput" maxlength="60" placeholder="比如「2027 年的我：把复杂变简单」">
+      </section>
+
+      <section class="card step" data-step="1" id="step1">
+        <div class="step-h">
+          <span class="step-num">1</span>
+          <h2 class="step-name">收集故事</h2>
+          <span class="step-meta" id="st1Meta"></span>
+        </div>
+        <p class="step-tip">先不问「你想成为谁」，先问「你真实经历过什么」。写几段具体的事：高峰、低谷、让你不平的事、自发投入的事、决定不做的事。越具体越好。</p>
+        <div class="list" id="storyList"></div>
+        <button type="button" class="btn sm add-btn" id="addStoryBtn">＋ 添加一段经历</button>
+      </section>
+
+      <section class="card step" data-step="2" id="step2">
+        <div class="step-h">
+          <span class="step-num">2</span>
+          <h2 class="step-name">找主题</h2>
+          <span class="step-meta" id="st2Meta"></span>
+        </div>
+        <p class="step-tip">回头看写下的经历：哪些感受、哪类事反复出现？把它提炼成一个词或一句话，再勾上支撑它的经历。</p>
+        <div class="list" id="themeList"></div>
+        <button type="button" class="btn sm add-btn" id="addThemeBtn">＋ 添加一个主题</button>
+      </section>
+
+      <section class="card step" data-step="3" id="step3">
+        <div class="step-h">
+          <span class="step-num">3</span>
+          <h2 class="step-name">写 Why Statement</h2>
+          <span class="step-meta" id="st3Meta"></span>
+        </div>
+        <p class="step-tip">把 Why 写成一句话：句式「为了 ___，从而 ___」。先写两三句候选，再挑最像你的那一句。Why 是信念，不是 KPI。</p>
+        <label class="fld-lbl" for="whyMain">我的 Why</label>
+        <textarea class="ta" id="whyMain" maxlength="160" rows="3" placeholder="为了帮助人们把复杂的事想明白，从而活得更清醒、更自由。"></textarea>
+        <div class="why-lint" id="whyLint"></div>
+        <div class="sub-h">候选句子</div>
+        <div class="list" id="whyCandList"></div>
+        <button type="button" class="btn sm add-btn" id="addWhyBtn">＋ 添加候选句子</button>
+      </section>
+
+      <section class="card step" data-step="4" id="step4">
+        <div class="step-h">
+          <span class="step-num">4</span>
+          <h2 class="step-name">How</h2>
+          <span class="step-meta" id="st4Meta"></span>
+        </div>
+        <p class="step-tip">你实现 Why 的独特做法或原则，写 3–5 条就够，最多 8 条。是你「怎么做」，不是待办清单。</p>
+        <div class="list" id="howList"></div>
+        <button type="button" class="btn sm add-btn" id="addHowBtn">＋ 添加一条 How</button>
+      </section>
+
+      <section class="card step" data-step="5" id="step5">
+        <div class="step-h">
+          <span class="step-num">5</span>
+          <h2 class="step-name">What</h2>
+          <span class="step-meta" id="st5Meta"></span>
+        </div>
+        <p class="step-tip">你正在做的具体事情（项目、学习、内容、习惯），每条标一下它在支撑哪条 How，或者直接支撑 Why。</p>
+        <div class="list" id="whatList"></div>
+        <button type="button" class="btn sm add-btn" id="addWhatBtn">＋ 添加一件正在做的事</button>
+      </section>
+    </div>
+
+    <aside class="card hist-card" aria-label="历史快照">
+      <div class="card-h hist-h">
+        <span>历史快照</span>
+        <button type="button" class="btn sm ghost" id="histReload">刷新</button>
+      </div>
+      <p class="mini">保存过的黄金圈都会留在这里，点一下载入继续改。</p>
+      <div id="histList"></div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span><a class="toast-link" id="toastLink" href="/notes" hidden>去查看</a></div>
+<script src="/static/golden-circle.js?v=1" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

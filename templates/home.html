@@ -58,6 +58,8 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-video .go{background:linear-gradient(135deg,#2dd4bf,#34d399);box-shadow:0 8px 20px rgba(45,212,191,.3)}
 .tool.t-media:hover{border-color:rgba(14,165,233,.62);box-shadow:0 24px 52px rgba(14,165,233,.24)}
 .t-media .go{background:linear-gradient(135deg,#0ea5e9,#14b8a6);box-shadow:0 8px 20px rgba(14,165,233,.34)}
+.tool.t-books:hover{border-color:rgba(217,164,65,.62);box-shadow:0 24px 52px rgba(217,164,65,.24)}
+.t-books .go{background:linear-gradient(135deg,#8a6a3f,#c9a15e);box-shadow:0 8px 20px rgba(138,106,63,.36)}
 .tool.t-draw:hover{border-color:rgba(167,139,250,.55);box-shadow:0 24px 52px rgba(167,139,250,.22)}
 .t-draw .go{background:linear-gradient(135deg,#a78bfa,#c084fc);box-shadow:0 8px 20px rgba(167,139,250,.35)}
 .tool.t-buy:hover{border-color:rgba(255,122,89,.55);box-shadow:0 24px 52px rgba(255,122,89,.22)}
@@ -94,6 +96,8 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-sl .go{background:linear-gradient(135deg,#64748b,#334155);box-shadow:0 8px 20px rgba(100,116,139,.35)}
 .tool.t-sc:hover{border-color:rgba(45,212,191,.55);box-shadow:0 24px 52px rgba(15,118,110,.28)}
 .t-sc .go{background:linear-gradient(135deg,#2dd4bf,#0f766e);box-shadow:0 8px 20px rgba(15,118,110,.34)}
+.tool.t-pl:hover{border-color:rgba(168,85,247,.6);box-shadow:0 24px 52px rgba(109,40,217,.26)}
+.t-pl .go{background:linear-gradient(135deg,#a855f7,#6d28d9);box-shadow:0 8px 20px rgba(109,40,217,.32)}
 .tool.t-json:hover{border-color:rgba(20,184,166,.55);box-shadow:0 24px 52px rgba(15,157,118,.24)}
 .t-json .go{background:linear-gradient(135deg,#14b8a6,#0f8f6e);box-shadow:0 8px 20px rgba(15,157,118,.32)}
 .t-json .t-icon{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:800;font-size:18px;letter-spacing:-1px;color:#0f8f6e}
@@ -131,6 +135,8 @@ h1{margin:0;font-size:30px;letter-spacing:1px}
 .t-pm .go{background:linear-gradient(135deg,#3b6fd4,#0ea5e9);box-shadow:0 8px 20px rgba(37,99,235,.30)}
 .tool.t-qg:hover{border-color:rgba(13,148,136,.62);box-shadow:0 24px 52px rgba(13,148,136,.24)}
 .t-qg .go{background:linear-gradient(135deg,#0d9488,#14b8a6);box-shadow:0 8px 20px rgba(13,148,136,.30)}
+.tool.t-gc:hover{border-color:rgba(176,129,47,.62);box-shadow:0 24px 52px rgba(176,129,47,.26)}
+.t-gc .go{background:linear-gradient(135deg,#B0812F,#D9A93C);box-shadow:0 8px 20px rgba(176,129,47,.32)}
 .tool.t-note:hover{border-color:rgba(180,83,9,.62);box-shadow:0 24px 52px rgba(146,64,14,.24)}
 .t-note .go{background:linear-gradient(135deg,#b45309,#f59e0b);box-shadow:0 8px 20px rgba(146,64,14,.30)}
 .tool.t-bk:hover{border-color:rgba(55,97,79,.6);box-shadow:0 24px 52px rgba(42,75,61,.26)}
@@ -683,6 +689,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
         <span class="go">打开影音库</span>
       </div>
     </a>
+    <a class="tool t-books" data-cat="learn" href="/books">
+      <div class="t-icon">📖</div>
+      <div class="t-info">
+        <h3>电子书</h3>
+        <p class="desc">只读阅读阿里云盘里的 PDF / EPUB / TXT / MD：护眼配色、亮度与暖光、字号排版、自动续读。</p>
+        <span class="go">打开电子书</span>
+      </div>
+    </a>
     <a class="tool t-draw" data-cat="ext" href="https://draw.jiangxinyu1688.com/zh" target="_blank" rel="noopener noreferrer">
       <div class="t-icon">🖌️</div>
       <div class="t-info">
@@ -820,6 +834,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
         <span class="go">立即打开</span>
       </div>
     </a>
+    <a class="tool t-gc" data-cat="think" href="/golden-circle">
+      <div class="t-icon">🟡</div>
+      <div class="t-info">
+        <h3>黄金圈思维</h3>
+        <p class="desc">从真实经历找出反复出现的主题，写出自己的 Why，再落到 How（做法原则）和 What（正在做的事）。五步向导 + 同心圆画布，快照可保存、导图、存入每日记录。</p>
+        <span class="go">打开黄金圈思维</span>
+      </div>
+    </a>
     <a class="tool t-quiz" data-cat="learn" href="/quiz">
       <div class="t-icon">📋</div>
       <div class="t-info">
@@ -929,6 +951,14 @@ body.is-dragging .tool:not(.dragging){transition:none}
       <div class="t-info">
         <h3>网站收集</h3>
         <p class="desc">刷到有用的网址就丢进来：网址 + 一句为什么收它。AI 会先真去抓这个页面，再告诉你值不值得留、值在哪。</p>
+        <span class="go">立即打开</span>
+      </div>
+    </a>
+    <a class="tool t-pl" data-cat="learn" href="/prompt-library">
+      <div class="t-icon">📝</div>
+      <div class="t-info">
+        <h3>提示词库</h3>
+        <p class="desc">平时用到、看到的好提示词收进来：AI 拆成手法和模板，填空复制，还能当场试跑看效果。</p>
         <span class="go">立即打开</span>
       </div>
     </a>

@@ -65,6 +65,8 @@
 /article?tab=ideas
 /video-tools
 /content-lab
+/books
+/golden-circle
 /quiz
 /kanban
 /notes
@@ -214,6 +216,19 @@
 | GET | `/media/api/resources/save/{id}` | 单条转存记录；跨账号 `404` |
 | POST | `/media/api/resources/save` | `{share_url, share_pwd?, dest?, title?}` 提交转存，返回 `202`；同一分享 + 目标已有活动任务时直接返回已有记录（`200`，`existing=true`）；链接无效 / 目录越界 / 目标为只读 / 缺转存令牌 `400`，活动任务满 2 个 `429`，存储不可用 `503`。任务由后台 worker 依次创建临时分享挂载、复制到目标目录、轮询 OpenList 任务并清理挂载 |
 | DELETE | `/media/api/resources/save/{id}` | 活动任务改为取消并返回 `202`；已结束的记录直接删除；跨账号 `404` |
+| GET | `/books` | 电子书页面（HTML 模板 `templates/books.html`，书架 + 阅读视图同页）；未登录重定向 `/login` |
+| GET | `/books/api/status` | 电子书状态：`{ok, configured, connected, root, error}`；`configured` 表示已配 OpenList 凭据，`connected` 表示能登录并列出根目录，`root` 为实际生效的电子书根目录（`BOOKS_ROOT`，未设则 `ALIST_ROOT`，默认 `/`）；只返回状态，不暴露云盘凭据；未登录 `401` |
+| GET | `/books/api/list?path=/&refresh=0` | 列出 OpenList 目录：返回 `{ok, path, root, crumbs:[{name,path}], items, truncated}`。`crumbs` 从根目录到当前目录；`items` 每项为 `{name, title, path, is_dir, format, size, modified, supported, hint, favorite, percent, locator, page, total, last_read_at}`，目录在前、按名称排序，支持的书籍 `format` 为 `pdf / epub / txt / md`，已知不支持的电子书（MOBI / AZW3 / KFX / FB2 / CHM / DJVU / LIT）与 HTML 保留但 `supported:false` 并带一行 `hint`，其它文件忽略；合并当前账号 `book_state` 的收藏与进度；单个目录超过 500 项截断并置 `truncated:true`；`refresh=1` 跳过 12 秒目录缓存。路径越界 `400`，OpenList 出错 `502`，存储不可用 `503` |
+| GET | `/books/api/progress?path=` | 当前账号某本书的进度与收藏：`{ok, item}`，无记录时给默认值（`favorite:0 / percent:0 / locator:'' / page:0 / total:0 / last_read_at:''`）；路径越界或非支持书籍 `400` |
+| POST | `/books/api/progress` | `{path, percent, locator, page?, total?, title?}` 保存阅读位置：`percent` 夹在 0–100，`page / total` 非负整数且 `total>0` 时 `page<=total`，`locator` 必须是对象且 JSON 序列化后 ≤4096 字符（各引擎约定见 `docs/data.md`；传 `locator:''` 或 `percent:0` 可显式复位），同时刷新 `last_read_at` 与 `title / format`；不改收藏；返回 `{ok, item}`；参数不合法或路径越界 `400`，存储不可用 `503` |
+| GET | `/books/api/recent?limit=30` | 当前账号最近在读（`last_read_at` 非空，按最近阅读倒序；`limit` 1–100，默认 30）；返回 `{ok, items}`，项形状同列表项 |
+| GET | `/books/api/favorites` | 当前账号收藏的电子书（按最近收藏倒序）；返回 `{ok, items}` |
+| POST | `/books/api/favorite` | `{path, favorite, title?}` 切换收藏；只改 `favorite` 与 `updated_at`，不动阅读进度和 `last_read_at`；路径越界或非支持书籍 `400`；返回 `{ok, item}` |
+| GET | `/books/api/highlights?path=` | 当前账号某本书的划线列表（按新建倒序，最多 2000 条）：返回 `{ok, items}`，每项 `{id, path, title, format, locator, quote, color, chapter, percent, createdAt, updatedAt}`，`locator` 为对象（TXT / MD `{v:1, ranges:[{block,start,end}]}`，EPUB `{v:1, cfiRange}`），`color` 固定 `yellow`；只支持 TXT / MD / EPUB，PDF 或非书籍路径 `400`（提示 PDF 暂不支持），路径越界 `400`，存储不可用 `503` |
+| POST | `/books/api/highlights` | `{path, quote, locator, percent?, title?, chapter?, color?}` 新建划线：`quote` 去空白后不能为空且 ≤4000 字，`locator` 必须是 JSON 对象且序列化后 ≤4096 字符，`color` 只接受 `yellow`（缺省即 `yellow`），`percent` 夹在 0–100，`title` ≤240 / `chapter` ≤120（缺省标题取文件名）；每本书最多 1000 条（超出 `400`）；返回 `{ok, item}`；参数不合法 / 路径越界 / PDF `400`，存储不可用 `503` |
+| DELETE | `/books/api/highlights/{id}` | 删除当前账号自己的一条划线；返回 `{ok, id}`；不存在或属于其他账号 `404`（「找不到这条划线」），存储不可用 `503` |
+| POST | `/books/api/highlights/note` | 把选中文字或已有划线保存到**今天**的每日记录。传 `{id}` 时读取该划线（跨账号/不存在 `400`），传 `{path, quote, title?, chapter?, percent?}` 时直接保存（`quote` ≤2000 字，否则 `400`）；内容为 `「摘录」\n\n——《书名》 章节 · NN%`（无章节 / 进度为 0 时省略），标签为 `读书摘录` + 书名前 20 字；同一账号当天已有完全相同内容的笔记时不重复写入，返回 `{ok, duplicate:true, item}`，新写入返回 `{ok, duplicate:false, item}`（`item` 含 `id / day / content / tags / importance / createdAt / updatedAt`）；PDF `400`，存储不可用 `503` |
+| GET | `/books/stream?path=` | 经服务端代理电子书字节流（`/books/stream`）：先校验路径在电子书根目录内且为支持格式，再经 OpenList 取临时直链并转发；透传 `Range` / `If-Range` 与上游 `200 / 206 / 416`、`Content-Length`、`Content-Range`、`Accept-Ranges`、`Last-Modified`、`ETag`，64 KB 分块，不落本地盘；`Content-Type` 按扩展名（PDF / EPUB / TXT / Markdown，上游常见 `application/octet-stream` 会被覆盖），加 `X-Content-Type-Options: nosniff` 与 `Cache-Control: private, max-age=60`；错误返回纯文本：越界或非支持格式 `404`，未登录 `401`，请求非法 `400`，OpenList / 上游失败 `502`，未配置 `503` |
 | POST | `/writing-ideas/api/ideas` | 生成一批选题；成功后自动写一条 `history`（`tool='writing-ideas'`），返回 `historyId`；输入草稿和手动收藏仍存浏览器 |
 | POST | `/writing-ideas/api/develop` | 把一条选题深挖成写作启动包（标题 / 结构 / 证据 / 反驳） |
 | GET | `/writing-ideas/api/history` | 当前账号最近 30 批选题摘要（不含完整选题） |
@@ -251,6 +266,7 @@
 | GET | `/mail` | QQ 邮箱页面（HTML 模板 `templates/mail.html`）；未配置时页面显示配置提示，不暴露授权码 |
 | GET | `/mail/api/status` | 邮箱状态：是否已配置、打码后的邮箱地址（如 `84***@qq.com`）、缓存总数 / 未读数、各文件夹概览（总数 / 未读 / 最近同步 / 错误）、最近同步时间、配置提示；未登录 `401`，存储不可用 `503` |
 | POST | `/mail/api/sync` | 增量同步 QQ 邮箱（只读 IMAP 命令 `EXAMINE` / `BODY.PEEK[HEADER]`）：按 `UIDVALIDITY` 重置、UID 差异新增、按批刷新 flags、删除本地已不存在的邮件；返回 `{ok, folders, total, unread, changed, errors, syncedAt, message, status}`（`status` 同 `/mail/api/status`）；未配置 `400`，IMAP 登录 / 连接失败返回中文错误；同一时间只允许一个同步 |
+| POST | `/mail/api/send` | 发邮件（`multipart/form-data`：`to` / `cc` / `bcc` / `subject` / `body`，可重复的 `attachments` 文件字段）：多个地址用逗号或分号分隔；收件人（含抄送 / 密送去重）最多 20 个，主题 ≤ 300 字，正文 ≤ 20 万字，附件 ≤ 10 个、单个 ≤ 10 MB、合计 ≤ 20 MB；发件人固定为配置的 QQ 邮箱，密送只进 SMTP 信封不进邮件头；走 `smtp.qq.com:465` SSL 登录发送；返回 `{ok, message, subject, to, cc, bcc, refused}`（有部分收件人被拒时 `refused` 列出地址并在 `message` 说明）；未登录 `401`，未配置或参数校验失败 `400`，附件超限 `413`，SMTP 连接 / 登录 / 发送失败 `502`（错误信息不包含授权码） |
 | GET | `/mail/api/folders` | 当前账号的文件夹列表与未读数：`{ok, folders, configured}` |
 | GET | `/mail/api/messages` | 邮件列表：`folder`（默认 `INBOX`）、`q`（主题 / 发件人 / 摘要 / 正文关键词）、`filter`（`all` / `unread` / `flagged`）、`page`、`size`（1–50，默认 30）；返回 `{ok, folder, folderName, query, filter, page, pages, total, size, items}`，列表项带 `id / folder / folderName / subject / from / fromName / fromAddr / sentAt / seen / flagged / hasAttachments / snippet` |
 | GET | `/mail/api/messages/{id}` | 邮件详情：正文未缓存且邮箱已配置时只读按需从 IMAP 拉取；`?images=1` 才重新清洗并允许远程图片（默认拦截并返回 `imagesBlocked` 计数）；返回 `{ok, message}`，含 `subject / from / to / cc / sentAt / folder / folderName / seen / flagged / hasAttachments / attachments[{index,name,size,mime}] / html`（已清洗）/ `text / bodyStatus / bodyError / imagesBlocked / imagesAllowed / size`；跨账号或不存在 `404` |
@@ -258,6 +274,13 @@
 | POST | `/mail/api/messages/{id}/flag` | 星标 / 取消星标：`{flagged}`（默认 `true`）；改 IMAP `\Flagged` 并更新本地缓存；返回 `{ok, id, flagged}` |
 | DELETE | `/mail/api/messages/{id}` | 删除邮件：在「已删除」里用 `\Deleted` + `UID EXPUNGE` 永久删除，其他文件夹 `UID MOVE` 到「已删除」；同步更新本地缓存；返回 `{ok, id, movedToDeleted, message}`；跨账号 `404` |
 | GET | `/mail/api/messages/{id}/attachments/{index}` | 下载附件：按需重新拉取整封邮件，按 MIME 遍历序号取对应附件，返回二进制并带 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；找不到 `404` |
+| GET | `/golden-circle` | 黄金圈思维页面（HTML 模板 `templates/golden-circle.html`）：五步向导 + SVG 同心圆画布；阶段一纯确定性，不调用大模型 |
+| GET | `/golden-circle/api/snapshots` | 当前账号的快照摘要列表（`id / title / subject / why / storyCount / themeCount / howCount / whatCount / createdAt / updatedAt`），按创建时间倒序，最多 60 份；跨账号隔离，存储不可用 `503` |
+| POST | `/golden-circle/api/snapshots` | 新建一份快照：整包提交 `{subject, stories, themes, whyCandidates, why, hows, whats}`，服务端归一化（丢空条目、非法 / 重复 id 重生成、`evidence` 只留存在的故事 id、`howId` 只留存在的 How id 或 `'why'`、按上限截断）后写入 `history`（`tool='golden_circle'`，`title` 取 `subject` 或 Why 前 30 字或「我的黄金圈」，`payload` 带 `v:1` 和 `updatedAt`）；空内容 `400`「先写下一点内容再保存。」，JSON 序列化后超过 30000 字符 `400`「内容太长了，删掉一些再试。」；返回 `{ok, item}` |
+| GET | `/golden-circle/api/snapshots/{sid}` | 读取一份完整快照（`item` 含 `v / subject / stories / themes / whyCandidates / why / hows / whats / id / title / createdAt / updatedAt`）；不存在、跨账号或非本工具 `404`「找不到这份黄金圈。」 |
+| PATCH | `/golden-circle/api/snapshots/{sid}` | 整包覆盖更新（body 同 POST，全量替换），保留 `createdAt`、刷新 `updatedAt` 和标题；空内容同样 `400`；`404` 同上 |
+| DELETE | `/golden-circle/api/snapshots/{sid}` | 删除一份快照；`404` 同上 |
+| POST | `/golden-circle/api/snapshots/{sid}/note` | 把快照转存为**今天**的每日记录（`daily_notes.create_note_for_user`）：正文以 `【黄金圈思维】<标题>` 开头，依次 Why / How 编号列表 / What 编号列表（`howId='why'` 标「（直接支撑 Why）」，关联 How 标「（支撑：<How 文本>）」，未关联不加后缀，空段写「（还没写）」）；标签 `黄金圈`，`subject`（≤20 字、与「黄金圈」不同时）追加为第二个标签；同一账号当天已有完全相同内容的笔记时不重复写入，返回已有条目且 `duplicate: true`，否则新建并 `duplicate: false`；空快照 `400`「这份黄金圈还是空的。」，跨账号 `404`，数据库不可用 `503`，写入失败 `500` |
 
 ## 4. 历史记录接口
 

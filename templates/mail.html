@@ -8,7 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
-<link rel="stylesheet" href="/static/mail.css?v=1">
+<link rel="stylesheet" href="/static/mail.css?v=2">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
@@ -26,7 +26,8 @@
     </div>
     <div class="top-actions">
       <span class="sync-info" id="syncInfo"></span>
-      <button class="btn primary" id="syncBtn" type="button">刷新</button>
+      <button class="btn primary" id="composeBtn" type="button">写邮件</button>
+      <button class="btn" id="syncBtn" type="button">刷新</button>
       <span class="tb-mount"></span>
     </div>
   </header>
@@ -73,6 +74,8 @@
           <div class="detail-subject" id="dSubject"></div>
           <div class="detail-meta" id="dMeta"></div>
           <div class="detail-actions">
+            <button class="btn sm" id="replyBtn" type="button">回复</button>
+            <button class="btn sm" id="forwardBtn" type="button">转发</button>
             <button class="btn sm" id="toggleReadBtn" type="button">标为未读</button>
             <button class="btn sm" id="toggleFlagBtn" type="button">加星标</button>
             <button class="btn sm danger" id="deleteBtn" type="button">删除</button>
@@ -94,9 +97,52 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="modal-mask" id="composeMask" hidden>
+    <div class="compose card" role="dialog" aria-modal="true" aria-labelledby="composeTitle">
+      <div class="compose-head">
+        <b id="composeTitle">写邮件</b>
+        <button class="btn sm" id="composeClose" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="compose-form">
+        <label class="field">
+          <span>收件人</span>
+          <input id="cTo" type="text" autocomplete="off" placeholder="多个用逗号分隔，例如 a@qq.com, b@163.com">
+        </label>
+        <label class="field">
+          <span>抄送</span>
+          <input id="cCc" type="text" autocomplete="off" placeholder="可选">
+        </label>
+        <label class="field">
+          <span>密送</span>
+          <input id="cBcc" type="text" autocomplete="off" placeholder="可选">
+        </label>
+        <label class="field">
+          <span>主题</span>
+          <input id="cSubject" type="text" maxlength="300" autocomplete="off">
+        </label>
+        <label class="field body">
+          <span>正文</span>
+          <textarea id="cBody" rows="12" placeholder="在这里写邮件内容…"></textarea>
+        </label>
+        <div class="field">
+          <span>附件</span>
+          <div class="att-pick">
+            <input id="cFiles" type="file" multiple>
+            <div class="mini" id="cFilesInfo">最多 10 个，单个 ≤ 10 MB，合计 ≤ 20 MB</div>
+          </div>
+        </div>
+        <div class="compose-msg" id="composeMsg" hidden></div>
+        <div class="compose-actions">
+          <button class="btn" id="composeCancel" type="button">取消</button>
+          <button class="btn primary" id="composeSend" type="button">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
-<script src="/static/mail.js?v=1" defer></script>
+<script src="/static/mail.js?v=2" defer></script>
 <script src="/static/quick-ai.js?v=3" defer></script>
 <script src="/static/fish-mascot.js?v=4" defer></script>
 <script src="/static/usage.js" defer></script>

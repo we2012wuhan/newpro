@@ -34,6 +34,8 @@ data/app.db
 | `note_analysis_usage` | 笔记分析每日额度账本；删除缓存也不返还；月度复盘生成也按 `period='review'` 记入同一账本 | `user + day` |
 | `note_review_cards` | 每日笔记月度复盘卡片：输入哈希、参与条数 / 是否截断、模型名、状态（`draft` / `confirmed`）、结构化卡片 JSON 和生成时的统计 / 覆盖快照；同一账号每月一份 | `user + month` |
 | `media_state` | 影音库的收藏和断点续播位置：路径、收藏、播放秒数和时长；不存媒体文件 | `user + path` |
+| `book_state` | 电子书阅读器的阅读进度与收藏：路径、标题、格式、收藏、百分比、`locator` 位置 JSON、PDF 当前页 / 总页数、最近阅读时间；不存书文件 | `user + path`（主键） |
+| `book_highlights` | 电子书划线 / 摘录：路径、标题、格式、`locator` 位置 JSON、摘录原文、颜色（固定 `yellow`）、章节、进度百分比、时间；不存书文件 | `user + path` |
 | `media_resource_saves` | 资源转存任务：分享链接 / ID / 密码、目标目录、临时挂载路径和 OpenList 存储 ID、任务 ID、状态 / 阶段 / 进度、错误信息 | `user` |
 | `content_lab_calls` | 内容实验室 RedFox 调用账本：接口编号、用途、估算费用、成功 / 失败、错误摘要；缓存命中不写 | `user` |
 | `content_lab_cache` | RedFox 查询缓存：`cache_key`、归一化前的原始 payload、过期时间；同一账号同一查询只留一份，写入时顺带清过期 | `user + cache_key` |
@@ -101,6 +103,8 @@ CREATE TABLE history(
 
 联网搜索的工作模式不写旧搜索记录，但每次任务跑完（有步骤或有成果，含出错 / 停止）会往 `history` 写一条摘要：`tool='web-search-work'`，`title` 是任务描述，`payload` 存 `version / kind='work' / query / mode='work' / answer / sources / steps[{name,label,status,summary}]`（最多保留前 12 步）/ `status`（`done / error / stopped`）/ `model / step_count / source_count`；规划阶段即失败、既没步骤也没成果的不写。记录总览里 `web-search` 显示「联网搜索 · 聊天模式」、`web-search-work` 显示「联网搜索 · 工作模式」，两边互相区分；工作模式记录不提供「直接打开这一条」深链。
 
+黄金圈思维（`tool='golden_circle'`）一份快照占 `history` 一行：`history.title` 取 `subject`（题目），没有则取 `why` 前 30 字，再没有是「我的黄金圈」；`payload` 存 `{v:1, subject, stories, themes, whyCandidates, why, hows, whats, updatedAt}`。`stories` 每项 `{id, kind, text}`（`kind` 取 `peak / dip / unfair / flow / not`，非法回落 `peak`，文本保留换行、最多 600 字）；`themes` 每项 `{id, name, evidence[]}`，`evidence` 只保留确实存在的故事 id；`hows` 每项 `{id, text}`；`whats` 每项 `{id, text, howId}`，`howId` 只能是存在的 How id 或 `'why'`（直接支撑 Why），否则置空为未关联；`whyCandidates` 只收字符串。服务端归一化（`_snapshot`）时丢掉空条目、把非法或重复的 id 重新生成为 `s1 / t1 / h1 / w1 …`；上限：`subject` 60 字、故事 12 段、主题 10 个（名称 60 字）、Why 候选 6 条、`why` 160 字、How 8 条（每条 120 字）、What 12 条（每条 120 字），整包 JSON 不超过 30000 字符；列表接口每账号最多返回最近 60 份。快照「存入每日记录」调用 `daily_notes.create_note_for_user` 写当天的 `daily_notes`：正文固定为 `【黄金圈思维】<标题>` 开头，依次 Why / How 编号列表 / What 编号列表（`howId='why'` 标「（直接支撑 Why）」，关联某条 How 标「（支撑：<How 文本>）」，未关联不加后缀，空段写「（还没写）」），标签为 `黄金圈` 加 `subject`（≤20 字、与「黄金圈」不同时），`importance=0`；同一账号当天已有完全相同内容的笔记时不重复写入并返回已有条目（`duplicate: true`）。阶段一不调用任何大模型。
+
 学习导图（`tool='study-map'`）同样一份一行：`history.title` 是导图标题，`payload` 存 `version / rev / nodes / updatedAt`。`nodes` 是嵌套森林，每个节点为 `{id,text,collapsed,children}`；`rev` 用于多标签页冲突检测，每次成功保存加一，`updatedAt` 是服务端时间。节点 `id` 只接受 `^[A-Za-z0-9_-]{1,64}$`，非法或重复由服务端重新生成。一个账号最多 100 张，单张最多 500 个节点、10 层、单节点 200 字、标题 80 字；这些行与思维导图助手的 `study-assistant` 行共用 `history` 表，但两边的接口都校验 `tool`，不会互相误改误删。
 
 专注记录（`tool='focus'`）的 `source_tool` 可以是 `goal-split`、`reading-practice` 或 `kanban`。只有 `goal-split` 使用 `source_action_id`；`kanban` 用 `source_id` 指向看板任务的行 id。保存后看板任务的专注累计在 `kanban.apply_focus` 里累加，任务被删或跨账号时只返回 `ok:false`，不影响专注记录本身。
@@ -120,6 +124,57 @@ CREATE TABLE history(
 智能写作不写 `history` 和 `article_jobs`，用独立表 `article_docs` 直接存 Markdown：`id` 是 32 位十六进制随机串，`user` 隔离，`title` 默认「未命名文档」、最长 120 字，`content` 上限 20 万字，`rev` 从 1 开始、每次成功保存加一，`created_at / updated_at` 是服务端时间。列表只读摘要并用 `length(content)` 算字符数；保存必须带客户端读到的 `rev`，不匹配时返回当前文档供前端选择覆盖或加载最新。每账号最多 100 篇；AI 选区改写不落库，只在确认后由前端发起一次带新 `rev` 的 PATCH。文档里的图片不单独建表，正文用 `![图片](/article/api/docs/<doc-id>/images/<文件名>)` 引用；图片文件按账号哈希和文档 ID 存放在 `data/article_images/<用户哈希>/<文档 ID>/`，单张 ≤10 MB、每篇最多 100 张、合计 ≤200 MB，删除文档时整个目录一起清理。
 
 文生视频用两张表分开「任务」和「额度」：`video_gen_jobs` 保存提示词、参数、方舟远端任务 ID、状态 / 阶段 / 进度和成品文件；`remote_task_id` 只留在服务端，接口下发的公共任务结构会剔除它。`video_gen_usage` 在创建任务的同一个事务里按所选时长写一行，额度校验也读这张表；删除任务、TTL 过期清理只删任务行和视频文件，**不会删 usage**，所以额度不会回血。启动恢复时，带 `remote_task_id` 的 `running` 任务会重新排队并只查询同一个方舟任务；没有远端 ID 的会标成失败并提示核对账单，避免重复创建和重复计费。成功任务还会往 `history` 写一条摘要（`tool='video-gen'`），供「记录总览」回看；失败任务只留在 `video_gen_jobs`。
+
+电子书阅读器用独立表 `book_state`（不写 `history`，不存书文件）：
+
+```sql
+CREATE TABLE book_state(
+    user         TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    title        TEXT NOT NULL DEFAULT '',
+    format       TEXT NOT NULL DEFAULT '',
+    favorite     INTEGER NOT NULL DEFAULT 0,
+    percent      REAL NOT NULL DEFAULT 0,      -- 0..100，列表展示用
+    locator      TEXT NOT NULL DEFAULT '',     -- 引擎 JSON，恢复位置的权威来源
+    page         INTEGER NOT NULL DEFAULT 0,   -- PDF 当前页（从 1 开始）
+    total        INTEGER NOT NULL DEFAULT 0,   -- PDF 总页数
+    last_read_at TEXT NOT NULL DEFAULT '',     -- 仅进度写入时更新
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY(user, path)
+);
+CREATE INDEX IF NOT EXISTS idx_book_state_recent ON book_state(user, last_read_at DESC);
+CREATE INDEX IF NOT EXISTS idx_book_state_fav ON book_state(user, favorite, updated_at DESC);
+```
+
+- 进度写入（`POST /books/api/progress`）刷新 `last_read_at`、`title`、`format`，不改 `favorite`；收藏（`POST /books/api/favorite`）只改 `favorite` 和 `updated_at`，不动进度和 `last_read_at`；`percent=0` / `locator=''` / `page=0` 是显式复位。
+- 校验上限：`path` ≤2048、`title` ≤240、`locator`（JSON 序列化后）≤4096 字符且必须是 JSON 对象；`percent` 夹在 0–100；`page / total` 非负整数，`total>0` 时 `page<=total`。只接受落在电子书根目录内且为支持格式（`.pdf / .epub / .txt / .md / .markdown`）的路径。
+- **locator 约定**（JSON，带 `v: 1`）：PDF `{v:1, page, zoom}`（`zoom` 为 `'width'` / `'page'`）；EPUB `{v:1, cfi, href, spine}`（恢复依次尝试 CFI → href → spine）；TXT `{v:1, char, block, fraction}`（字符偏移 + 块序号 + 块内比例，字体 / 窗口变化后仍能回到原处）；MD `{v:1, block, fraction}`。`locator` 是恢复位置的权威来源，`percent` / `page` / `total` 只用于书架展示和最近在读排序。
+- 阅读偏好（配色、亮度、暖光、字号行距版心、字体、翻页方式、分栏 `columns` 1–3 等）不写数据库，存浏览器 `localStorage['tb_reader_prefs_v1']`，属于设备级设置；进度与收藏按登录账号跨设备同步。书文件字节与 EPUB 进度索引的缓存也在浏览器 Cache Storage（`tb-books-data-v1` / `tb-books-loc-v1`），不写 SQLite、不落服务器磁盘。
+
+电子书划线 / 摘录用独立表 `book_highlights`（不写 `history`，不存书文件）：
+
+```sql
+CREATE TABLE book_highlights(
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user       TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    format     TEXT NOT NULL DEFAULT '',
+    locator    TEXT NOT NULL DEFAULT '',     -- 划线位置 JSON（对象）
+    quote      TEXT NOT NULL,                -- 摘录原文
+    color      TEXT NOT NULL DEFAULT 'yellow',
+    chapter    TEXT NOT NULL DEFAULT '',     -- 章节名（可空）
+    percent    REAL NOT NULL DEFAULT 0,      -- 0..100，保存时的阅读进度
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_book_highlights_user_path ON book_highlights(user, path, id DESC);
+```
+
+- 只支持 TXT / MD / EPUB，PDF 明确拒绝（`400`，提示暂不支持）。`color` 目前只有 `yellow`，其它值或非字符串均 `400`。
+- 校验上限：`quote` 去空白后非空且 ≤4000 字；`locator` 必须是 JSON 对象且序列化后 ≤4096 字符；`percent` 夹在 0–100；`title` ≤240（缺省取文件名）、`chapter` ≤120；每本书最多 1000 条，超出返回 `400`。
+- 划线 `locator` 约定（JSON，带 `v: 1`）：TXT / MD `{v:1, ranges:[{block,start,end}]}`（段落序号 + 段内字符偏移，相对该块 `textContent`，区间最多 100 段、选区文字最多 2000 字）；EPUB `{v:1, cfiRange}`（epub.js CFI 范围）。PDF 不支持文字划线与摘录。
+- **转存每日记录**（`POST /books/api/highlights/note`）：按 `「摘录」\n\n——《书名》 章节 · NN%` 生成一条**当天**的 `daily_notes`（走 `daily_notes.create_note_for_user`，无章节 / 进度为 0 时省略对应部分），标签固定含 `读书摘录`，书名（≤20 字、与标签不同时）追加为第二个标签；直接传正文时摘录 >2000 字返回 `400`，按划线 `id` 转存时 >2000 字自动截断并加 `…`。同一账号当天已有完全相同内容的笔记时不重复写入，返回已有条目并带 `duplicate: true`。划线本身不因转存而改变或删除。
 
 ## 4. 登录数据
 
@@ -177,6 +232,6 @@ SQLite 使用 WAL 模式时，在线复制前最好执行 checkpoint，或在应
 - AI 文章写作的主题、参考资料、正文和润色 / 扩展选中的文字会发送到文本模型，配图提示词会发送到火山方舟；正文和配图会落盘。公众号导出只提供复制正文和 ZIP，不会自动上传图片或发布。
 - SQLite 备份包含个人内容，不能公开上传。
 - 实时语音「数据助手」场景查询当前账号的笔记、任务、历史记录、记忆、知识库、本地缓存的 QQ 邮件和活动摘要，查询结果会经服务端脱敏（明显密钥 / Bearer / password 等）并限制长度后回传给豆包实时语音模型；不跨账号，也不使用 embedding 外部接口。
-- QQ 邮箱的账号地址和授权码（`QQMAIL_ADDR` / `QQMAIL_AUTH_CODE`）只从服务端环境变量读取，不写数据库、不写日志、不返回前端；页面只显示打码地址。IMAP 同步与正文 / 附件拉取走只读命令（`EXAMINE` / `BODY.PEEK`），只有用户在页面点击标记已读 / 未读、星标、删除时才会改远端状态；AI 工具只读查本地缓存（正文未缓存时按需只读拉取），不能标记、删除或发信。邮件正文视为不可信内容：HTML 经服务端白名单清洗、远程图片默认拦截；附件下载按需重新拉取整封邮件，不长期落盘原始邮件。
+- QQ 邮箱的账号地址和授权码（`QQMAIL_ADDR` / `QQMAIL_AUTH_CODE`）只从服务端环境变量读取，不写数据库、不写日志、不返回前端；页面只显示打码地址。IMAP 同步与正文 / 附件拉取走只读命令（`EXAMINE` / `BODY.PEEK`），只有用户在页面点击标记已读 / 未读、星标、删除时才改远端状态；用户在页面写邮件 / 回复 / 转发时经 `smtp.qq.com:465` SSL 用同一授权码发信，只提交到 QQ SMTP，不写入本地数据库、不保存已发送副本（服务器「已发送」以 QQ 邮箱自身保存结果为准）；AI 工具只读查本地缓存（正文未缓存时按需只读拉取），不能标记、删除或发信。邮件正文视为不可信内容：HTML 经服务端白名单清洗、远程图片默认拦截；附件下载按需重新拉取整封邮件，不长期落盘原始邮件。
 - 「数据助手」的写入只支持在用户明确确认后新建一条任务看板任务或纯文字每日笔记：`create_task` / `add_note` 只返回待确认内容，不写库；待确认操作只存在当前语音 WebSocket 内存里（90 秒过期、最多挂起 4 个、单会话最多成功写入 10 次），会话断开即丢弃；必须同一账号、同一会话、且用户新一轮明确确认后才由服务端执行写入；不支持删除、修改、图片或批量写入，待确认内容不会写入日志。
 - 删除记录是物理删除，执行前需要确认。

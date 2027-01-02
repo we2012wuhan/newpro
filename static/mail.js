@@ -1,4 +1,4 @@
-/* QQ 邮箱页面交互：文件夹 / 邮件列表 / 详情 / 同步 / 标记 / 附件。
+/* QQ 邮箱页面交互：文件夹 / 邮件列表 / 详情 / 同步 / 标记 / 附件 / 写邮件 / 回复 / 转发。
  * 所有动态内容只用 textContent / DOM API 插入，页面里不出现 innerHTML 拼接。 */
 (function () {
   'use strict';
@@ -33,6 +33,7 @@
     status: null,
     folders: [],
     syncing: false,
+    sending: false,
     toastTimer: 0
   };
 
@@ -67,6 +68,22 @@
     dLoading: $('dLoading'),
     dFrame: $('dFrame'),
     dText: $('dText'),
+    composeBtn: $('composeBtn'),
+    replyBtn: $('replyBtn'),
+    forwardBtn: $('forwardBtn'),
+    composeMask: $('composeMask'),
+    composeTitle: $('composeTitle'),
+    composeClose: $('composeClose'),
+    composeCancel: $('composeCancel'),
+    composeSend: $('composeSend'),
+    cTo: $('cTo'),
+    cCc: $('cCc'),
+    cBcc: $('cBcc'),
+    cSubject: $('cSubject'),
+    cBody: $('cBody'),
+    cFiles: $('cFiles'),
+    cFilesInfo: $('cFilesInfo'),
+    composeMsg: $('composeMsg'),
     toast: $('toast')
   };
 
@@ -74,8 +91,12 @@
     opts = opts || {};
     var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
     if (opts.body !== undefined) {
-      init.headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(opts.body);
+      if (typeof FormData !== 'undefined' && opts.body instanceof FormData) {
+        init.body = opts.body;
+      } else {
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(opts.body);
+      }
     }
     return fetch(url, init).then(function (resp) {
       return resp.json().catch(function () {
@@ -617,8 +638,190 @@
     });
   }
 
+  function setComposeMsg(text) {
+    if (!text) {
+      els.composeMsg.hidden = true;
+      els.composeMsg.textContent = '';
+      return;
+    }
+    els.composeMsg.textContent = text;
+    els.composeMsg.hidden = false;
+  }
+
+  function resetFilesInfo() {
+    els.cFilesInfo.textContent = '最多 10 个，单个 ≤ 10 MB，合计 ≤ 20 MB';
+  }
+
+  function updateFilesInfo() {
+    var files = els.cFiles.files || [];
+    if (!files.length) { resetFilesInfo(); return; }
+    var total = 0;
+    var parts = [];
+    for (var i = 0; i < files.length; i++) {
+      total += files[i].size || 0;
+      if (i < 3) { parts.push(files[i].name + '（' + formatSize(files[i].size) + '）'); }
+    }
+    var text = '已选 ' + files.length + ' 个附件，共 ' + formatSize(total) + '：' +
+      parts.join('，') + (files.length > 3 ? ' 等' : '');
+    els.cFilesInfo.textContent = text;
+  }
+
+  function openCompose(opts) {
+    opts = opts || {};
+    if (!S.status || !S.status.configured) {
+      toast('还没有配置 QQ 邮箱，先填写 .env 里的 QQMAIL_ADDR 和 QQMAIL_AUTH_CODE');
+      return;
+    }
+    if (S.sending) { return; }
+    els.composeTitle.textContent = opts.title || '写邮件';
+    els.cTo.value = opts.to || '';
+    els.cCc.value = '';
+    els.cBcc.value = '';
+    els.cSubject.value = opts.subject || '';
+    els.cBody.value = opts.body || '';
+    els.cFiles.value = '';
+    resetFilesInfo();
+    setComposeMsg('');
+    els.composeMask.hidden = false;
+    if (opts.focus === 'body') {
+      els.cBody.focus();
+      els.cBody.setSelectionRange(0, 0);
+    } else {
+      els.cTo.focus();
+    }
+  }
+
+  function closeCompose() {
+    if (S.sending) { return; }
+    els.composeMask.hidden = true;
+    setComposeMsg('');
+  }
+
+  function quoteBody(msg) {
+    var lines = ['', '', '------------------ 原始邮件 ------------------'];
+    lines.push('发件人：' + fromText(msg));
+    lines.push('时间：' + (msg.sentAt || ''));
+    lines.push('主题：' + (msg.subject || ''));
+    if (msg.to && msg.to.length) { lines.push('收件人：' + msg.to.join('，')); }
+    var atts = msg.attachments || [];
+    if (atts.length) {
+      lines.push('附件：' + atts.map(function (a) {
+        return (a.name || '未命名附件') + '（' + formatSize(a.size) + '）';
+      }).join('；'));
+    }
+    lines.push('');
+    lines.push(msg.text || '');
+    return lines.join('\n');
+  }
+
+  function prefixedSubject(subject, prefix, re) {
+    var s = String(subject || '').trim();
+    if (s === '（无主题）') { s = ''; }
+    if (re.test(s)) { return s; }
+    return (prefix + ' ' + s).trim();
+  }
+
+  function replyCurrent() {
+    if (!S.detail) { return; }
+    var msg = S.detail;
+    openCompose({
+      title: '回复邮件',
+      to: msg.fromAddr || '',
+      subject: prefixedSubject(msg.subject, 'Re:', /^(re|回复)\s*[:：]/i),
+      body: quoteBody(msg),
+      focus: 'body'
+    });
+  }
+
+  function forwardCurrent() {
+    if (!S.detail) { return; }
+    var msg = S.detail;
+    openCompose({
+      title: '转发邮件',
+      subject: prefixedSubject(msg.subject, 'Fwd:', /^(fwd?|转发)\s*[:：]/i),
+      body: quoteBody(msg)
+    });
+  }
+
+  function refreshAfterSend() {
+    setTimeout(function () {
+      api('/mail/api/sync', { method: 'POST' }).then(function (d) {
+        if (d && d.ok && d.status) {
+          S.status = d.status;
+          renderAccount(d.status);
+          renderFolders(d.status.folders || []);
+          updateHint(d.status);
+        }
+        loadMessages();
+      }).catch(function () { loadMessages(); });
+    }, 1200);
+  }
+
+  function sendCompose() {
+    if (S.sending) { return; }
+    var to = String(els.cTo.value || '').trim();
+    var cc = String(els.cCc.value || '').trim();
+    var bcc = String(els.cBcc.value || '').trim();
+    var subject = String(els.cSubject.value || '').trim();
+    var body = String(els.cBody.value || '');
+    if (!to && !cc && !bcc) {
+      setComposeMsg('至少填写一个收件人。');
+      els.cTo.focus();
+      return;
+    }
+    var files = els.cFiles.files || [];
+    var fd = new FormData();
+    fd.append('to', to);
+    fd.append('cc', cc);
+    fd.append('bcc', bcc);
+    fd.append('subject', subject);
+    fd.append('body', body);
+    for (var i = 0; i < files.length; i++) {
+      fd.append('attachments', files[i], files[i].name);
+    }
+    S.sending = true;
+    els.composeSend.disabled = true;
+    els.composeSend.textContent = '发送中…';
+    setComposeMsg('');
+    api('/mail/api/send', { method: 'POST', body: fd }).then(function (d) {
+      S.sending = false;
+      els.composeSend.disabled = false;
+      els.composeSend.textContent = '发送';
+      if (!d.ok) {
+        var msg = d.message || '发送失败';
+        setComposeMsg(msg);
+        toast(msg);
+        return;
+      }
+      els.composeMask.hidden = true;
+      setComposeMsg('');
+      toast(d.message || '邮件已发送');
+      refreshAfterSend();
+    }).catch(function () {
+      S.sending = false;
+      els.composeSend.disabled = false;
+      els.composeSend.textContent = '发送';
+      var msg = '发送失败：网络出错';
+      setComposeMsg(msg);
+      toast(msg);
+    });
+  }
+
   function bind() {
     els.syncBtn.addEventListener('click', doSync);
+    els.composeBtn.addEventListener('click', function () { openCompose({ title: '写邮件' }); });
+    els.composeClose.addEventListener('click', closeCompose);
+    els.composeCancel.addEventListener('click', closeCompose);
+    els.composeSend.addEventListener('click', sendCompose);
+    els.replyBtn.addEventListener('click', replyCurrent);
+    els.forwardBtn.addEventListener('click', forwardCurrent);
+    els.cFiles.addEventListener('change', updateFilesInfo);
+    els.composeMask.addEventListener('click', function (e) {
+      if (e.target === els.composeMask) { closeCompose(); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !els.composeMask.hidden) { closeCompose(); }
+    });
     els.searchBtn.addEventListener('click', doSearch);
     els.searchInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {

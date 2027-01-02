@@ -8,6 +8,7 @@
   GET    /mail                                     页面
   GET    /mail/api/status                          配置 / 统计 / 最近同步
   POST   /mail/api/sync                            增量同步 QQ 邮箱（只读）
+  POST   /mail/api/send                            发邮件（multipart：to/cc/bcc/subject/body/attachments）
   GET    /mail/api/folders                         文件夹 + 未读数
   GET    /mail/api/messages                        列表（folder / q / filter / page / size）
   GET    /mail/api/messages/{id}                   详情（?images=1 才加载远程图片）
@@ -125,6 +126,61 @@ async def mail_sync(request: Request):
         return _mail_error(exc)
     except storage.StorageUnavailable as exc:
         return _error(str(exc), 503)
+
+
+@router.post('/mail/api/send')
+async def mail_send(request: Request):
+    try:
+        user = _need_user(request)
+        qqmail.require_configured()
+    except qqmail.MailError as exc:
+        return _mail_error(exc)
+    try:
+        form = await request.form()
+    except Exception:
+        return _error('请求格式不对。', 400)
+
+    def _field(name: str) -> str:
+        value = form.get(name)
+        return value if isinstance(value, str) else ''
+
+    to = _field('to')
+    cc = _field('cc')
+    bcc = _field('bcc')
+    subject = _field('subject')
+    body = _field('body')
+    attachments = []
+    total = 0
+    for item in form.getlist('attachments'):
+        if isinstance(item, str):
+            continue
+        name = str(getattr(item, 'filename', '') or '')
+        if not name:
+            continue
+        if len(attachments) >= qqmail.SEND_ATTACH_MAX:
+            return _error('附件太多了（最多 %d 个）。' % qqmail.SEND_ATTACH_MAX, 400)
+        data = await item.read(qqmail.SEND_ATTACH_EACH + 1)
+        if len(data) > qqmail.SEND_ATTACH_EACH:
+            return _error(
+                '附件「%s」太大了（单个最多 %d MB）。'
+                % (qqmail._attach_name(name), qqmail.SEND_ATTACH_EACH // 1048576), 413)
+        total += len(data)
+        if total > qqmail.SEND_ATTACH_TOTAL:
+            return _error('附件总大小超过 %d MB 上限。'
+                          % (qqmail.SEND_ATTACH_TOTAL // 1048576), 413)
+        attachments.append({
+            'name': name,
+            'data': data,
+            'mime': str(getattr(item, 'content_type', '') or ''),
+        })
+    try:
+        result = await run_in_threadpool(
+            lambda: qqmail.send_message(
+                user, to=to, cc=cc, bcc=bcc, subject=subject,
+                body=body, attachments=attachments))
+        return result
+    except qqmail.MailError as exc:
+        return _mail_error(exc)
 
 
 @router.get('/mail/api/folders')

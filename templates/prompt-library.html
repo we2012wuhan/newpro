@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6D28D9">
+<title>提示词库</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/export-md.js"></script>
+<style>
+:root{
+  --acc:#6D28D9; --acc-d:#5B21B6;
+  --acc-l:rgba(109,40,217,.10); --acc-line:rgba(109,40,217,.30);
+  --bg:var(--tb-bg); --card:var(--tb-card); --line:var(--tb-line); --line2:var(--tb-line-2);
+  --ink:var(--tb-ink); --text:var(--tb-text); --muted:var(--tb-muted); --field:var(--tb-field);
+  --ok:var(--tb-ok); --ok-bg:var(--tb-ok-bg); --ok-line:var(--tb-ok-line);
+  --warn:var(--tb-warn); --warn-bg:var(--tb-warn-bg); --warn-line:var(--tb-warn-line);
+  --err:var(--tb-err); --err-bg:var(--tb-err-bg); --err-line:var(--tb-err-line);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",Menlo,monospace;
+}
+[data-theme="dark"]{--acc:#C4B5FD;--acc-d:#DDD6FE;--acc-l:rgba(196,181,253,.14);--acc-line:rgba(196,181,253,.34)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 16px 64px;position:relative;z-index:1}
+h1{font-size:20px;margin:0;color:var(--ink)}
+.head{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;margin:4px 0 14px}
+.head .sub{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.7}
+.head .sp{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.back{flex:0 0 auto;font-size:13px;color:var(--muted);text-decoration:none;
+  border:1px solid var(--line);background:var(--field);border-radius:999px;
+  padding:10px 14px;line-height:1.2;white-space:nowrap;align-self:flex-start}
+.back:hover{color:var(--ink);border-color:var(--acc-line)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.card-h{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card-h .sp{margin-left:auto}
+.mini{font-size:12px;color:var(--muted);line-height:1.7}
+.req{color:var(--err)}
+.lbl{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 5px}
+.lbl:first-child{margin-top:0}
+input[type=text],textarea,select{width:100%;border:1px solid var(--line2);border-radius:12px;padding:11px 12px;
+  background:var(--field);color:var(--text);font-family:inherit;font-size:15px;line-height:1.7;
+  outline:none;min-height:44px}
+textarea{min-height:70px;resize:vertical}
+textarea#fBody{min-height:150px}
+input:focus,textarea:focus,select:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-l)}
+.mono{font-family:var(--mono);font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
+  padding:0 16px;border-radius:12px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-family:inherit;font-size:14px;cursor:pointer;text-decoration:none}
+.btn:active{opacity:.75}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--tb-acc-on);font-weight:600}
+.btn.sm{min-height:38px;padding:0 13px;font-size:13px;border-radius:10px}
+.btn.ghost{background:transparent}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}
+.lnk{background:none;border:0;padding:0;color:var(--acc);font-family:inherit;font-size:12.5px;
+  cursor:pointer;min-height:30px;display:inline-flex;align-items:center}
+.lnk:hover{text-decoration:underline}
+.lnk.danger{color:var(--err)}
+.lnk.plain{color:var(--muted)}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;line-height:1.8;
+  background:var(--acc-l);color:var(--acc);border:1px solid var(--acc-line);white-space:nowrap}
+.badge.n{background:transparent;color:var(--muted);border-color:var(--line)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:38px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);
+  background:var(--card);color:var(--text);font-family:inherit;font-size:13px;cursor:pointer}
+.chip.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:2px}
+@media (max-width:560px){.grid2{grid-template-columns:1fr}}
+.filters{display:flex;flex-direction:column;gap:10px}
+.sort-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.sort-row select{width:auto;min-height:40px;padding:0 10px;font-size:13px;border-radius:10px}
+.item{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;background:var(--card)}
+.item.open{border-color:var(--acc-line);box-shadow:inset 3px 0 0 var(--acc)}
+.item.flash{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-l)}
+.it-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer}
+.it-h:hover .it-t{color:var(--acc)}
+.it-t{font-size:15.5px;font-weight:600;color:var(--ink);line-height:1.5;flex:1 1 auto;min-width:0;word-break:break-word}
+.it-s{font-size:13px;color:var(--text);line-height:1.7;margin-top:6px;word-break:break-word}
+.it-s.muted{color:var(--muted)}
+.it-m{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+.detail{margin-top:11px;border-top:1px dashed var(--line);padding-top:11px}
+.tabs{display:flex;gap:8px;margin-bottom:9px;flex-wrap:wrap;align-items:center}
+.tab{min-height:36px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-family:inherit;font-size:13px;cursor:pointer}
+.tab.on{border-color:var(--acc);background:var(--acc-l);color:var(--acc);font-weight:600}
+.pbody{white-space:pre-wrap;word-break:break-word;background:var(--field);border:1px solid var(--line);
+  border-radius:12px;padding:11px 12px;font-size:13.5px;line-height:1.75;color:var(--ink);
+  max-height:340px;overflow:auto}
+.pbody.out{max-height:420px;background:var(--card)}
+.acts{margin-top:10px}
+.vars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:10px}
+@media (max-width:560px){.vars{grid-template-columns:1fr}}
+.var-row{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
+.var-row input{min-height:40px;padding:8px 10px;font-size:14px}
+.hint-box{border:1px dashed var(--line2);border-radius:12px;padding:11px 12px;font-size:13px;
+  color:var(--muted);line-height:1.7}
+.hint-box code,.ai-kv code{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+.ai-box{margin-top:11px;border:1px solid var(--acc-line);background:var(--acc-l);border-radius:13px;padding:11px 12px}
+.ai-h{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.ai-title{font-size:13.5px;color:var(--ink)}
+.ai-h .sp{margin-left:auto}
+.ai-kv{font-size:12.5px;color:var(--text);line-height:1.8;margin-top:6px;word-break:break-word}
+.ai-kv b{color:var(--ink)}
+.ai-kv .badge{margin-right:5px}
+.foot{margin-top:11px}
+.kv-note{font-size:13px;line-height:1.7;color:var(--text);border-left:2px solid var(--acc-line);
+  padding-left:9px;margin-top:7px;word-break:break-word;white-space:pre-wrap}
+.kv-note b{color:var(--ink);font-weight:600}
+.kv-note a{color:var(--acc)}
+.rate{display:flex;align-items:center;gap:4px;margin-top:9px;flex-wrap:wrap}
+.star{background:none;border:0;padding:0 2px;min-height:36px;min-width:32px;font-size:19px;line-height:1;
+  color:var(--line2);cursor:pointer}
+.star.on{color:var(--warn)}
+.trial-box{margin-top:10px;border:1px solid var(--line);border-radius:13px;padding:11px 12px;background:var(--card)}
+.trial-h{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:8px;font-size:13.5px;color:var(--ink)}
+.trial-h .mini{margin-left:auto}
+.logs{margin-top:8px}
+.err-box{border:1px solid var(--err-line);background:var(--err-bg);color:var(--err);
+  border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.7;margin-top:8px}
+.empty{text-align:center;padding:24px 12px;color:var(--muted);font-size:13px;line-height:1.9}
+.empty b{display:block;color:var(--ink);font-size:14.5px;margin-bottom:5px}
+.stat{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.stat-i{border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.stat-n{font-size:20px;font-weight:600;color:var(--ink);line-height:1.2;font-family:var(--mono)}
+.stat-l{font-size:11px;color:var(--muted);margin-top:2px}
+.recent-i{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:6px 0;
+  font-family:inherit;font-size:13px;color:var(--text);cursor:pointer;text-align:left;min-height:36px}
+.recent-i:hover .recent-t{text-decoration:underline}
+.recent-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side{display:flex;flex-direction:column;gap:14px}
+.side .card{margin-bottom:0}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);
+  background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:13.5px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:50;max-width:88vw;text-align:center}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--acc-line);
+  border-top-color:var(--acc);animation:sp .7s linear infinite;vertical-align:-1px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+@media (min-width:1000px){
+  .cols{grid-template-columns:minmax(0,1fr) 330px}
+  .side{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+}
+@media (max-width:999px){.side{order:2}}
+</style>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+<script src="/static/usage.js" defer></script>
+</head><body>
+<div class="wrap">
+  <header class="head">
+    <a class="back" href="/">← 返回工具箱</a>
+    <div>
+      <h1>提示词库</h1>
+      <p class="sub">平时用到、看到的好提示词先收进来。AI 把它拆成「解决什么、好在哪、什么时候别用、用了什么手法」，写死的例子换成 {{槽位}} 模板，用的时候填一下就能复制，还能当场试跑看效果。</p>
+    </div>
+    <div class="sp">
+      <span class="tb-mount"></span>
+      <button class="btn sm primary" id="newBtn" type="button">＋ 收一条</button>
+    </div>
+  </header>
+  <div class="cols">
+    <main>
+      <div class="card" id="formCard" hidden>
+        <div class="card-h"><span id="formTitle">收一条提示词</span>
+          <span class="sp"><button class="lnk plain" id="cancelBtn" type="button">收起</button></span>
+        </div>
+        <p class="mini" id="formHint">只贴正文就能存；标题留空让 AI 起。保存只写本站库，点「存下并拆解」才会把正文发一次给当前文本模型。</p>
+        <label class="lbl" for="fBody">提示词正文 <span class="req">*</span></label>
+        <textarea id="fBody" maxlength="20000" placeholder="把整条提示词原样贴进来，多长都行，换行会保留"></textarea>
+        <div class="grid2">
+          <div><label class="lbl" for="fTitle">标题 <span class="mini">（留空由 AI 起名）</span></label>
+            <input type="text" id="fTitle" maxlength="60" placeholder="一句话：它让模型干什么活"></div>
+          <div><label class="lbl" for="fSource">来源 <span class="mini">（哪看到的 / 谁写的）</span></label>
+            <input type="text" id="fSource" maxlength="300" placeholder="例：某篇公众号文章 / 自己摸索出来的"></div>
+        </div>
+        <label class="lbl" for="fNote">我的批注 <span class="mini">（使用心得、踩坑、什么场合用）</span></label>
+        <textarea id="fNote" maxlength="2000" placeholder="可选。写「下次打开它要干什么」，比写「好用」有用得多"></textarea>
+        <div id="editExtra" hidden>
+          <label class="lbl" for="fTemplate">模板 <span class="mini">（把写死的例子换成 {{槽位}}，用的时候填空）</span></label>
+          <textarea id="fTemplate" maxlength="20000" placeholder="例：你是{{角色}}。下面是{{会议名称}}的纪要：{{纪要}}……"></textarea>
+          <div class="grid2">
+            <div><label class="lbl" for="fSummary">解决什么 <span class="mini">（一句话）</span></label>
+              <input type="text" id="fSummary" maxlength="120" placeholder="它解决什么问题，给谁在什么场合用"></div>
+            <div><label class="lbl" for="fWhy">好在哪</label>
+              <input type="text" id="fWhy" maxlength="120" placeholder="具体到手法：先干什么、再干什么"></div>
+            <div><label class="lbl" for="fAvoid">什么时候别用</label>
+              <input type="text" id="fAvoid" maxlength="120" placeholder="什么情况下别用 / 用之前要注意什么"></div>
+            <div><label class="lbl" for="fSourceUrl">来源链接 <span class="mini">（可选）</span></label>
+              <input type="text" id="fSourceUrl" maxlength="500" class="mono" placeholder="https://…"></div>
+          </div>
+          <label class="lbl">分类</label>
+          <div class="chips" id="fCatChips"></div>
+          <label class="lbl" for="fTags">标签 <span class="mini">（逗号分隔，最多 8 个）</span></label>
+          <input type="text" id="fTags" maxlength="160" placeholder="例：会议, 周报">
+          <label class="lbl">手法 <span class="mini">（点选，最多 6 个）</span></label>
+          <div class="chips" id="fTechChips"></div>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="saveGo" type="button">存下并拆解</button>
+          <button class="btn ghost" id="savePlain" type="button">只存原文</button>
+          <span class="mini" id="saveTip"></span>
+        </div>
+      </div>
+
+      <div class="card" id="filterCard">
+        <div class="filters">
+          <input type="text" id="q" placeholder="搜标题 / 正文 / 摘要 / 标签 / 批注（忽略空格）">
+          <div class="chips" id="catBar"></div>
+          <div class="chips" id="techBar"></div>
+          <div class="sort-row">
+            <label class="mini" for="sortSel">排序</label>
+            <select id="sortSel">
+              <option value="recent">最近动过</option>
+              <option value="newest">最新收藏</option>
+              <option value="used">用得最多</option>
+              <option value="rating">评分最高</option>
+            </select>
+            <span class="mini" id="countTip"></span>
+          </div>
+        </div>
+      </div>
+
+      <div id="list"></div>
+    </main>
+    <aside class="side">
+      <div class="card">
+        <div class="card-h">库里的情况</div>
+        <div class="stat" id="stat"></div>
+        <p class="mini" style="margin:8px 0 0">沉睡 = 收藏超过 30 天没用过，或上一次使用已经超过 30 天。</p>
+      </div>
+      <div class="card">
+        <div class="card-h">最近用过</div>
+        <div id="recent"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+'use strict';
+var API = '/prompt-library/api';
+var TBEX = (window.TBExport && typeof window.TBExport.copy === 'function') ? window.TBExport : null;
+
+var S = {
+  items: [], cats: [], techniques: [], ai: false, model: '',
+  cat: 'all', tech: 'all', q: '', sort: 'recent',
+  openId: '', tab: 'raw',
+  editing: 0, fcat: 'other', ftech: [],
+  fill: {},      // { 记录 id: { 槽位名: 已填的值 } }
+  trial: {},     // { 记录 id: { busy, ok, output, model, ms, error, feel } }
+  ana: {},       // { 记录 id: 'busy' }
+  anaErr: {},    // { 记录 id: 拆解失败原因 }
+  busy: false
+};
+var VAR_RE = /\{\{\s*([^{}\n]{1,16}?)\s*\}\}/g;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){
+  return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
+function toast(msg){
+  var t = $('toast'); if(!t){ return; }
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(function(){ t.classList.remove('on'); }, 2600);
+}
+function api(path, method, body){
+  var opt = { method: method || 'GET', headers: { 'Content-Type':'application/json' } };
+  if(body !== undefined && body !== null){ opt.body = JSON.stringify(body); }
+  return fetch(API + path, opt).then(function(r){
+    return r.text().then(function(txt){
+      var d = {};
+      try{ d = JSON.parse(txt) || {}; }catch(e){ d = {}; }
+      if(d.ok === undefined){ d.ok = r.ok; }
+      if(!d.ok && !d.message){ d.message = '服务返回了看不懂的内容（HTTP ' + r.status + '）'; }
+      return d;
+    });
+  }).catch(function(){ return { ok:false, message:'请求失败，看看服务还在不在' }; });
+}
+function closestAttr(e, attr){
+  var el = e && e.target;
+  while(el && el !== document){
+    if(el.getAttribute && el.getAttribute(attr) !== null){ return el; }
+    el = el.parentNode;
+  }
+  return null;
+}
+function squeeze(s){ return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
+function excerpt(text, n){
+  var t = String(text || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? (t.slice(0, n) + '…') : t;
+}
+function hostOf(url){
+  try{ return String(url || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0]; }
+  catch(e){ return String(url || ''); }
+}
+function ymd(d){
+  var m = d.getMonth() + 1, day = d.getDate();
+  return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (day < 10 ? '0' + day : day);
+}
+function todayStr(){ return ymd(new Date()); }
+function daysAgoStr(n){ var d = new Date(); d.setDate(d.getDate() - n); return ymd(d); }
+function starsTxt(n){
+  var s = '';
+  for(var i = 0; i < 5; i++){ s += i < n ? '★' : '☆'; }
+  return s;
+}
+function catName(k){
+  for(var i = 0; i < S.cats.length; i++){ if(S.cats[i].k === k){ return S.cats[i].n; } }
+  return k || '其他';
+}
+function techName(k){
+  for(var i = 0; i < S.techniques.length; i++){ if(S.techniques[i].k === k){ return S.techniques[i].n; } }
+  return k || '';
+}
+function findItem(id){
+  for(var i = 0; i < S.items.length; i++){
+    if(String(S.items[i].id) === String(id)){ return S.items[i]; }
+  }
+  return null;
+}
+function replaceItem(item){
+  if(!item){ return; }
+  for(var i = 0; i < S.items.length; i++){
+    if(String(S.items[i].id) === String(item.id)){ S.items[i] = item; return; }
+  }
+  S.items.unshift(item);
+}
+function wantId(){
+  try{ var m = /[?&]r=([0-9]+)/.exec(window.location.search || ''); return m ? m[1] : ''; }
+  catch(e){ return ''; }
+}
+
+/* ===================== 模板槽位 ===================== */
+function parseVars(tpl){
+  var out = [], m, seen = {};
+  VAR_RE.lastIndex = 0;
+  var text = String(tpl || '');
+  while((m = VAR_RE.exec(text)) !== null){
+    var name = m[1].trim();
+    if(name && !seen[name]){ seen[name] = 1; out.push(name); }
+  }
+  return out;
+}
+function fillTemplate(tpl, fill){
+  return String(tpl || '').replace(VAR_RE, function(all, name){
+    var key = name.trim();
+    var v = fill ? fill[key] : '';
+    return (v !== undefined && v !== null && String(v) !== '') ? String(v) : all;
+  });
+}
+function missingVars(tpl, fill){
+  return parseVars(tpl).filter(function(name){
+    return !(fill && fill[name] !== undefined && String(fill[name]) !== '');
+  });
+}
+function canTrial(it){ return !!S.ai && it.cat !== 'media'; }
+function runTip(it){
+  var r = S.trial[it.id];
+  if(r && r.busy){ return '模型正在跑，稍等…'; }
+  return '会用当前文本模型（' + (S.model || '未配置') + '）跑一次，消耗一次调用；结果不存进正文';
+}
+
+/* ===================== 复制 ===================== */
+function fallbackCopy(text){
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  var ok = false;
+  try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+function copyText(text, done){
+  if(!text){ toast('没有可复制的内容'); return; }
+  function fin(ok){ if(done){ done(!!ok); } }
+  if(TBEX && typeof TBEX.copy === 'function'){
+    TBEX.copy(text).then(fin, function(){ fin(fallbackCopy(text)); });
+    return;
+  }
+  fin(fallbackCopy(text));
+}
+
+/* ===================== 侧栏：情况 / 最近用过 ===================== */
+function renderStat(){
+  var box = $('stat'); if(!box){ return; }
+  var today = todayStr();
+  var month = today.slice(0, 7);
+  var cutoff = daysAgoStr(30);
+  var total = S.items.length, monthNew = 0, used = 0, sleeping = 0;
+  S.items.forEach(function(it){
+    if(String(it.created_at || '').slice(0, 7) === month){ monthNew++; }
+    if(it.used_n > 0){
+      used++;
+      if(it.used_at && it.used_at < cutoff){ sleeping++; }
+    } else if(String(it.created_at || '').slice(0, 10) < cutoff){
+      sleeping++;
+    }
+  });
+  box.innerHTML =
+    '<div class="stat-i"><div class="stat-n">' + total + '</div><div class="stat-l">一共</div></div>' +
+    '<div class="stat-i"><div class="stat-n">' + monthNew + '</div><div class="stat-l">本月新增</div></div>' +
+    '<div class="stat-i"><div class="stat-n">' + used + '</div><div class="stat-l">用过</div></div>' +
+    '<div class="stat-i"><div class="stat-n">' + sleeping + '</div><div class="stat-l">沉睡</div></div>';
+}
+function cmpStrDesc(x, y){
+  x = String(x || ''); y = String(y || '');
+  return x < y ? 1 : (x > y ? -1 : 0);
+}
+function renderRecent(){
+  var box = $('recent'); if(!box){ return; }
+  var used = S.items.filter(function(it){ return it.used_at; })
+    .sort(function(a, b){
+      return cmpStrDesc(a.used_at, b.used_at) || cmpStrDesc(a.created_at, b.created_at);
+    }).slice(0, 5);
+  if(!used.length){
+    box.innerHTML = '<p class="mini" style="margin:0">还没有用过的记录。展开一条，点「复制原文」或「填空复制」，这里就会记下最近用过的。</p>';
+    return;
+  }
+  box.innerHTML = used.map(function(it){
+    return '<button class="recent-i" type="button" data-jump="' + it.id + '">' +
+      '<span class="badge n">' + esc(it.used_at) + '</span>' +
+      '<span class="recent-t">' + esc(it.title) + '</span></button>';
+  }).join('');
+}
+
+/* ===================== 筛选条 ===================== */
+function renderCatBar(){
+  var box = $('catBar'); if(!box){ return; }
+  var counts = {};
+  S.items.forEach(function(it){ counts[it.cat] = (counts[it.cat] || 0) + 1; });
+  var h = '<button class="chip' + (S.cat === 'all' ? ' on' : '') + '" type="button" data-lcat="all">全部 '
+        + S.items.length + '</button>';
+  S.cats.forEach(function(c){
+    h += '<button class="chip' + (S.cat === c.k ? ' on' : '') + '" type="button" data-lcat="' + esc(c.k) + '">'
+       + esc(c.n) + ' ' + (counts[c.k] || 0) + '</button>';
+  });
+  box.innerHTML = h;
+}
+function renderTechBar(){
+  var box = $('techBar'); if(!box){ return; }
+  var counts = {};
+  S.items.forEach(function(it){
+    (it.techniques || []).forEach(function(k){ counts[k] = (counts[k] || 0) + 1; });
+  });
+  var keys = Object.keys(counts);
+  if(S.tech !== 'all' && keys.indexOf(S.tech) < 0){ keys.push(S.tech); }
+  keys.sort(function(a, b){ return (counts[b] || 0) - (counts[a] || 0); });
+  if(!keys.length){ box.innerHTML = ''; return; }
+  var h = '<button class="chip' + (S.tech === 'all' ? ' on' : '') + '" type="button" data-ltech="all">全部手法</button>';
+  keys.forEach(function(k){
+    h += '<button class="chip' + (S.tech === k ? ' on' : '') + '" type="button" data-ltech="' + esc(k) + '">'
+       + esc(techName(k)) + ' ' + (counts[k] || 0) + '</button>';
+  });
+  box.innerHTML = h;
+}
+
+/* ===================== 列表 ===================== */
+function match(it){
+  if(S.cat !== 'all' && it.cat !== S.cat){ return false; }
+  if(S.tech !== 'all' && (it.techniques || []).indexOf(S.tech) < 0){ return false; }
+  var q = squeeze(S.q);
+  if(!q){ return true; }
+  var hay = squeeze([
+    it.title, it.body, it.template, it.summary, it.why, it.avoid, it.note, it.source,
+    (it.tags || []).join(' '),
+    (it.techniques || []).map(techName).join(' ')
+  ].join(' '));
+  return hay.indexOf(q) >= 0;
+}
+function lastMoved(it){
+  var d = String(it.created_at || '').slice(0, 10);
+  return (it.used_at && it.used_at > d) ? it.used_at : d;
+}
+function cmp(a, b){
+  if(!!a.pinned !== !!b.pinned){ return a.pinned ? -1 : 1; }
+  if(S.sort === 'newest'){ return cmpStrDesc(a.created_at, b.created_at); }
+  if(S.sort === 'used'){ return (b.used_n - a.used_n) || cmpStrDesc(a.created_at, b.created_at); }
+  if(S.sort === 'rating'){
+    return (b.rating - a.rating) || (b.used_n - a.used_n) || cmpStrDesc(a.created_at, b.created_at);
+  }
+  return cmpStrDesc(lastMoved(a), lastMoved(b)) || cmpStrDesc(a.created_at, b.created_at);
+}
+function rawHTML(it){
+  var busy = !!(S.trial[it.id] && S.trial[it.id].busy);
+  var h = '<div class="pbody">' + esc(it.body) + '</div>';
+  h += '<div class="row acts">';
+  h += '<button class="btn sm primary" type="button" data-copyraw="' + it.id + '">复制原文</button>';
+  if(canTrial(it)){
+    h += '<button class="btn sm" type="button" data-runraw="' + it.id + '"' + (busy ? ' disabled' : '') + '>试跑原文</button>';
+    h += '<span class="mini">' + esc(runTip(it)) + '</span>';
+  } else if(it.cat === 'media'){
+    h += '<span class="mini">图像 / 视频类提示词，不提供文本试跑</span>';
+  }
+  h += '</div>';
+  return h;
+}
+function tplHTML(it){
+  var tpl = it.template || '';
+  if(!tpl){
+    return '<div class="hint-box">这条还没有模板。点下面的「AI 拆解」让它把写死的例子换成 <code>{{槽位}}</code>，或者点「编辑」自己写。</div>';
+  }
+  if(!S.fill[it.id]){ S.fill[it.id] = {}; }
+  var fill = S.fill[it.id];
+  var vars = parseVars(tpl);
+  var text = fillTemplate(tpl, fill);
+  var missing = missingVars(tpl, fill);
+  var busy = !!(S.trial[it.id] && S.trial[it.id].busy);
+  var h = '';
+  if(vars.length){
+    h += '<div class="vars">';
+    vars.forEach(function(name){
+      h += '<label class="var-row"><span>' + esc(name) + '</span>' +
+        '<input type="text" data-var="' + esc(name) + '" value="' + esc(fill[name] || '') + '" ' +
+        'placeholder="填进「' + esc(name) + '」的内容" autocomplete="off"></label>';
+    });
+    h += '</div>';
+  }
+  h += '<div class="pbody" id="tplPreview">' + esc(text) + '</div>';
+  h += '<div class="row acts">';
+  h += '<button class="btn sm primary" id="copyTplBtn" type="button" data-copytpl="' + it.id + '"' +
+    (missing.length ? ' disabled' : '') + '>填空复制</button>';
+  if(canTrial(it)){
+    h += '<button class="btn sm" id="runTplBtn" type="button" data-runtpl="' + it.id + '"' +
+      ((missing.length || busy) ? ' disabled' : '') + '>试跑模板</button>';
+  }
+  h += '</div>';
+  if(missing.length){
+    h += '<div class="mini" id="tplHint">还有 ' + missing.length + ' 个空没填：' + esc(missing.join('、')) + '</div>';
+  } else {
+    h += '<div class="mini" id="tplHint">' + (canTrial(it)
+      ? ('填好了，可以复制或试跑。' + esc(runTip(it))) : '填好了，可以复制。') + '</div>';
+  }
+  return h;
+}
+function trialHTML(it){
+  var r = S.trial[it.id];
+  var h = '';
+  if(r && r.busy){
+    return '<div class="trial-box"><div class="ai-h"><span class="spin"></span>' +
+      '<span class="mini">模型正在跑这条提示词…（几秒到几十秒）</span></div></div>';
+  }
+  if(r && r.ok){
+    h += '<div class="trial-box"><div class="trial-h"><b>试跑结果</b>' +
+      '<span class="mini">' + esc(r.model || '') + (r.ms ? ' · ' + (r.ms / 1000).toFixed(1) + ' 秒' : '') +
+      ' · 没存进正文</span></div>' +
+      '<div class="pbody out">' + esc(r.output) + '</div>' +
+      '<div class="row"><button class="btn sm" type="button" data-copyout="' + it.id + '">复制结果</button>' +
+      '<span class="mini">这条结果有用吗？</span>' +
+      '<button class="chip' + (r.feel === 'up' ? ' on' : '') + '" type="button" data-feel="up" data-id="' + it.id + '">有用</button>' +
+      '<button class="chip' + (r.feel === 'down' ? ' on' : '') + '" type="button" data-feel="down" data-id="' + it.id + '">没用</button>' +
+      '</div></div>';
+  } else if(r && !r.ok){
+    h += '<div class="err-box">' + esc(r.error || '试跑没出结果') + '</div>';
+  }
+  var logs = it.logs || [];
+  if(logs.length){
+    var last = logs[logs.length - 1];
+    var bits = [last.at || '', last.model || '模型',
+      last.ok ? ('成功' + (last.ms ? ' · ' + (last.ms / 1000).toFixed(1) + ' 秒' : '')) : '失败'];
+    h += '<div class="mini logs">最近一次试跑：' + esc(bits.join(' · ')) +
+      (last.feel === 'up' ? ' · 有用' : (last.feel === 'down' ? ' · 没用' : '')) + '</div>';
+  }
+  return h;
+}
+function aiBoxHTML(it){
+  var h = '<div class="ai-box">';
+  h += '<div class="ai-h"><b class="ai-title">AI 拆解</b>';
+  if(S.ai){
+    var busy = S.ana[it.id] === 'busy';
+    h += '<button class="btn sm" type="button" data-ana="' + it.id + '"' + (busy ? ' disabled' : '') + '>' +
+      (busy ? '拆解中…' : (it.ai_at ? '重新拆解' : 'AI 拆解')) + '</button>';
+    h += '<span class="mini">' + (busy ? '正在请模型拆，大概几秒…'
+      : ('会把这条正文发给当前文本模型（' + esc(S.model || '未配置') + '），其余字段可手动改')) + '</span>';
+  } else {
+    h += '<span class="mini">服务端没配模型 Key，AI 拆解用不了；其他功能照常。</span>';
+  }
+  if(it.ai_at){ h += '<span class="mini sp">上次拆解 ' + esc(it.ai_at) + '</span>'; }
+  h += '</div>';
+  if(S.anaErr[it.id]){ h += '<div class="err-box">' + esc(S.anaErr[it.id]) + '</div>'; }
+  if(it.summary){ h += '<div class="ai-kv"><b>解决什么：</b>' + esc(it.summary) + '</div>'; }
+  if(it.why){ h += '<div class="ai-kv"><b>好在哪：</b>' + esc(it.why) + '</div>'; }
+  if(it.avoid){ h += '<div class="ai-kv"><b>什么时候别用：</b>' + esc(it.avoid) + '</div>'; }
+  var techs = it.techniques || [];
+  if(techs.length){
+    h += '<div class="ai-kv"><b>手法：</b>' + techs.map(function(k){
+      return '<span class="badge n">' + esc(techName(k)) + '</span>';
+    }).join('') + '</div>';
+  }
+  var tags = it.tags || [];
+  if(tags.length){
+    h += '<div class="ai-kv"><b>标签：</b>' + tags.map(function(t){
+      return '<span class="badge n">' + esc(t) + '</span>';
+    }).join('') + '</div>';
+  }
+  if(!it.ai_at && !it.summary && !it.why && !it.avoid && !techs.length && !tags.length && !S.anaErr[it.id]){
+    h += '<div class="mini">还没拆过。点「AI 拆解」让模型补上摘要、手法和模板；不拆也能用，点「编辑」自己填。</div>';
+  }
+  h += '</div>';
+  return h;
+}
+function footHTML(it){
+  var h = '<div class="foot">';
+  if(it.note){ h += '<div class="kv-note"><b>我的批注：</b>' + esc(it.note) + '</div>'; }
+  var srcBits = [];
+  if(it.source){ srcBits.push(esc(it.source)); }
+  if(it.source_url){
+    srcBits.push('<a href="' + esc(it.source_url) + '" target="_blank" rel="noopener noreferrer">' +
+      esc(hostOf(it.source_url)) + '</a>');
+  }
+  if(srcBits.length){ h += '<div class="kv-note"><b>来源：</b>' + srcBits.join(' · ') + '</div>'; }
+  h += '<div class="rate"><span class="mini">评分</span>';
+  for(var i = 1; i <= 5; i++){
+    var on = i <= it.rating;
+    h += '<button class="star' + (on ? ' on' : '') + '" type="button" data-star="' + i +
+      '" data-id="' + it.id + '" aria-label="' + i + ' 星">' + (on ? '★' : '☆') + '</button>';
+  }
+  h += '<span class="mini">' + (it.rating ? (it.rating + ' 星') : '还没打分') + '</span></div>';
+  h += '<div class="row acts">';
+  h += '<button class="lnk" type="button" data-edit="' + it.id + '">编辑</button>';
+  h += '<button class="lnk" type="button" data-pin="' + it.id + '">' + (it.pinned ? '取消置顶' : '置顶') + '</button>';
+  h += '<button class="lnk danger" type="button" data-del="' + it.id + '">删除</button>';
+  h += '<span class="mini">' + (it.used_n
+      ? ('用过 ' + it.used_n + ' 次' + (it.used_at ? ' · 上次 ' + it.used_at : ''))
+      : '还没用过') + ' · 收藏于 ' + esc(String(it.created_at || '').slice(0, 10)) + '</span>';
+  h += '</div></div>';
+  return h;
+}
+function detailHTML(it){
+  var h = '<div class="detail">';
+  h += '<div class="tabs">' +
+    '<button class="tab' + (S.tab === 'raw' ? ' on' : '') + '" type="button" data-tab="raw" data-id="' + it.id + '">原文</button>' +
+    '<button class="tab' + (S.tab === 'tpl' ? ' on' : '') + '" type="button" data-tab="tpl" data-id="' + it.id + '">模板' +
+    (it.template ? '' : '（还没拆）') + '</button>' +
+    '</div>';
+  h += (S.tab === 'tpl') ? tplHTML(it) : rawHTML(it);
+  h += trialHTML(it);
+  h += aiBoxHTML(it);
+  h += footHTML(it);
+  h += '</div>';
+  return h;
+}
+function itemHTML(it){
+  var open = String(S.openId) === String(it.id);
+  var h = '<div class="item' + (open ? ' open' : '') + '" data-id="' + it.id + '">';
+  h += '<div class="it-h" data-toggle="' + it.id + '">';
+  h += '<div class="it-t">' + esc(it.title) + '</div>';
+  if(it.pinned){ h += '<span class="badge n">置顶</span>'; }
+  h += '<span class="badge">' + esc(catName(it.cat)) + '</span>';
+  var techs = it.techniques || [];
+  techs.slice(0, 3).forEach(function(k){
+    h += '<span class="badge n">' + esc(techName(k)) + '</span>';
+  });
+  if(techs.length > 3){ h += '<span class="badge n">+' + (techs.length - 3) + '</span>'; }
+  h += '</div>';
+  if(S.ana[it.id] === 'busy'){
+    h += '<div class="it-s"><span class="spin"></span> AI 正在拆解这条…</div>';
+  } else if(it.summary){
+    h += '<div class="it-s">' + esc(it.summary) + '</div>';
+  } else {
+    h += '<div class="it-s muted">' + esc(excerpt(it.body, 72)) + '</div>';
+  }
+  var meta = [];
+  if(it.used_n){ meta.push('用过 ' + it.used_n + ' 次'); }
+  if(it.used_at){ meta.push('上次 ' + it.used_at); }
+  meta.push(it.rating ? starsTxt(it.rating) : '未评分');
+  meta.push('收藏 ' + String(it.created_at || '').slice(0, 10));
+  h += '<div class="it-m">' + esc(meta.join(' · ')) + '</div>';
+  if(open){ h += detailHTML(it); }
+  h += '</div>';
+  return h;
+}
+function renderList(){
+  var box = $('list'); if(!box){ return; }
+  var show = S.items.filter(match).sort(cmp);
+  $('countTip').textContent = S.items.length ? (show.length + ' / ' + S.items.length + ' 条') : '';
+  if(!S.items.length){
+    box.innerHTML = '<div class="empty"><b>提示词库还是空的</b>点右上角「＋ 收一条」，把提示词正文贴进来就行 —— 标题、摘要、手法、模板这些让 AI 拆。</div>';
+    return;
+  }
+  if(!show.length){
+    box.innerHTML = '<div class="empty">没有命中的。换个词，或者把分类 / 手法切回「全部」。</div>';
+    return;
+  }
+  box.innerHTML = show.map(itemHTML).join('');
+}
+function renderAll(){
+  renderCatBar();
+  renderTechBar();
+  renderList();
+  renderStat();
+  renderRecent();
+}
+function scrollToItem(id){
+  var el = document.querySelector('.item[data-id="' + id + '"]');
+  if(!el){ return; }
+  try{ el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }catch(e){}
+  el.classList.add('flash');
+  setTimeout(function(){ try{ el.classList.remove('flash'); }catch(e){} }, 1600);
+}
+
+/* ===================== 表单：录入 / 编辑 ===================== */
+function syncFormButtons(){
+  var editing = !!S.editing;
+  var go = $('saveGo');
+  if(!go){ return; }
+  go.textContent = editing ? '保存修改' : (S.ai ? '存下并拆解' : '存下');
+  go.title = (!editing && S.ai) ? '存下来，并让模型拆解一次（会消耗一次调用）' : '';
+  $('savePlain').hidden = editing || !S.ai;
+}
+function renderEditPickers(){
+  var cats = $('fCatChips');
+  if(cats){
+    cats.innerHTML = S.cats.map(function(c){
+      return '<button class="chip' + (S.fcat === c.k ? ' on' : '') + '" type="button" data-fcat="' +
+        esc(c.k) + '">' + esc(c.n) + '</button>';
+    }).join('');
+  }
+  var techs = $('fTechChips');
+  if(techs){
+    techs.innerHTML = S.techniques.map(function(t){
+      return '<button class="chip' + (S.ftech.indexOf(t.k) >= 0 ? ' on' : '') + '" type="button" data-ftech="' +
+        esc(t.k) + '">' + esc(t.n) + '</button>';
+    }).join('');
+  }
+}
+function fillForm(it){
+  S.editing = it ? it.id : 0;
+  S.fcat = it ? (it.cat || 'other') : 'other';
+  S.ftech = it ? (it.techniques || []).slice() : [];
+  $('fBody').value = it ? (it.body || '') : '';
+  $('fTitle').value = it ? (it.title || '') : '';
+  $('fSource').value = it ? (it.source || '') : '';
+  $('fNote').value = it ? (it.note || '') : '';
+  $('editExtra').hidden = !it;
+  $('fTemplate').value = it ? (it.template || '') : '';
+  $('fSummary').value = it ? (it.summary || '') : '';
+  $('fWhy').value = it ? (it.why || '') : '';
+  $('fAvoid').value = it ? (it.avoid || '') : '';
+  $('fSourceUrl').value = it ? (it.source_url || '') : '';
+  $('fTags').value = it ? (it.tags || []).join(', ') : '';
+  $('formTitle').textContent = it ? '编辑这条提示词' : '收一条提示词';
+  $('formHint').textContent = it
+    ? '改完点「保存修改」。正文改过之后可以再点一次「AI 拆解」重新拆（会覆盖摘要 / 手法 / 模板）。'
+    : '只贴正文就能存；标题留空让 AI 起。保存只写本站库，点「存下并拆解」才会把正文发一次给当前文本模型。';
+  $('cancelBtn').textContent = it ? '取消编辑' : '收起';
+  renderEditPickers();
+  syncFormButtons();
+  $('formCard').hidden = false;
+}
+function openNewForm(){
+  fillForm(null);
+  var card = $('formCard');
+  card.hidden = false;
+  try{ card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }catch(e){}
+  setTimeout(function(){ try{ $('fBody').focus(); }catch(e){} }, 60);
+}
+function closeForm(){
+  fillForm(null);
+  $('formCard').hidden = true;
+}
+function readNewForm(){
+  return {
+    body: $('fBody').value.trim(),
+    title: $('fTitle').value.trim(),
+    source: $('fSource').value.trim(),
+    note: $('fNote').value.trim()
+  };
+}
+function buildPatch(it){
+  var patch = {};
+  var body = $('fBody').value.trim();
+  var title = $('fTitle').value.trim();
+  if(body !== (it.body || '')){ patch.body = body; }
+  if(title && title !== (it.title || '')){ patch.title = title; }
+  if($('fSource').value.trim() !== (it.source || '')){ patch.source = $('fSource').value.trim(); }
+  if($('fNote').value.trim() !== (it.note || '')){ patch.note = $('fNote').value.trim(); }
+  if($('fTemplate').value.trim() !== (it.template || '')){ patch.template = $('fTemplate').value.trim(); }
+  if($('fSummary').value.trim() !== (it.summary || '')){ patch.summary = $('fSummary').value.trim(); }
+  if($('fWhy').value.trim() !== (it.why || '')){ patch.why = $('fWhy').value.trim(); }
+  if($('fAvoid').value.trim() !== (it.avoid || '')){ patch.avoid = $('fAvoid').value.trim(); }
+  if($('fSourceUrl').value.trim() !== (it.source_url || '')){ patch.source_url = $('fSourceUrl').value.trim(); }
+  var tags = $('fTags').value.trim();
+  if(tags !== (it.tags || []).join(', ')){ patch.tags = tags; }
+  if(S.fcat !== (it.cat || 'other')){ patch.cat = S.fcat; }
+  if(S.ftech.join(',') !== (it.techniques || []).join(',')){ patch.techniques = S.ftech.slice(); }
+  return patch;
+}
+function save(withAnalyze){
+  if(S.busy){ return; }
+  var body = $('fBody').value.trim();
+  if(!body){ toast('先把提示词正文贴进来'); try{ $('fBody').focus(); }catch(e){} return; }
+  if(S.editing){
+    var it = findItem(S.editing);
+    if(!it){ closeForm(); return; }
+    var patch = buildPatch(it);
+    if(!Object.keys(patch).length){ toast('没有改动'); return; }
+    if(patch.body === ''){ toast('正文不能空着'); return; }
+    S.busy = true; $('saveGo').disabled = true; $('saveTip').textContent = '保存中…';
+    api('/items/' + it.id, 'PATCH', { patch: patch }).then(function(d){
+      S.busy = false; $('saveGo').disabled = false; $('saveTip').textContent = '';
+      if(!d.ok){ toast(d.message || '没存上'); return; }
+      replaceItem(d.item);
+      S.openId = String(d.item.id);
+      S.tab = 'raw';
+      closeForm();
+      renderAll();
+      scrollToItem(d.item.id);
+      toast('改好了');
+    });
+    return;
+  }
+  if(withAnalyze && !S.ai){ withAnalyze = false; }
+  S.busy = true;
+  $('saveGo').disabled = true;
+  $('savePlain').disabled = true;
+  $('saveTip').textContent = '保存中…';
+  api('/items', 'POST', readNewForm()).then(function(d){
+    S.busy = false;
+    $('saveGo').disabled = false;
+    $('savePlain').disabled = false;
+    $('saveTip').textContent = '';
+    if(!d.ok){ toast(d.message || '没存上'); return; }
+    S.items.unshift(d.item);
+    S.openId = String(d.item.id);
+    S.tab = 'raw';
+    S.anaErr[d.item.id] = '';
+    closeForm();
+    renderAll();
+    scrollToItem(d.item.id);
+    toast(withAnalyze ? '存好了，正在让 AI 拆解…' : '收好了');
+    if(withAnalyze){ analyze(d.item.id); }
+  });
+}
+
+/* ===================== 动作 ===================== */
+function toggleItem(id){
+  if(String(S.openId) === String(id)){
+    S.openId = '';
+    renderList();
+    return;
+  }
+  S.openId = String(id);
+  S.tab = 'raw';
+  renderList();
+  scrollToItem(id);
+}
+function touchItem(id){
+  api('/items/' + id, 'PATCH', { patch: { touch: true } }).then(function(d){
+    if(d.ok && d.item){
+      replaceItem(d.item);
+      renderAll();
+    }
+  });
+}
+function copyRaw(id){
+  var it = findItem(id); if(!it){ return; }
+  copyText(it.body, function(ok){
+    if(!ok){ toast('复制不了，手动选一下吧'); return; }
+    toast('原文复制好了');
+    touchItem(id);
+  });
+}
+function copyTpl(id){
+  var it = findItem(id); if(!it){ return; }
+  if(!it.template){ toast('这条还没有模板'); return; }
+  var miss = missingVars(it.template, S.fill[id] || {});
+  if(miss.length){ toast('还有 ' + miss.length + ' 个空没填'); return; }
+  var text = fillTemplate(it.template, S.fill[id] || {});
+  copyText(text, function(ok){
+    if(!ok){ toast('复制不了，手动选一下吧'); return; }
+    toast('填好的提示词复制好了');
+    touchItem(id);
+  });
+}
+function patchItem(id, patch, okMsg){
+  return api('/items/' + id, 'PATCH', { patch: patch }).then(function(d){
+    if(!d.ok){ toast(d.message || '没改成'); return; }
+    if(d.item){ replaceItem(d.item); renderAll(); }
+    if(okMsg){ toast(okMsg); }
+  });
+}
+function togglePin(id){
+  var it = findItem(id); if(!it){ return; }
+  patchItem(id, { pinned: !it.pinned }, it.pinned ? '取消置顶了' : '置顶了');
+}
+function setRating(id, star){
+  var it = findItem(id); if(!it){ return; }
+  var val = (it.rating === star) ? 0 : star;
+  patchItem(id, { rating: val }, val ? ('打了 ' + val + ' 星') : '清除评分');
+}
+function setFeel(id, feel){
+  var r = S.trial[id];
+  var v = (r && r.feel === feel) ? '' : feel;
+  api('/items/' + id, 'PATCH', { patch: { log_feel: v } }).then(function(d){
+    if(!d.ok){ toast(d.message || '没记上'); return; }
+    if(d.item){ replaceItem(d.item); }
+    if(r){ r.feel = v; }
+    renderList();
+    toast(v === 'up' ? '记成「有用」了' : (v === 'down' ? '记成「没用」了' : '已取消'));
+  });
+}
+function deleteItem(id){
+  if(!confirm('删掉这条提示词？删了就找不回来了。')){ return; }
+  api('/items/' + id, 'DELETE').then(function(d){
+    if(!d.ok){ toast(d.message || '没删掉'); return; }
+    S.items = S.items.filter(function(x){ return String(x.id) !== String(id); });
+    if(String(S.openId) === String(id)){ S.openId = ''; }
+    delete S.fill[id]; delete S.trial[id]; delete S.ana[id]; delete S.anaErr[id];
+    renderAll();
+    toast('删掉了');
+  });
+}
+function editItem(id){
+  var it = findItem(id); if(!it){ return; }
+  fillForm(it);
+  var card = $('formCard');
+  try{ card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }catch(e){}
+  setTimeout(function(){ try{ $('fTitle').focus(); }catch(e){} }, 60);
+}
+function refreshTplState(id, it){
+  var fill = S.fill[id] || {};
+  var tpl = it.template || '';
+  var miss = missingVars(tpl, fill);
+  var pre = document.getElementById('tplPreview');
+  if(pre){ pre.textContent = fillTemplate(tpl, fill); }
+  var copyBtn = document.getElementById('copyTplBtn');
+  if(copyBtn){ copyBtn.disabled = miss.length > 0; }
+  var runBtn = document.getElementById('runTplBtn');
+  if(runBtn){ runBtn.disabled = miss.length > 0 || !!(S.trial[id] && S.trial[id].busy); }
+  var hint = document.getElementById('tplHint');
+  if(hint){
+    if(miss.length){ hint.textContent = '还有 ' + miss.length + ' 个空没填：' + miss.join('、'); }
+    else { hint.textContent = canTrial(it) ? ('填好了，可以复制或试跑。' + runTip(it)) : '填好了，可以复制。'; }
+  }
+}
+function analyze(id){
+  if(S.ana[id] === 'busy'){ return; }
+  if(!S.ai){ toast('服务端没配模型 Key，AI 拆解用不了'); return; }
+  S.ana[id] = 'busy';
+  S.anaErr[id] = '';
+  renderAll();
+  api('/items/' + id + '/analyze', 'POST', {}).then(function(d){
+    S.ana[id] = '';
+    if(!d.ok){
+      S.anaErr[id] = d.message || '没拆出来';
+      renderList();
+      toast(d.message || '没拆出来');
+      return;
+    }
+    if(d.item){ replaceItem(d.item); }
+    renderAll();
+    toast('拆好了，看一眼对不对；不对可以点「编辑」改');
+  });
+}
+function trialRun(id, text){
+  var it = findItem(id); if(!it){ return; }
+  if(!S.ai){ toast('服务端没配模型 Key，试跑用不了'); return; }
+  if(!text){ toast('没内容可跑'); return; }
+  if(text.length > 6000){ toast('超过 6000 字了，先精简一下再试跑'); return; }
+  if(S.trial[id] && S.trial[id].busy){ return; }
+  S.trial[id] = { busy: true };
+  renderAll();
+  api('/items/' + id + '/run', 'POST', { text: text }).then(function(d){
+    if(d.item){ replaceItem(d.item); }
+    if(d.ok){
+      S.trial[id] = { busy: false, ok: true, output: d.output || '', model: d.model || '', ms: d.ms || 0, feel: '' };
+    } else {
+      S.trial[id] = { busy: false, ok: false, error: d.message || '试跑没出结果' };
+    }
+    renderAll();
+    if(!d.ok){ toast(d.message || '试跑没出结果'); }
+  });
+}
+
+/* ===================== 绑定事件 ===================== */
+function bindEvents(){
+  $('newBtn').onclick = openNewForm;
+  $('cancelBtn').onclick = closeForm;
+  $('saveGo').onclick = function(){ save(true); };
+  $('savePlain').onclick = function(){ save(false); };
+  $('q').oninput = function(){ S.q = $('q').value; renderList(); };
+  $('sortSel').onchange = function(){ S.sort = $('sortSel').value; renderList(); };
+  $('catBar').onclick = function(e){
+    var el = closestAttr(e, 'data-lcat'); if(!el){ return; }
+    S.cat = el.getAttribute('data-lcat'); renderCatBar(); renderList();
+  };
+  $('techBar').onclick = function(e){
+    var el = closestAttr(e, 'data-ltech'); if(!el){ return; }
+    S.tech = el.getAttribute('data-ltech'); renderTechBar(); renderList();
+  };
+  $('fCatChips').onclick = function(e){
+    var el = closestAttr(e, 'data-fcat'); if(!el){ return; }
+    S.fcat = el.getAttribute('data-fcat'); renderEditPickers();
+  };
+  $('fTechChips').onclick = function(e){
+    var el = closestAttr(e, 'data-ftech'); if(!el){ return; }
+    var k = el.getAttribute('data-ftech');
+    var at = S.ftech.indexOf(k);
+    if(at >= 0){ S.ftech.splice(at, 1); }
+    else {
+      if(S.ftech.length >= 6){ toast('最多选 6 个手法'); return; }
+      S.ftech.push(k);
+    }
+    renderEditPickers();
+  };
+  $('recent').onclick = function(e){
+    var el = closestAttr(e, 'data-jump'); if(!el){ return; }
+    var id = el.getAttribute('data-jump');
+    S.openId = String(id);
+    S.tab = 'raw';
+    renderList();
+    scrollToItem(id);
+  };
+  $('list').onclick = function(e){
+    var el;
+    if((el = closestAttr(e, 'data-toggle'))){ toggleItem(el.getAttribute('data-toggle')); return; }
+    if((el = closestAttr(e, 'data-tab'))){ S.tab = el.getAttribute('data-tab'); renderList(); return; }
+    if((el = closestAttr(e, 'data-copyraw'))){ copyRaw(el.getAttribute('data-copyraw')); return; }
+    if((el = closestAttr(e, 'data-copytpl'))){ copyTpl(el.getAttribute('data-copytpl')); return; }
+    if((el = closestAttr(e, 'data-runraw'))){
+      var id = el.getAttribute('data-runraw'), it = findItem(id);
+      if(it){ trialRun(id, it.body); }
+      return;
+    }
+    if((el = closestAttr(e, 'data-runtpl'))){
+      var id2 = el.getAttribute('data-runtpl'), it2 = findItem(id2);
+      if(it2){
+        var miss = missingVars(it2.template || '', S.fill[id2] || {});
+        if(miss.length){ toast('还有 ' + miss.length + ' 个空没填'); return; }
+        trialRun(id2, fillTemplate(it2.template || '', S.fill[id2] || {}));
+      }
+      return;
+    }
+    if((el = closestAttr(e, 'data-ana'))){ analyze(el.getAttribute('data-ana')); return; }
+    if((el = closestAttr(e, 'data-star'))){
+      setRating(el.getAttribute('data-id'), parseInt(el.getAttribute('data-star'), 10)); return;
+    }
+    if((el = closestAttr(e, 'data-pin'))){ togglePin(el.getAttribute('data-pin')); return; }
+    if((el = closestAttr(e, 'data-edit'))){ editItem(el.getAttribute('data-edit')); return; }
+    if((el = closestAttr(e, 'data-del'))){ deleteItem(el.getAttribute('data-del')); return; }
+    if((el = closestAttr(e, 'data-copyout'))){
+      var r = S.trial[el.getAttribute('data-copyout')];
+      if(r && r.ok){ copyText(r.output, function(ok){ toast(ok ? '结果复制好了' : '复制不了，手动选一下吧'); }); }
+      return;
+    }
+    if((el = closestAttr(e, 'data-feel'))){ setFeel(el.getAttribute('data-id'), el.getAttribute('data-feel')); return; }
+  };
+  $('list').oninput = function(e){
+    var inp = e.target;
+    if(!inp || !inp.getAttribute){ return; }
+    var name = inp.getAttribute('data-var');
+    if(name === null || name === undefined){ return; }
+    var box = closestAttr(e, 'data-id');
+    if(!box){ return; }
+    var id = box.getAttribute('data-id');
+    var it = findItem(id); if(!it){ return; }
+    if(!S.fill[id]){ S.fill[id] = {}; }
+    S.fill[id][name] = inp.value;
+    refreshTplState(id, it);
+  };
+}
+function loadList(){
+  return api('/items').then(function(d){
+    if(!d.ok){ toast(d.message || '读不到提示词库'); return; }
+    S.items = d.items || [];
+    S.cats = d.cats || [];
+    S.techniques = d.techniques || [];
+    S.ai = !!d.ai;
+    S.model = d.model || '';
+    syncFormButtons();
+    renderAll();
+  });
+}
+function init(){
+  bindEvents();
+  loadList().then(function(){
+    var rid = wantId();
+    if(!rid){ return; }
+    var it = findItem(rid);
+    if(it){
+      S.openId = String(rid);
+      S.tab = 'raw';
+      renderList();
+      scrollToItem(rid);
+      toast('已展开这条提示词');
+    }
+  });
+}
+init();
+})();
+</script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

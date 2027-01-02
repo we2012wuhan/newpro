@@ -320,6 +320,44 @@ SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_media_state_user ON media_state(user, updated_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_media_state_fav ON media_state(user, favorite, updated_at DESC)",
+    # ---- 电子书（/books）：阅读进度、收藏、续读位置 ----
+    """
+    CREATE TABLE IF NOT EXISTS book_state(
+        user         TEXT NOT NULL,
+        path         TEXT NOT NULL,
+        title        TEXT NOT NULL DEFAULT '',
+        format       TEXT NOT NULL DEFAULT '',
+        favorite     INTEGER NOT NULL DEFAULT 0,
+        percent      REAL NOT NULL DEFAULT 0,
+        locator      TEXT NOT NULL DEFAULT '',
+        page         INTEGER NOT NULL DEFAULT 0,
+        total        INTEGER NOT NULL DEFAULT 0,
+        last_read_at TEXT NOT NULL DEFAULT '',
+        updated_at   TEXT NOT NULL,
+        PRIMARY KEY(user, path)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_book_state_recent ON book_state(user, last_read_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_book_state_fav ON book_state(user, favorite, updated_at DESC)",
+    # ---- 电子书划线：按账号 / 书隔离，单色（yellow），locator 为引擎 JSON ----
+    """
+    CREATE TABLE IF NOT EXISTS book_highlights(
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user       TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        title      TEXT NOT NULL DEFAULT '',
+        format     TEXT NOT NULL DEFAULT '',
+        locator    TEXT NOT NULL DEFAULT '',
+        quote      TEXT NOT NULL,
+        color      TEXT NOT NULL DEFAULT 'yellow',
+        chapter    TEXT NOT NULL DEFAULT '',
+        percent    REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_book_highlights_user_path "
+    "ON book_highlights(user, path, id DESC)",
     """
     CREATE TABLE IF NOT EXISTS media_resource_saves(
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3354,6 +3392,252 @@ def media_state_set(user: str, path: str, title: str = '', kind: str = '',
     finally:
         conn.close()
     return _media_row(row)
+
+
+# ---------------------------------------------------------------
+# 电子书：阅读进度、收藏、续读位置
+# path 是 AList 里的绝对路径（如 /阿里云盘/电子书/xx.epub），按账号隔离；
+# locator 是各阅读引擎自己的 JSON 字符串（PDF 页码 / EPUB CFI / TXT 段落），
+# percent 只是列表展示用的 0..100 近似进度。
+# ---------------------------------------------------------------
+def _book_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    return {
+        'path': data.get('path') or '',
+        'title': data.get('title') or '',
+        'format': data.get('format') or '',
+        'favorite': bool(data.get('favorite')),
+        'percent': float(data.get('percent') or 0),
+        'locator': data.get('locator') or '',
+        'page': int(data.get('page') or 0),
+        'total': int(data.get('total') or 0),
+        'last_read_at': data.get('last_read_at') or '',
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def book_state_get(user: str, path: str) -> dict:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM book_state WHERE user=? AND path=?',
+                           (user, (path or '')[:2048])).fetchone()
+    finally:
+        conn.close()
+    return _book_row(row)
+
+
+def book_state_rows(user: str, limit: int = 500) -> list:
+    limit = max(1, min(int(limit or 500), 1000))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM book_state WHERE user=? ORDER BY updated_at DESC, path ASC LIMIT ?',
+            (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [_book_row(row) for row in rows]
+
+
+def book_state_recent(user: str, limit: int = 30) -> list:
+    """只含真正读过（有 last_read_at）的书，按最近阅读倒序。"""
+    limit = max(1, min(int(limit or 30), 100))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM book_state WHERE user=? AND last_read_at<>'' "
+            'ORDER BY last_read_at DESC, path ASC LIMIT ?',
+            (user, limit)).fetchall()
+    finally:
+        conn.close()
+    return [_book_row(row) for row in rows]
+
+
+def book_state_favorites(user: str) -> list:
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM book_state WHERE user=? AND favorite=1 '
+            'ORDER BY updated_at DESC, path ASC LIMIT 500',
+            (user,)).fetchall()
+    finally:
+        conn.close()
+    return [_book_row(row) for row in rows]
+
+
+def book_state_set(user: str, path: str, *, title: str = '', format: str = '',
+                   favorite=None, percent=None, locator=None,
+                   page=None, total=None) -> dict:
+    """插入或更新一条电子书记录；没传（None）的字段保持原值。
+
+    和影音库不同，这里 locator='' / percent=0 / page=0 是显式重置
+    （「从头开始」），所以用 CASE WHEN ? THEN ? ELSE 旧值 END，不能用 COALESCE。
+    写进度（percent/locator/page/total 任一非 None）会刷新 last_read_at；
+    只改收藏不动 last_read_at。
+    """
+    user = (user or '').strip()
+    path = (path or '').strip()
+    if not user or not path:
+        raise ValueError('用户和路径不能为空')
+    path = path[:2048]
+    title = (title or '').strip()[:240]
+    fmt = (format or '').strip()[:16]
+    fav_new = 0 if favorite is None else (1 if favorite else 0)
+    pct_new = 0.0 if percent is None else min(100.0, max(0.0, float(percent)))
+    loc_new = '' if locator is None else str(locator)[:4096]
+    page_new = 0 if page is None else max(0, int(page))
+    total_new = 0 if total is None else max(0, int(total))
+    has_progress = any(v is not None for v in (percent, locator, page, total))
+    now = now_str()
+    last_read = now if has_progress else ''
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO book_state(user, path, title, format, favorite, percent, locator, '
+            ' page, total, last_read_at, updated_at) '
+            'VALUES (?,?,?,?,?,?,?,?,?,?,?) '
+            'ON CONFLICT(user, path) DO UPDATE SET '
+            " title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE book_state.title END, "
+            " format=CASE WHEN excluded.format<>'' THEN excluded.format ELSE book_state.format END, "
+            ' favorite=CASE WHEN ? THEN ? ELSE book_state.favorite END, '
+            ' percent=CASE WHEN ? THEN ? ELSE book_state.percent END, '
+            ' locator=CASE WHEN ? THEN ? ELSE book_state.locator END, '
+            ' page=CASE WHEN ? THEN ? ELSE book_state.page END, '
+            ' total=CASE WHEN ? THEN ? ELSE book_state.total END, '
+            ' last_read_at=CASE WHEN ? THEN excluded.last_read_at ELSE book_state.last_read_at END, '
+            ' updated_at=excluded.updated_at',
+            (user, path, title, fmt, fav_new, round(pct_new, 2), loc_new,
+             page_new, total_new, last_read, now,
+             favorite is not None, fav_new,
+             percent is not None, round(pct_new, 2),
+             locator is not None, loc_new,
+             page is not None, page_new,
+             total is not None, total_new,
+             has_progress))
+        conn.commit()
+        row = conn.execute('SELECT * FROM book_state WHERE user=? AND path=?',
+                           (user, path)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _book_row(row)
+
+
+# ---------------------------------------------------------------
+# 电子书 · 划线
+# ---------------------------------------------------------------
+def _book_highlight_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    try:
+        locator = json.loads(data.get('locator') or '{}')
+    except (TypeError, ValueError):
+        locator = {}
+    if not isinstance(locator, dict):
+        locator = {}
+    return {
+        'id': int(data.get('id') or 0),
+        'user': data.get('user') or '',
+        'path': data.get('path') or '',
+        'title': data.get('title') or '',
+        'format': data.get('format') or '',
+        'locator': locator,
+        'quote': data.get('quote') or '',
+        'color': data.get('color') or 'yellow',
+        'chapter': data.get('chapter') or '',
+        'percent': float(data.get('percent') or 0),
+        'created_at': data.get('created_at') or '',
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def book_highlight_add(user: str, path: str, *, title: str = '', format: str = '',
+                       locator: str = '{}', quote: str = '', color: str = 'yellow',
+                       chapter: str = '', percent: float = 0.0) -> dict:
+    user = (user or '').strip()
+    path = (path or '').strip()
+    quote = str(quote or '').strip()
+    if not user or not path or not quote:
+        raise ValueError('用户、路径和摘录不能为空')
+    if isinstance(locator, dict):
+        locator = json.dumps(locator, ensure_ascii=False, separators=(',', ':'))
+    now = now_str()
+    conn = connect()
+    try:
+        cur = conn.execute(
+            'INSERT INTO book_highlights(user, path, title, format, locator, quote, color, '
+            ' chapter, percent, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            (user, path[:2048], (title or '').strip()[:240], (format or '').strip()[:16],
+             str(locator or '{}')[:4096], quote[:4000], (color or 'yellow')[:16],
+             (chapter or '').strip()[:120], round(min(100.0, max(0.0, float(percent or 0))), 2),
+             now, now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM book_highlights WHERE id=?',
+                           (cur.lastrowid,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _book_highlight_row(row)
+
+
+def book_highlight_list(user: str, path: str, limit: int = 2000) -> list:
+    limit = max(1, min(int(limit or 2000), 2000))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM book_highlights WHERE user=? AND path=? '
+            'ORDER BY id DESC LIMIT ?',
+            (user, (path or '')[:2048], limit)).fetchall()
+    finally:
+        conn.close()
+    return [_book_highlight_row(row) for row in rows]
+
+
+def book_highlight_count(user: str, path: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT COUNT(*) AS n FROM book_highlights WHERE user=? AND path=?',
+            (user, (path or '')[:2048])).fetchone()
+    finally:
+        conn.close()
+    return int(row['n'] if row is not None else 0)
+
+
+def book_highlight_get(user: str, highlight_id) -> dict | None:
+    try:
+        hid = int(highlight_id)
+    except (TypeError, ValueError):
+        return None
+    if hid <= 0:
+        return None
+    conn = connect()
+    try:
+        row = conn.execute(
+            'SELECT * FROM book_highlights WHERE id=? AND user=?',
+            (hid, user)).fetchone()
+    finally:
+        conn.close()
+    return _book_highlight_row(row) if row is not None else None
+
+
+def book_highlight_delete(user: str, highlight_id) -> int:
+    try:
+        hid = int(highlight_id)
+    except (TypeError, ValueError):
+        return 0
+    if hid <= 0:
+        return 0
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM book_highlights WHERE id=? AND user=?',
+                           (hid, user))
+        conn.commit()
+        return cur.rowcount
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------

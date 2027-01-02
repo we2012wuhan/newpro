@@ -26,7 +26,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 
 系统采用单体 FastAPI 应用，不需要独立前端构建流程。每个页面由服务端返回 HTML，页面内使用原生 JavaScript 调用同源接口。
 
-影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。
+影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。电子书阅读器（`/books`）复用同一套 OpenList 网关（`app/alist_gateway.py`）做只读列目录与 Range 流代理，不调用任何 OpenList 写接口，书文件同样不落本地盘；根目录可用 `BOOKS_ROOT` 单独收窄。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。
 
 ## 2. 分层职责
 
@@ -70,6 +70,9 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `notes_analysis.py` | 笔记分析业务层：服务端先算确定性统计，再按重要程度挑正文（月按周汇总）交给模型；按标签 / 关键词从更早记录中挑关联候选；输出含做得好的地方、不足、怎么改进、下一步计划和历史关联；支持当天未结束的阶段性分析（`partial` / `as_of`）；发送前遮挡明显的密钥 / 密码、手机号、证件号和邮箱；结果做 JSON 校验 / 降级，按 `input_hash`（当前 + 历史候选）缓存在 `note_analyses`，生成次数记 `note_analysis_usage`；图片只统计数量，不读取内容 |
 | `notes_review.py` | 每日笔记月度 / 年度复盘业务层：服务端先算确定性统计，用户点生成时才让模型输出固定结构卡片（总结、关键词、事件、决定、卡点、评分、原文摘录、下月重点）；校验 `noteId` 属于当月、引文能在原文里找到、评分 1–5；按 `input_hash` 缓存在 `note_review_cards`，支持编辑 / 确认 / 重新生成 / 删除，模型失败不覆盖旧卡片，生成次数记入 `note_analysis_usage`（`period='review'`，与 AI 分析共用每日额度）；年度看板实时聚合 12 个月卡片与统计，不调用模型 |
 | `media_library.py` | 影音库页面、OpenList 客户端与媒体流代理；播放只调用登录 / 列目录 / 取直链，收藏和断点续播写入 SQLite `media_state`；「资源搜索」转存通过管理员接口临时挂载分享、跨存储复制并轮询任务，记录写 `media_resource_saves`，后台 worker 负责取消和清理临时挂载，媒体文件不落本地盘 |
+| `alist_gateway.py` | 共享 OpenList / AList 网关（`/media` 与 `/books` 共用）：登录 token 缓存与 401 重试一次、`/api/fs/list` 12 秒目录缓存、`/api/fs/get`、临时直链容器地址修正、带 `Range` / `If-Range` 透传的上游代理（64 KB 分块、只接受 200/206/416、结束关闭上游连接）；账号密码只在服务端 |
+| `books.py` | 电子书阅读器 `/books` 页面与接口：只读浏览 OpenList（阿里云盘）里的 PDF / EPUB / TXT / MD，根目录取 `BOOKS_ROOT`（未设则 `ALIST_ROOT`），越界路径拒绝；列表合并 `book_state` 的收藏与进度，已知不支持格式置灰提示；`/books/stream` 按扩展名设 Content-Type + `nosniff` 并代理 Range；进度 / 收藏按账号写 SQLite `book_state`，划线 / 摘录写 `book_highlights`（单色 `yellow`，TXT / MD / EPUB，PDF 拒绝），可把选区或已有划线转存为今日 `daily_notes`（同内容当天去重）；代码只调用 OpenList 的登录、列目录、取直链和上游 GET |
+| `golden_circle.py` | 黄金圈思维 `/golden-circle` 页面与接口（阶段一纯确定性，不调用大模型）：五步向导（故事 → 主题 → Why → How → What），`_snapshot` 归一化（丢空条目、重生成非法 / 重复 id、证据与 `howId` 过滤、按上限截断），快照按账号写 `history`（`tool='golden_circle'`），GET / POST / PATCH / DELETE `/golden-circle/api/snapshots*`；`POST .../note` 把快照转存为当天 `daily_notes`（同内容当天去重，返回 `duplicate`）；存储不可用统一 `503` |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
 | `beat_em_up.py` | 原创 Canvas 2D 横版清版格斗页面 |
 | `third_party/thousand-town/` | 第三方静态作品「千人小镇」；`app/main.py` 以 `StaticFiles(html=True)` 挂在 `/thousand-town`，位于 `/static` 之外以继续受 `LoginGate` 保护；纯静态、无 Python 依赖，许可证与改动见目录内 `ATTRIBUTION.md` |
@@ -122,6 +125,12 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/video-hub.js` | 视频制作合并页页签切换：`vgen` / `tools` / `animation`，iframe 懒加载（`/video-tools?embed=1`、`/animation?embed=1`），把 `from` / `auto` / `r` 透传给动画 iframe，地址栏同步 `?tab=` |
 | `static/web-search.js` | 联网搜索聊天页交互：会话列表与新建 / 删除、聊天 / 搜索 / 知识库 / RedFox 平台四个单选模式（默认选聊天；RedFox 平台是模型切换旁的下拉，默认「选择平台」，选中小红书 / 抖音 / B站 即进入 RedFox 库模式，切回其它模式时回到「选择平台」）、全站文本模型切换（位于「知识库」按钮旁，调 `/api/model/*`，切换后下一次提问即生效）、`/web-search/api/chat` 的 SSE 流式渲染、Markdown（`window.TBMarkdown`）、来源卡片与 `[n]` 引用定位（工具箱来源单独标色与「查看原页面」）、模式标签、旧搜索记录只读回看（`TBHistory`）；所有动态文字用 `textContent` / DOM API |
 | `static/media.js` | 影音库交互：目录 / 搜索 / 收藏 / 最近、音频续播与视频弹窗、进度保存 |
+| `static/books.css` | 电子书页面样式：书架用全站 `--tb-*` 变量；阅读视图 `#readerView[data-palette]` 定义 5 套护眼配色（跟随主题 / 暖纸 / 护眼绿 / 深纸 / 夜间）、亮度与暖光遮罩（`#rDim` / `#rWarm`）、PDF 夜间反色、抽屉与响应式、手机安全区，`body.reading` 隐藏全站悬浮挂件，`prefers-reduced-motion` 关闭过渡 |
+| `static/books-core.js` | `window.TBBooksCore`：偏好默认值 / 校验 / `localStorage['tb_reader_prefs_v1']` 读写（含 `columns` 分栏 1–3）、配色与字体表、应用到阅读根节点、`el()` / `fetchJson` / `debounce` / `loadScript` 等公共工具，以及 Cache Storage 封装的 `cacheGetBook / cachePutBook / cacheGetLoc / cachePutLoc`（书字节与 EPUB 进度索引的本地缓存，按大小 / 修改时间 / TTL 失效并限额清理） |
+| `static/books-engines.js` | `window.TBBookEngines`：TXT / MD、PDF、EPUB 三个阅读引擎，统一 `open → {destroy, setPrefs, next, prev, goTo, getLocator, getToc, reset, setZoomMode}` 契约；`fetchBookBytes` 统一做本地缓存命中 → 带进度下载 → 写缓存；按需注入 `static/vendor/` 的 pdf.js / JSZip / epub.js（`allowScriptedContent: false`，EPUB 主题强制覆盖并可切保留原样式），TXT 解码 UTF-8 → GB18030 回退，MD 复用 `TBMarkdown`；TXT / MD 多栏用 CSS 多列 + 水平平移翻页；EPUB 列数由 `layoutColumns` 统一决定，双栏走 `spread:'auto'` / `minSpreadWidth:760`，三栏覆盖 epub.js 的 `Layout.calculate`（每屏列数 3）、关闭 `forceEvenPages` 并把视图宽度按整屏对齐后重建 rendition；EPUB iframe 内也绑定键盘与滚轮翻页 |
+| `static/books.js` | 电子书控制器：书架三页签、面包屑、`?path=` / `?book=` 深链与 `pushState` / `popstate`、打开书与进度恢复提示、加载百分比提示、1.5 秒防抖保存（`keepalive` 冲刷）、工具栏 / 目录与设置抽屉（含始终可点的单栏 / 双栏 / 三栏按钮，滚动模式下点击会自动切回左右翻页，并按格式 / 窗口宽度给出提示）、正文左右两侧悬浮翻页箭头、点击区 / 滑动 / 键盘（与 EPUB iframe 共用 `handleKeyEvent`）翻页；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
+| `static/golden-circle.css` | 黄金圈思维页面样式：三栏布局（画布 / 五步向导 / 历史快照）、同心圆画布、步骤卡片与条目行、证据 chip、Why lint 提示、Toast，深浅色 `--tb-*` 适配、`prefers-reduced-motion` |
+| `static/golden-circle.js` | 黄金圈思维控制器：五步向导增删改、主题证据关联与合并、Why 候选与 lint、What 关联 How / Why、SVG 同心圆画布（`createElementNS`，点圆环按距离跳到步骤 3/4/5）、快照保存 / 另存为 / 载入 / 删除、`?r=<id>` 深链、导出 SVG / PNG / Markdown、存入每日记录（Toast 带「去查看」）；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
 | `static/focus-widget.js` | 专注旋钮：除首页、登录页、`/focus`、iframe / `?embed=1` 外的工具页右下角悬浮显示，可自由拖动并用 localStorage 记住位置；`/kb` 导图卡片内嵌小红圈保持独立；Shadow DOM 迷你专注面板，和 `/focus` 共用本地计时状态与接口；对外暴露 `getAnchor()`，并派发停靠/面板事件 |
@@ -461,7 +470,107 @@ AI 输出统一按严格 JSON 解析并清洗：方向最多 4 条（类型只�
 
 ### 3.14 QQ 邮箱（`/mail`）
 
-`app/mail.py` 只做页面 / API 路由与登录隔离，业务在 `app/qqmail.py`：用标准库 `imaplib` + `email` 通过 SSL 连 `imap.qq.com:993`，以 `EXAMINE` 和 `BODY.PEEK` 只读同步到本地 `mail_messages` / `mail_sync_state`（增量按 `UIDVALIDITY` + UID 差异，flags 批量刷新）。正文按需再拉；HTML 由 `HTMLParser` 白名单清洗后在沙箱 iframe 中渲染，远程图片默认拦截。打开邮件标已读、星标、删除、下载附件都是用户显式操作，由服务端在 IMAP 上执行后同步更新本地缓存；同步用模块级线程锁串行化。AI 侧只在 `voice_data.py` 暴露只读的 `search_mail` / `get_mail_detail`（工作模式与实时语音「数据助手」复用），不提供任何改状态或发信工具。
+`app/mail.py` 只做页面 / API 路由与登录隔离，业务在 `app/qqmail.py`：用标准库 `imaplib` + `email` 通过 SSL 连 `imap.qq.com:993`，以 `EXAMINE` 和 `BODY.PEEK` 只读同步到本地 `mail_messages` / `mail_sync_state`（增量按 `UIDVALIDITY` + UID 差异，flags 批量刷新）。正文按需再拉；HTML 由 `HTMLParser` 白名单清洗后在沙箱 iframe 中渲染，远程图片默认拦截。打开邮件标已读、星标、删除、下载附件都是用户显式操作，由服务端在 IMAP 上执行后同步更新本地缓存；同步用模块级线程锁串行化。发信由页面「写邮件 / 回复 / 转发」触发：`app/mail.py` 用 multipart 接收字段与附件，`qqmail.py` 校验地址 / 头部换行 / 数量与大小上限后组 `EmailMessage`（发件人固定为配置账号，密送只进信封），用标准库 `smtplib.SMTP_SSL` 连 `smtp.qq.com:465` 复用同一授权码发送，并用独立线程锁串行化；错误统一收口为不含授权码的中文提示。AI 侧只在 `voice_data.py` 暴露只读的 `search_mail` / `get_mail_detail`（工作模式与实时语音「数据助手」复用），不提供任何改状态或发信工具。
+
+### 3.15 电子书阅读器（`/books`）
+
+复用影音库同一条 OpenList 通道，只读、不落盘；阅读完全在浏览器完成，服务端只负责列目录、校验路径、代理字节流和存取进度：
+
+```text
+GET /books
+  -> LoginGate 校验 Cookie
+  -> 返回 templates/books.html（书架与阅读视图同页；static/books.js 控制）
+  -> 首屏只加载 books.css / books-core.js / books-engines.js / books.js；
+     pdf.js、epub.js、JSZip 在打开 PDF / EPUB 时才按需注入 static/vendor/
+
+GET /books/api/list?path=/电子书
+  -> _safe_path 校验落在电子书根目录（BOOKS_ROOT 或 ALIST_ROOT）内
+  -> alist_gateway.list_dir（12 秒缓存）→ 过滤出目录、支持书籍、不支持的电子书
+  -> 合并 book_state 的 favorite / percent / locator / last_read_at
+  -> 返回 crumbs + items（目录在前，最多 500 项）
+
+GET /books/stream?path=/电子书/某书.pdf（带 Range）
+  -> 校验路径与格式后 file_info + resolve_stream_url（直链主机改写为内网 OpenList）
+  -> alist_gateway.open_upstream 透传 Range / If-Range
+  -> 按扩展名设置 Content-Type、nosniff、private 缓存，64 KB 分块转发
+  -> 原样回传 200 / 206 / 416 与 Content-Range / Content-Length；不写磁盘
+
+GET /books/api/progress?path=...  -> 打开书前取上次位置（locator JSON）
+
+浏览器端阅读：
+  整本读取（TXT / MD / EPUB）先查 Cache Storage（tb-books-data-v1，键 = 路径；按大小 / 修改时间 / 30 天 TTL 失效，
+               上限 8 本 / 320MB / 单本 120MB），未命中才 fetch /books/stream 并在完成后写缓存；下载中回调 onProgress
+  TXT / MD  -> fetch 全文 → 解码（UTF-8 严格 → GB18030）→ 段落 / TBMarkdown 渲染
+               → 分页（单栏整屏 clientHeight 步进；多栏用 CSS column-count + translateX 整页平移，窄屏自动减栏）
+               → 滚动；锚点 = 块序号 + 块内比例（TXT 另记字符偏移，多栏按块在栏流中的起点 / 跨度换算页码）
+  PDF       -> pdf.js getDocument({url:/books/stream?path=..., disableAutoFetch, rangeChunkSize})
+               → 自建单页 canvas 渲染，只渲染当前页，取消旧 renderTask；locator = {page, zoom}
+  EPUB      -> JSZip + epub.js 打包成 ArrayBuffer 渲染（沙箱 iframe，allowScriptedContent:false）
+               → CFI 为主，恢复依次尝试 CFI → href → spine；locator = {cfi, href, spine}
+               → 多栏：renderTo({spread:'auto', minSpreadWidth:760})；双栏用 epub.js 原生 spread，三栏覆盖 Layout.calculate 列数为 3、关闭 forceEvenPages 并让视图宽度对齐整屏 delta；列数变化时按当前 CFI 重建 rendition
+               → locations 先读 Cache Storage（tb-books-loc-v1，最近 40 本），没有才后台 locations.generate(1600)
+                 并在完成后 save() 写回；完成前滑条禁用
+               → iframe 内同时绑定点击分区、滑动、键盘（onKey 回到控制器 handleKeyEvent）与滚轮翻页
+
+位置变化 → 1.5 秒防抖 → POST /books/api/progress {path, percent, locator, page, total}
+  -> _safe_path + 支持格式校验，夹取 percent/page/total，locator 必须是对象且 ≤4096 字符
+  -> 写入 book_state（刷新 last_read_at）；关闭阅读器 / visibilitychange / pagehide 时 keepalive 立即冲刷
+  -> 失败静默，不打断阅读
+
+POST /books/api/favorite {path, favorite} -> 只改收藏与 updated_at，不动进度和 last_read_at
+
+划线 / 摘录（仅 TXT / MD / EPUB；PDF 不提供文字划线与摘录）：
+  选中文字 → 引擎回调 onSelect（TXT / MD：TreeWalker 找选区首尾块 + 段内偏移；
+              EPUB：rendition.on('selected') + contents.cfiFromRange）→ 控制器显示浮动工具条
+  划线     → POST /books/api/highlights {path, quote, locator, percent, chapter, title}
+           → 写 book_highlights（单色 yellow）→ 本地列表前插并 applyHighlights 重绘
+           → TXT / MD 用 <mark class="tb-hl-mark" data-hl-id> 包住文本区间；EPUB 用 rendition.annotations.highlight(cfiRange, {id}, …, 'tb-hl-mark')
+  右键     → 引擎在正文选区上 preventDefault 并回调 onContextSave → 只调用
+           POST /books/api/highlights/note，不自动划线
+  转存笔记 → POST /books/api/highlights/note {id} 或 {path, quote, title, chapter, percent}
+           → 生成当天 daily_notes（「quote」——《title》 章节 · NN%，标签 读书摘录 + 书名）
+           → 同账号当天完全相同内容不重复写入，返回 duplicate: true
+  划线记录 → GET /books/api/highlights?path= 加载到「划线条」抽屉，可跳转 / 转存 / 删除
+           → DELETE /books/api/highlights/{id} 只删当前账号自己的记录
+```
+
+阅读偏好（配色、亮度、暖光、字号、行距、版心、字体、翻页方式、分栏 `columns` 1–3、是否保留 EPUB 原样式、PDF 夜间反色、TXT 缩进）是设备级，存浏览器 `localStorage['tb_reader_prefs_v1']`；进度与收藏是按账号同步的 `book_state`，划线 / 摘录是按账号隔离的 `book_highlights`；书文件字节与 EPUB 进度索引只缓存在当前浏览器的 Cache Storage，不进数据库也不落服务器磁盘。`data-palette="site"` 时通过 `--tb-*` 读取全站主题色并监听 `tbthemechange` 即时跟随。
+
+### 3.16 黄金圈思维（`/golden-circle`）
+
+阶段一为纯确定性工具，不调用任何大模型（AI 教练留待阶段二）。业务逻辑全在 `app/golden_circle.py`，页面在 `templates/golden-circle.html`（`static/golden-circle.js` + `static/golden-circle.css`），快照按账号写 `history`（`tool='golden_circle'`，一行一份）：
+
+```text
+GET /golden-circle
+  -> LoginGate 校验 Cookie
+  -> 返回 templates/golden-circle.html（左栏画布 + 五步向导 + 右栏历史快照）
+
+浏览器编辑（内存状态 S）
+  ① 故事 stories[{id, kind, text}]  ② 主题 themes[{id, name, evidence[]}]（evidence 引用故事 id）
+  ③ Why whyCandidates[] + why        ④ How hows[{id, text}]
+  ⑤ What whats[{id, text, howId}]    howId ∈ {how id, 'why', ''}
+  -> SVG 同心圆画布（中心 Why / 中环 How / 外环 What，点圆环按距离跳到步骤 3 / 4 / 5）
+
+手动保存 / 另存为
+  -> POST /golden-circle/api/snapshots {整包}
+  -> _snapshot 归一化：丢空条目、非法 / 重复 id 重生成（s1/t1/h1/w1…）、
+     evidence 只留存在故事、howId 只留存在 How 或 'why'、按上限截断
+  -> 空内容 400；JSON > 30000 字符 400；写 history（title = subject 或 why 前 30 字或「我的黄金圈」）
+  -> 之后保存走 PATCH /golden-circle/api/snapshots/{sid}（整包覆盖，保留 createdAt）
+  -> 历史列表 GET .../snapshots；载入 GET .../snapshots/{sid}（?r=<id> 深链）；删除 DELETE .../{sid}
+
+存入每日记录
+  -> POST /golden-circle/api/snapshots/{sid}/note
+  -> _note_content 生成「【黄金圈思维】标题 + Why / How / What」（What 标支撑关系）
+  -> 查当天 daily_notes 完全相同内容 → 有则 duplicate: true 返回已有条目
+  -> 无则 daily_notes.create_note_for_user（当天，tags=['黄金圈', subject≤20]，importance=0）
+  -> NoteError → 对应状态码；StorageUnavailable → 503；其它异常 → 500
+
+导出（纯浏览器）
+  -> SVG：XMLSerializer 序列化画布；PNG：Canvas 1280×1280 光栅化；Markdown：Why / How / What / 故事 / 主题
+```
+
+阶段一没有新的数据库表、环境变量或 Python 依赖；`overview.py` 的 `TOOL_META` / `_excerpt` / `_status` / `_detail` 已接入 `golden_circle`，记录总览可回看；`voice_nav.py` 登记了「黄金圈思维」（别名：黄金圈、黄金圈法则、我的 why 等）。
 
 ## 4. 认证与隔离
 

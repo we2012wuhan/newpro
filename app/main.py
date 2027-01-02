@@ -213,6 +213,12 @@ app.include_router(notebook_router)
 from .media_library import router as media_library_router  # noqa: E402
 app.include_router(media_library_router)
 
+# 电子书阅读器：只读浏览阿里云盘里的 PDF / EPUB / TXT / MD，护眼配色 + 自动续读。
+# 复用 /media 的 OpenList 网关（alist_gateway.py），/books/stream 带 Range 代理；
+# 阅读进度 / 收藏写 SQLite（book_state），阅读偏好存浏览器 localStorage。
+from .books import router as books_router  # noqa: E402
+app.include_router(books_router)
+
 # 原创横版清版格斗小游戏《夜巷清场》。
 from .beat_em_up import router as beat_em_up_router  # noqa: E402
 app.include_router(beat_em_up_router)
@@ -408,6 +414,15 @@ app.include_router(first_principles_router)
 from .kolb import router as kolb_router  # noqa: E402
 app.include_router(kolb_router)
 
+# 黄金圈思维：页面在 /golden-circle
+# 个人方向 / 自我发现版：① 收集故事 → ② 找主题 → ③ 写 Why Statement → ④ How → ⑤ What。
+# 五步手册 + SVG 同心圆画布（点圆环跳步骤）；快照存 SQLite（tool='golden_circle'），
+# 支持另存为、删除、导出 SVG / PNG / Markdown、一键转存当天每日记录。
+# 阶段一是纯确定性工具，不调用大模型（AI 教练留给阶段二）；页面认 ?r=<记录 id> 深链。
+# 浏览器访问 http://127.0.0.1:8000/golden-circle 即可使用。
+from .golden_circle import router as golden_circle_router  # noqa: E402
+app.include_router(golden_circle_router)
+
 # 脚本库：页面在 /script-library
 # 把散在本机各处的小脚本登记成卡片 —— 干什么、怎么跑、依赖什么、放在哪。
 # 解决的是「想不起来」，不是「没有脚本」：三个月后翻回来，一眼就知道有这么个东西、怎么把它跑起来。
@@ -453,6 +468,17 @@ app.include_router(focus_router)
 # 浏览器访问 http://127.0.0.1:8000/site-collect 即可使用。
 from .site_collect import router as site_collect_router  # noqa: E402
 app.include_router(site_collect_router)
+
+
+# 提示词库：页面在 /prompt-library
+# 平时用到、看到的好提示词收进来 —— 「先存后拆」：贴正文就能存，AI 再把它拆成
+# 「解决什么 / 好在哪 / 什么时候别用 / 用了什么手法 / 槽位化模板」，全部可改；
+# 用的时候模板填槽位就能复制（自动记用过次数），还能用当前文本模型当场试跑看效果
+# （试跑结果不落库正文，只在 logs 里记一条；拆解 / 试跑都要点了才调模型）。
+# 每条提示词存 SQLite（tool='prompt-library'），按登录名隔离；页面认 ?r=<记录 id> 深链。
+# 浏览器访问 http://127.0.0.1:8000/prompt-library 即可使用。
+from .prompt_library import router as prompt_library_router  # noqa: E402
+app.include_router(prompt_library_router)
 
 
 # 我的地点：页面在 /trip
