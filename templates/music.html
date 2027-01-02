@@ -8,7 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
 <link rel="stylesheet" href="/static/theme.css">
-<link rel="stylesheet" href="/static/music.css?v=1">
+<link rel="stylesheet" href="/static/music.css?v=4">
 <script src="/static/theme.js"></script>
 <script src="/static/particles.js"></script>
 <script src="/static/auth-guard.js"></script>
@@ -20,7 +20,7 @@
   <header class="head">
     <div class="head-main">
       <h1>网易云音乐</h1>
-      <p class="sub">在工具箱里直接听歌：搜索、歌单、歌词、音质切换。浏览器直连网易云 CDN 播放，音频不经过服务器。</p>
+      <p class="sub">在工具箱里直接听歌和听播客：搜索、歌单、歌词、音质切换；播客支持网易云音乐电台 + 公开 RSS 库。浏览器直连音频 CDN 播放，声音不经过服务器。</p>
     </div>
     <div class="top-actions">
       <span class="tb-mount"></span>
@@ -34,28 +34,44 @@
         <div class="acct-main" id="acctMain"></div>
         <div class="acct-act" id="acctAct"></div>
       </section>
-      <section class="card pl-card" aria-label="我的歌单">
-        <div class="card-h"><span>我的歌单</span><span class="mini" id="plCount"></span></div>
+      <section class="card pl-card" aria-label="歌单 / 播客订阅">
+        <div class="card-h"><span id="sideTitle">我的歌单</span><span class="mini" id="plCount"></span></div>
         <div class="pl-list" id="plList"></div>
       </section>
     </aside>
 
     <main class="mu-main">
       <section class="card search-card">
+        <div class="mu-tabs" role="tablist" aria-label="听歌 / 播客">
+          <button type="button" class="mu-tab on" id="tabMusic" role="tab" aria-selected="true">听歌</button>
+          <button type="button" class="mu-tab" id="tabPodcast" role="tab" aria-selected="false">播客</button>
+        </div>
         <form class="search-form" id="searchForm" role="search">
           <input type="search" class="inp" id="searchInput" maxlength="60" autocomplete="off"
                  placeholder="搜歌名、歌手、专辑…" aria-label="搜索歌曲">
           <button type="submit" class="btn primary" id="searchBtn">搜索</button>
         </form>
+        <div class="pod-panel" id="podPanel" hidden>
+          <form class="search-form" id="podForm" role="search">
+            <input type="search" class="inp" id="podInput" maxlength="60" autocomplete="off"
+                   placeholder="搜播客节目、主播、关键词…" aria-label="搜索播客">
+            <button type="submit" class="btn primary" id="podBtn">搜索</button>
+          </form>
+          <form class="search-form rss-form" id="rssForm">
+            <input type="url" class="inp" id="rssInput" maxlength="1024" autocomplete="off"
+                   placeholder="或粘贴播客 RSS 地址 / 喜马拉雅专辑链接直接订阅…" aria-label="播客 RSS 地址">
+            <button type="submit" class="btn" id="rssBtn">添加 RSS</button>
+          </form>
+        </div>
       </section>
-      <section class="card list-card" aria-label="歌曲列表">
+      <section class="card list-card" aria-label="歌曲 / 播客列表">
         <div class="list-head" id="listHead"></div>
         <div class="track-list" id="trackList"></div>
         <div class="list-foot" id="listFoot"></div>
       </section>
     </main>
 
-    <aside class="card lyric-card" id="lyricCard" aria-label="歌词">
+    <aside class="card lyric-card" id="lyricCard" aria-label="歌词 / 节目简介">
       <div class="card-h lyric-h">
         <span id="lyricTitle">歌词</span>
         <button type="button" class="btn sm ghost" id="lyricClose" aria-label="收起歌词">收起</button>
@@ -76,9 +92,11 @@
   <div class="pl-ctrl">
     <div class="pl-btns">
       <button type="button" class="pbtn" id="modeBtn" title="列表循环" aria-label="播放模式：列表循环">🔁</button>
+      <button type="button" class="pbtn skip" id="back15Btn" title="后退 15 秒" aria-label="后退 15 秒" hidden>-15</button>
       <button type="button" class="pbtn" id="prevBtn" title="上一首" aria-label="上一首">⏮</button>
       <button type="button" class="pbtn play" id="playBtn" title="播放" aria-label="播放">▶</button>
       <button type="button" class="pbtn" id="nextBtn" title="下一首" aria-label="下一首">⏭</button>
+      <button type="button" class="pbtn skip" id="fwd15Btn" title="前进 15 秒" aria-label="前进 15 秒" hidden>+15</button>
       <button type="button" class="pbtn" id="lyricBtn" title="歌词" aria-label="显示歌词" aria-pressed="false">词</button>
     </div>
     <div class="pl-prog">
@@ -88,6 +106,14 @@
     </div>
   </div>
   <div class="pl-extra">
+    <select class="sel qual rate" id="rateSel" aria-label="播放速度" title="播放速度" hidden>
+      <option value="0.75">0.75×</option>
+      <option value="1" selected>1×</option>
+      <option value="1.25">1.25×</option>
+      <option value="1.5">1.5×</option>
+      <option value="1.75">1.75×</option>
+      <option value="2">2×</option>
+    </select>
     <select class="sel qual" id="qualitySel" aria-label="音质">
       <option value="standard">标准</option>
       <option value="higher">较高</option>
@@ -122,7 +148,7 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span></div>
-<script src="/static/music.js?v=1" defer></script>
+<script src="/static/music.js?v=4" defer></script>
 <script src="/static/focus-widget.js?v=11" defer></script>
 <script src="/static/asr.js?v=3" defer></script>
 <script src="/static/voice-nav.js?v=1" defer></script>

@@ -101,11 +101,29 @@ body.show-lyric .mu-layout{grid-template-columns:280px minmax(0,1fr) 340px}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-sub{display:block;font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:1px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-item.pod{padding:0;gap:2px;cursor:default}
+.pl-open{display:flex;align-items:center;gap:9px;flex:1 1 auto;min-width:0;min-height:48px;
+  padding:6px 2px 6px 8px;border:0;background:transparent;color:inherit;font-family:inherit;
+  text-align:left;cursor:pointer}
+.pl-del{flex:0 0 auto;width:32px;height:32px;margin-right:4px;border:0;border-radius:8px;
+  background:transparent;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;
+  font-family:inherit}
+.pl-del:hover{color:var(--danger);background:var(--tb-hover)}
 
-/* 搜索 */
+/* 页签 / 搜索 */
+.mu-tabs{display:flex;gap:6px;margin-bottom:10px}
+.mu-tab{min-height:38px;padding:0 16px;border-radius:999px;border:1px solid var(--line2);
+  background:transparent;color:var(--muted);font-family:inherit;font-size:13.5px;
+  font-weight:600;cursor:pointer;transition:color .15s,border-color .15s}
+.mu-tab:hover{color:var(--ink);border-color:var(--acc-line)}
+.mu-tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+[data-theme="dark"] .mu-tab.on{color:#1c0d0d}
+.search-card [hidden],.player [hidden]{display:none!important}
 .search-form{display:flex;gap:8px}
 .search-form .inp{flex:1 1 auto;min-width:0}
 .search-form .btn{flex:0 0 auto}
+.pod-panel{display:flex;flex-direction:column;gap:8px}
+.rss-form .inp{font-size:13.5px}
 
 /* 列表头 */
 .list-head:empty{display:none}
@@ -118,6 +136,8 @@ body.show-lyric .mu-layout{grid-template-columns:280px minmax(0,1fr) 340px}
 .lh-title{font-size:17px;font-weight:700;color:var(--ink);margin:0;line-height:1.45;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lh-sub{font-size:12.5px;color:var(--muted);margin:3px 0 0;line-height:1.6}
+.lh-desc{font-size:12.5px;color:var(--muted);margin:6px 0 0;line-height:1.7;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 
 /* 歌曲行 */
 .track-list{display:flex;flex-direction:column;gap:3px}
@@ -145,6 +165,22 @@ body.show-lyric .mu-layout{grid-template-columns:280px minmax(0,1fr) 340px}
 .list-foot:empty{display:none}
 .list-foot .btn{min-height:38px}
 
+/* 播客搜索结果 / 继续收听 */
+.pod-row{display:flex;align-items:center;gap:10px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.pod-row:last-child{border-bottom:0}
+.pod-cover{flex:0 0 52px;width:52px;height:52px;border-radius:12px;overflow:hidden;
+  background:var(--acc-l);border:1px solid var(--line);display:grid;place-items:center;font-size:20px}
+.pod-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.pod-info{min-width:0;flex:1 1 auto}
+.pod-name{font-size:14px;font-weight:600;color:var(--ink);line-height:1.45;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod-sub{font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod-act{flex:0 0 auto}
+.pod-sec{font-size:12.5px;font-weight:600;color:var(--muted);margin:4px 2px 2px}
+.pod-bar{display:flex;align-items:center;margin-bottom:8px}
+.trk-badge{display:inline}
+
 /* 歌词 */
 .lyric-card{display:none;min-width:0}
 body.show-lyric .lyric-card{display:flex;flex-direction:column;position:sticky;top:16px;
@@ -159,6 +195,11 @@ body.show-lyric .lyric-card{display:flex;flex-direction:column;position:sticky;t
 .ly-line.on{color:var(--acc);font-weight:600}
 .ly-tr{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:2px}
 .ly-empty{text-align:center;padding:18px 8px;color:var(--muted);font-size:13px;line-height:1.9}
+.ep-meta{font-size:12.5px;color:var(--muted);line-height:1.7;margin:0 0 10px}
+.ep-pod{font-size:14px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.ep-desc{font-size:13.5px;line-height:1.85;color:var(--text);white-space:pre-wrap;
+  word-break:break-word;margin:0 0 12px}
+.ep-pod-desc{color:var(--muted);font-size:12.5px}
 
 /* 播放器 */
 .player{position:fixed;left:0;right:0;bottom:0;z-index:60;
@@ -189,6 +230,8 @@ body.show-lyric .lyric-card{display:flex;flex-direction:column;position:sticky;t
   font-size:17px}
 [data-theme="dark"] .pbtn.play{color:#1c0d0d}
 .pbtn.play:hover:not(:disabled){background:var(--acc-d);border-color:var(--acc-d)}
+.pbtn.skip{font-size:11px;font-weight:700;width:34px;height:34px;font-variant-numeric:tabular-nums}
+.sel.rate{min-height:34px;padding:4px 6px;font-size:12px;font-variant-numeric:tabular-nums}
 .pl-prog{display:flex;align-items:center;gap:8px;width:100%;min-width:0}
 .ptime{flex:0 0 40px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;
   text-align:center}

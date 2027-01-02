@@ -3930,6 +3930,35 @@ def _do_import_url(user: str, raw_url, folder_id='') -> dict:
     return _save_doc(user, doc, chunks)
 
 
+def import_text_doc(user: str, title: str, text: str, source_url: str = '',
+                    filename: str = '') -> dict:
+    """给别的工具用的导入入口：把一段纯文本 / Markdown 直接存成知识库文档。
+
+    和上传 / 导入网页走同一条 _save_doc（切块 + 向量化），归到「未分类」。
+    标题空就用文件名兜底；超过 KB_TEXT_MAX 会截断并标 truncated。
+    """
+    body = str(text or '').strip()
+    if not body:
+        raise KbError('内容空着，没法存进知识库。', 400)
+    if _doc_count(user) >= DOC_MAX:
+        raise KbError('最多保存 %d 份文档，先删掉一些再导入。' % DOC_MAX, 409)
+    name = ' '.join(str(title or '').split())[:TITLE_MAX] or '未命名文档'
+    limit = kb_text_max()
+    truncated = len(body) > limit
+    if truncated:
+        body = body[:limit]
+    chunks = chunk_document(body)
+    if not chunks:
+        raise KbError('内容里没有可用的文字。', 400)
+    safe_name = re.sub(r'[\\/:*?"<>|]+', ' ', name).strip() or '未命名文档'
+    doc = {'id': uuid.uuid4().hex[:12], 'title': name,
+           'filename': filename or (safe_name[:80] + '.md'),
+           'ext': '.md', 'source_url': str(source_url or '')[:URL_MAX],
+           'size': len(body.encode('utf-8')), 'text': body, 'truncated': truncated,
+           'folder_id': ''}
+    return _save_doc(user, doc, chunks)
+
+
 def _do_reindex(row: dict) -> dict:
     user = row['user']
     doc_id = row['id']

@@ -40,6 +40,8 @@ HISTORY_NAMES = {
     'web-search': '联网搜索 · 聊天模式',
     'web-search-work': '联网搜索 · 工作模式',
     'prompt-library': '提示词库',
+    'substack-post': 'Substack 订阅',
+    'substack-pub': 'Substack 订阅',
     'trip': '出行攻略（旧）',
 }
 
@@ -74,6 +76,7 @@ QUESTIONS = {
     '/beat-em-up': '这周哪一局最接近翻盘，你当时改变了什么打法？',
     '/trip': '这周排的那条路线，真正走下来和计划差在哪？',
     '/prompt-library': '这周收的提示词，哪一条真的用过一次？',
+    '/substack': '这周订阅的专栏里，哪一篇真的读完了？',
 }
 DEFAULT_QUESTION = '这周你最想推进的，是哪一件？'
 

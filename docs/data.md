@@ -51,6 +51,8 @@ data/app.db
 | `mail_messages` | QQ 邮箱本地缓存：文件夹、IMAP UID、主题 / 发件人 / 收件人、时间、摘要、正文纯文本与清洗后的 HTML、正文加载状态与错误、大小、已读 / 星标 / 回复标记、附件元数据 JSON | `user + folder + uid`（唯一） |
 | `mail_sync_state` | 每账号每文件夹的同步状态：`UIDVALIDITY`、`UIDNEXT`、邮件数、未读数、最近同步时间与错误 | `user + folder`（主键） |
 | `music_auth` | 网易云音乐扫码登录凭证：网页端 cookie（含 `MUSIC_U`，只在服务端使用）、网易云 uid、昵称、头像、VIP 类型和更新时间；接口不回显 cookie | `user`（主键） |
+| `podcast_sub` | 播客订阅：规范化 RSS 地址或网易云电台标记 `netease://radio/<radioId>`、标题 / 作者 / 封面 / 简介 / 站点、创建与更新时间；`feed_id = sha1(feed_url)[:16]` | `user + feed_id`（主键） |
+| `podcast_progress` | 播客单集收听进度：播客 / 单集 ID、标题、位置、时长、是否听完、更新时间；按 `updated_at DESC` 建索引 | `user + feed_id + episode_id`（主键） |
 
 ## 3. history 通用记录
 
@@ -195,6 +197,43 @@ CREATE TABLE music_auth(
 - 接口（状态、歌单、登录轮询）只返回 `uid / nickname / avatar / vipType`，**任何接口都不回显 cookie**，也不写日志；cookie 只在本进程调 `music.163.com` 时放进请求头。
 - 播放偏好（音质 / 音量 / 播放模式 / 歌词开关 / 上次歌单与曲目进度）和设备级偏好存浏览器 `localStorage['tb_music_prefs_v1']`，不写数据库。
 
+播客库（`/music` 的「播客」页签，网易云音乐 DJ 电台 + 公开 RSS 两个源）用独立表 `podcast_sub` / `podcast_progress`（不写 `history`，按登录账号隔离）：
+
+```sql
+CREATE TABLE podcast_sub(
+    user        TEXT NOT NULL,
+    feed_id     TEXT NOT NULL,                -- sha1(规范化 feed_url)[:16]
+    feed_url    TEXT NOT NULL,                -- 通过公开地址校验并规范化后的 RSS / Atom 地址，或网易云电台 netease://radio/<radioId>
+    title       TEXT NOT NULL DEFAULT '',
+    author      TEXT NOT NULL DEFAULT '',
+    image       TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    site_url    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(user, feed_id)
+);
+CREATE TABLE podcast_progress(
+    user          TEXT NOT NULL,
+    feed_id       TEXT NOT NULL,
+    episode_id    TEXT NOT NULL,              -- RSS: sha1(guid 或音频地址)[:24]；网易云: sha1('netease:program:<programId>')[:24]
+    feed_title    TEXT NOT NULL DEFAULT '',
+    episode_title TEXT NOT NULL DEFAULT '',
+    position      REAL NOT NULL DEFAULT 0,    -- 秒
+    duration      REAL NOT NULL DEFAULT 0,    -- 秒
+    finished      INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(user, feed_id, episode_id)
+);
+CREATE INDEX idx_podcast_progress_recent ON podcast_progress(user, updated_at DESC);
+```
+
+- `storage.podcast_sub_set` 校验 `user` / `feed_id` / `feed_url` 非空（否则 `ValueError`），同一 `(user, feed_id)` 重复写入是更新（保留 `created_at`）；`podcast_sub_get` 查不到时按 storage 惯例返回字段全空的 dict，调用方用 `feed_id` 是否为空判断存在。每账号最多 200 个订阅（`SUB_MAX`，接口层检查）。
+- `storage.podcast_progress_set` 校验 `user` / `feed_id` / `episode_id` 非空，`position` / `duration` 夹到 `0..7 天`，`duration > 0` 时 `position` 不超过 `duration`；同一 `(user, feed_id, episode_id)` 重复写入是更新。`GET /music/api/podcast/progress` 不带 `feedId` 按 `updated_at DESC, feed_id, episode_id` 返回最近收听（最多 200 条）。
+- 网易云源沿用同一张表、不改表结构：`feed_url = 'netease://radio/<radioId>'`，输出时 `source` 为 `netease`（否则 `rss`）；单集带 `songId`、`source:'netease'`、`audioUrl:''`，播放直链由 `/music/api/podcast/url` 按需调网易云接口现解析（URL 约 20 分钟过期，**不落库、不进缓存**）；接口不返回也不记录网易云 cookie。
+- RSS 抓取内容、网易云电台 / 单集列表、iTunes 与网易云搜索结果只在进程内存里缓存（feed 30 分钟 / 最多 64 条，搜索 10 分钟 / 最多 128 条，缓存键带 source），不落库；订阅时只保存解析出的播客元数据，单集列表每次打开按需重新拉取并解析。
+- 播客偏好（当前页签 `tab`、上次打开的播客 `podFeedId` / 单集 `podEpisodeId` / 秒数 `podTime`、上次搜索词 `podQuery`）和设备级偏好一起存浏览器 `localStorage['tb_music_prefs_v1']`，不写数据库。
+
 ## 4. 登录数据
 
 账号文件和签名密钥位于：
@@ -252,6 +291,6 @@ SQLite 使用 WAL 模式时，在线复制前最好执行 checkpoint，或在应
 - SQLite 备份包含个人内容，不能公开上传。
 - 实时语音「数据助手」场景查询当前账号的笔记、任务、历史记录、记忆、知识库、本地缓存的 QQ 邮件和活动摘要，查询结果会经服务端脱敏（明显密钥 / Bearer / password 等）并限制长度后回传给豆包实时语音模型；不跨账号，也不使用 embedding 外部接口。
 - QQ 邮箱的账号地址和授权码（`QQMAIL_ADDR` / `QQMAIL_AUTH_CODE`）只从服务端环境变量读取，不写数据库、不写日志、不返回前端；页面只显示打码地址。IMAP 同步与正文 / 附件拉取走只读命令（`EXAMINE` / `BODY.PEEK`），只有用户在页面点击标记已读 / 未读、星标、删除时才改远端状态；用户在页面写邮件 / 回复 / 转发时经 `smtp.qq.com:465` SSL 用同一授权码发信，只提交到 QQ SMTP，不写入本地数据库、不保存已发送副本（服务器「已发送」以 QQ 邮箱自身保存结果为准）；AI 工具只读查本地缓存（正文未缓存时按需只读拉取），不能标记、删除或发信。邮件正文视为不可信内容：HTML 经服务端白名单清洗、远程图片默认拦截；附件下载按需重新拉取整封邮件，不长期落盘原始邮件。
-- 网易云音乐扫码登录得到的 cookie（含 `MUSIC_U`）是本账号的登录凭证：只写 SQLite `music_auth` 并在服务端调 `music.163.com` 时放进请求头，不返回前端、不写日志、不在页面显示；页面只拿到昵称 / 头像 / VIP 状态。歌曲播放地址是网易云 CDN 直链，由浏览器直连获取，音频字节不经过服务器；搜索词和歌曲 ID 会发给网易云网页端接口（非官方开放 API）。
+- 网易云音乐扫码登录得到的 cookie（含 `MUSIC_U`）是本账号的登录凭证：只写 SQLite `music_auth` 并在服务端调 `music.163.com` 时放进请求头，不返回前端、不写日志、不在页面显示；页面只拿到昵称 / 头像 / VIP 状态。歌曲播放地址是网易云 CDN 直链，由浏览器直连获取，音频字节不经过服务器；搜索词和歌曲 ID 会发给网易云网页端接口（非官方开放 API）。同页「播客」页签的搜索词会发给 Apple iTunes 公开搜索接口（免 Key）；订阅的 RSS / Atom 地址由服务器直接抓取（只允许公开的 http/https 地址并逐跳校验重定向），单集音频由浏览器直连播客 CDN；订阅与收听进度存 `podcast_sub` / `podcast_progress`，只按登录账号可见。
 - 「数据助手」的写入只支持在用户明确确认后新建一条任务看板任务或纯文字每日笔记：`create_task` / `add_note` 只返回待确认内容，不写库；待确认操作只存在当前语音 WebSocket 内存里（90 秒过期、最多挂起 4 个、单会话最多成功写入 10 次），会话断开即丢弃；必须同一账号、同一会话、且用户新一轮明确确认后才由服务端执行写入；不支持删除、修改、图片或批量写入，待确认内容不会写入日志。
 - 删除记录是物理删除，执行前需要确认。

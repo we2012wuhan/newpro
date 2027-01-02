@@ -26,7 +26,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 
 系统采用单体 FastAPI 应用，不需要独立前端构建流程。每个页面由服务端返回 HTML，页面内使用原生 JavaScript 调用同源接口。
 
-影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。电子书阅读器（`/books`）复用同一套 OpenList 网关（`app/alist_gateway.py`）做只读列目录与 Range 流代理，不调用任何 OpenList 写接口，书文件同样不落本地盘；根目录可用 `BOOKS_ROOT` 单独收窄。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。网易云音乐（`/music`）不部署任何新的 API 服务或容器：`app/music.py` 在当前 Python 进程里直接调 `music.163.com` 的网页端接口（weapi 签名），只把播放直链返回给浏览器，音频由浏览器直连网易云 CDN，既不经过服务器带宽也不落盘。
+影音库是唯一的例外：媒体数据不经过 FastAPI 直接落库或落盘，而是由同 `docker-compose.yml` 里的 OpenList 侧车持有云盘凭据，FastAPI 只做鉴权后的列目录与流代理。资源转存时，FastAPI 通过 OpenList 管理员接口临时创建一个只读分享挂载，调用 OpenList 的跨存储复制把文件写进用户已挂载的云盘，随后删除临时挂载；媒体文件仍不经过本地盘。电子书阅读器（`/books`）复用同一套 OpenList 网关（`app/alist_gateway.py`）做只读列目录与 Range 流代理，不调用任何 OpenList 写接口，书文件同样不落本地盘；根目录可用 `BOOKS_ROOT` 单独收窄。OpenList 端口只绑定宿主机的 `127.0.0.1`，不暴露公网。网易云音乐（`/music`）不部署任何新的 API 服务或容器：`app/music.py` 在当前 Python 进程里直接调 `music.163.com` 的网页端接口（weapi 签名），只把播放直链返回给浏览器，音频由浏览器直连网易云 CDN，既不经过服务器带宽也不落盘。同一页面的「播客」页签（`app/podcast_lib.py`）也不部署新容器：搜播客同时查网易云音乐 DJ 电台（复用 `music.py` 的 weapi 签名，匿名即可）和免注册的 Apple iTunes Search / Lookup 公开接口，订阅的 RSS / Atom 地址由服务端按公开地址抓取解析（逐跳校验重定向），音频同样由浏览器直连播客 CDN；网易云源单集没有固定直链（约 20 分钟过期），由浏览器播放前调 `/music/api/podcast/url` 按需解析。
 
 ## 2. 分层职责
 
@@ -73,6 +73,7 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `alist_gateway.py` | 共享 OpenList / AList 网关（`/media` 与 `/books` 共用）：登录 token 缓存与 401 重试一次、`/api/fs/list` 12 秒目录缓存、`/api/fs/get`、临时直链容器地址修正、带 `Range` / `If-Range` 透传的上游代理（64 KB 分块、只接受 200/206/416、结束关闭上游连接）；账号密码只在服务端 |
 | `books.py` | 电子书阅读器 `/books` 页面与接口：只读浏览 OpenList（阿里云盘）里的 PDF / EPUB / TXT / MD，根目录取 `BOOKS_ROOT`（未设则 `ALIST_ROOT`），越界路径拒绝；列表合并 `book_state` 的收藏与进度，已知不支持格式置灰提示；`/books/stream` 按扩展名设 Content-Type + `nosniff` 并代理 Range；进度 / 收藏按账号写 SQLite `book_state`，划线 / 摘录写 `book_highlights`（单色 `yellow`，TXT / MD / EPUB，PDF 拒绝），可把选区或已有划线转存为今日 `daily_notes`（同内容当天去重）；代码只调用 OpenList 的登录、列目录、取直链和上游 GET |
 | `music.py` | 网易云音乐 `/music` 页面与接口：在当前 Python 进程里用 weapi 签名（AES-CBC + RSA，`cryptography`）直接调 `music.163.com` 网页端接口，不新增容器 / 端口 / 服务；扫码登录走 `interface.music.163.com` 裸表单接口 `unikey` / `client/login`（`type=3`，桌面客户端 UA）并在服务端轮询，登录 cookie（含 `MUSIC_U`）只写 SQLite `music_auth`，所有接口只回 `uid / nickname / avatar / vipType`，永不回显 cookie、不写日志；`/music/api/song/url` 取网易云 CDN 直链（http→https，音质自动回退 `standard`），音频由浏览器直连播放、不过服务器；搜索、歌单（trackIds 顺序最多 500 首，缺详情分批补）、歌词（含翻译，截断上限 200000 字符）；外部异常统一映射为中文 `MusicError`（`502`），存储不可用 `503` |
+| `podcast_lib.py` | 播客库（`/music` 页面的「播客」页签，两个源）：① `search_netease_podcasts` / `_load_netease_feed` 走网易云音乐 DJ 电台接口（`_netease_api` 薄包装 `music._weapi`：`/weapi/search/get` type=1009、`/weapi/djradio/get`、`/weapi/dj/program/byradio` 每页 100 条、单集最多 120 条），`netease://radio/<radioId>` 存 `podcast_sub.feed_url`，单集不含音频地址、只带 `songId`，播放前由 `GET /music/api/podcast/url` 调 `music._song_url_item(songId, 'standard', cookie)` 现解析（URL 约 20 分钟过期，不进缓存）；② `search_podcasts` / `lookup_podcast` 调免 Key 的 Apple iTunes Search / Lookup（内存缓存 10 分钟）；`search_all_podcasts` 合并两源（网易云在前），单源失败给 `notice`、两源都失败才报错。`_public_url` / `_normalize_feed_url` 只放行公开的 http/https 地址（挡本机、内网、单段内部主机名、带账号密码与数字主机），`_ximalaya_rss_url` 把喜马拉雅专辑页链接转成 `album/<id>.xml`，`feed_id_of = sha1(url)[:16]`；`_fetch_feed_bytes` 逐跳校验重定向（最多 4 跳）、12 MB 上限、ETag / If-Modified-Since 条件刷新，`_parse_feed` 解析 RSS 2.0 / Atom / RDF（拒绝 `<!ENTITY`，单集最多 120 条，html 简介去标签截断），`_looks_like_html` / `_feed_format_error` 把拦截网页（`feed.xyzfm.space` 小宇宙 IP 白名单 403 等）转成明确中文提示；`_load_feed` 30 分钟进程内缓存。订阅 / 取消订阅 / 单集 / 进度接口按登录账号写 SQLite `podcast_sub` / `podcast_progress`，`PodcastError` 带中文消息与状态码（默认 `502`），存储不可用 `503`；Podcast Index 需注册换 Key，暂未接入 |
 | `golden_circle.py` | 黄金圈思维 `/golden-circle` 页面与接口（阶段一纯确定性，不调用大模型）：五步向导（故事 → 主题 → Why → How → What），`_snapshot` 归一化（丢空条目、重生成非法 / 重复 id、证据与 `howId` 过滤、按上限截断），快照按账号写 `history`（`tool='golden_circle'`），GET / POST / PATCH / DELETE `/golden-circle/api/snapshots*`；`POST .../note` 把快照转存为当天 `daily_notes`（同内容当天去重，返回 `duplicate`）；存储不可用统一 `503` |
 | `content_lab.py` / `redfox_client.py` | 内容实验室页面与接口；RedFox 客户端只负责读服务端 Key、发请求和解包响应，Key 不会下发页面；业务层负责关键词搜索 / 作品详情归一化、机会分、规则版 / AI 拆解、6 小时查询缓存、每日预算和选题库读写；拆解结果自动入 `content_lab_items`，雷达候选可手动入库，可经 `sessionStorage` 把选题带去 `/article`；调用账本、缓存、选题库、内容罗盘和搜索历史分别写五张专用表；视频下载页签复用平台识别和链接校验，抖音 / B站 / 小红书 / 快手 / 视频号调用 RedFox 下载解析接口、微博调用实时作品详情，解析结果不缓存，直链放进 2 小时有效的内存 token 表，由服务端做 SSRF 校验、Range 透传和附件流式转发 |
 | `beat_em_up.py` | 原创 Canvas 2D 横版清版格斗页面 |
@@ -131,8 +132,8 @@ SQLite data/app.db     DeepSeek / 第三方 API     火山 TTS / ASR / 实时语
 | `static/books-engines.js` | `window.TBBookEngines`：TXT / MD、PDF、EPUB 三个阅读引擎，统一 `open → {destroy, setPrefs, next, prev, goTo, getLocator, getToc, reset, setZoomMode}` 契约；`fetchBookBytes` 统一做本地缓存命中 → 带进度下载 → 写缓存；按需注入 `static/vendor/` 的 pdf.js / JSZip / epub.js（`allowScriptedContent: false`，EPUB 主题强制覆盖并可切保留原样式），TXT 解码 UTF-8 → GB18030 回退，MD 复用 `TBMarkdown`；TXT / MD 多栏用 CSS 多列 + 水平平移翻页；EPUB 列数由 `layoutColumns` 统一决定，双栏走 `spread:'auto'` / `minSpreadWidth:760`，三栏覆盖 epub.js 的 `Layout.calculate`（每屏列数 3）、关闭 `forceEvenPages` 并把视图宽度按整屏对齐后重建 rendition；EPUB iframe 内也绑定键盘与滚轮翻页 |
 | `static/books.js` | 电子书控制器：书架三页签、面包屑、`?path=` / `?book=` 深链与 `pushState` / `popstate`、打开书与进度恢复提示、加载百分比提示、1.5 秒防抖保存（`keepalive` 冲刷）、工具栏 / 目录与设置抽屉（含始终可点的单栏 / 双栏 / 三栏按钮，滚动模式下点击会自动切回左右翻页，并按格式 / 窗口宽度给出提示）、正文左右两侧悬浮翻页箭头、底栏翻页按钮、触屏左右滑动、键盘（与 EPUB iframe 共用 `handleKeyEvent`）与滚轮翻页，点击或双击正文不翻页（点中间只切换工具栏）；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
 | `static/golden-circle.css` | 黄金圈思维页面样式：三栏布局（画布 / 五步向导 / 历史快照）、同心圆画布、步骤卡片与条目行、证据 chip、Why lint 提示、Toast，深浅色 `--tb-*` 适配、`prefers-reduced-motion` |
-| `static/music.css` | 网易云音乐页面样式：左侧账号 / 歌单、中间搜索与歌曲列表、右侧歌词卡（≤1180px 为右侧浮层）、底部固定播放器（桌面三栏、≤900px 两行、手机隐藏音量条）、扫码登录弹窗与二维码框、Toast；强调色网易云红（深色 `#F06A6A`），跟随全站 `--tb-*`，`prefers-reduced-motion` 关闭过渡 |
-| `static/music.js` | 网易云音乐控制器：搜索与「加载更多」、歌单、播放队列（列表循环 / 单曲循环 / 随机）、`<audio>` 播放网易云 CDN 直链（`referrerPolicy='no-referrer'` 封面）、进度拖动 / 音量 / 静音、音质切换（播放中重取 URL 保持进度）、歌词 LRC 解析 / 翻译合并 / 当前行高亮居中滚动 / 点击跳转、扫码登录弹窗（懒加载 `static/vendor/qrcode/qrcode.js`，SVG `createElementNS` 画码，2 秒轮询，过期提示刷新）、MediaSession、播放失败自动重试一次、`localStorage['tb_music_prefs_v1']` 偏好与上次歌单 / 搜索结果 / 曲目恢复（不自动出声）；全部动态 DOM 用 `el()` / `textContent`，不用 `innerHTML` |
+| `static/music.css` | 网易云音乐页面样式：左侧账号 / 歌单（播客页签换成「我的播客」订阅列表）、中间搜索与歌曲列表（顶部「听歌 / 播客」页签、播客搜索与 RSS 表单、播客卡片 / 单集行 / 继续收听行）、右侧歌词卡（播客时显示节目简介，≤1180px 为右侧浮层）、底部固定播放器（桌面三栏、≤900px 两行、手机隐藏音量条；播客模式多出 -15 / +15 秒与倍速下拉框）、扫码登录弹窗与二维码框、Toast；强调色网易云红（深色 `#F06A6A`），跟随全站 `--tb-*`，`prefers-reduced-motion` 关闭过渡 |
+| `static/music.js` | 网易云音乐控制器（听歌 + 播客两个页签，共用同一个 `<audio>` 与播放条）：搜索与「加载更多」、歌单、播放队列（列表循环 / 单曲循环 / 随机）、`<audio>` 播放网易云 CDN 直链（`referrerPolicy='no-referrer'` 封面）、进度拖动 / 音量 / 静音、音质切换（播放中重取 URL 保持进度）、歌词 LRC 解析 / 翻译合并 / 当前行高亮居中滚动 / 点击跳转、扫码登录弹窗（懒加载 `static/vendor/qrcode/qrcode.js`，SVG `createElementNS` 画码，2 秒轮询，过期提示刷新）、MediaSession、播放失败自动重试一次、`localStorage['tb_music_prefs_v1']` 偏好与上次歌单 / 搜索结果 / 曲目恢复（不自动出声）。播客页签：搜节目（`source=all`，网易云音乐 + Apple 播客目录，结果行标来源）/ 粘贴 RSS 或喜马拉雅专辑链接订阅 / 取消订阅 / 打开单集列表 / 继续收听，播客单集作为伪曲目复用播放器（直连播客 CDN，-15 / +15 秒、倍速下拉框（`#rateSel`，0.75×–2×，`change` 时 `setRate()` 校验并写回 `prefs.podRate`）、单集播完不回绕），网易云源单集 `needsUrl` 为真，每次播放（含刷新恢复上次单集）先 `GET /music/api/podcast/url` 现解析直链再设 `audio.src`（`playSong` / `preparePodTrack`，带 `playToken` 与 `sameTrack` 守卫，解析后回填 `song.audioUrl` 供 `audioMatchesTrack` 判断），右侧歌词卡改为节目简介，收听进度在 timeupdate（约 8 秒）/ 暂停 / 拖动 / 切集 / `pagehide`（`keepalive`）/ `visibilitychange` 时写回 `/music/api/podcast/progress`，`prefs.tab` 记住页签；全部动态 DOM 用 `el()` / `textContent`，不用 `innerHTML` |
 | `static/golden-circle.js` | 黄金圈思维控制器：五步向导增删改、主题证据关联与合并、Why 候选与 lint、What 关联 How / Why、SVG 同心圆画布（`createElementNS`，点圆环按距离跳到步骤 3/4/5）、快照保存 / 另存为 / 载入 / 删除、`?r=<id>` 深链、导出 SVG / PNG / Markdown、存入每日记录（Toast 带「去查看」）；全部动态 DOM 用 `el()` + `textContent`，不用 `innerHTML` |
 | `static/content-lab.js` | 内容实验室交互：状态 / 预算、页签、机会雷达卡片与入库、拆解结果渲染与快捷编辑、选题库筛选和状态流转、内容罗盘对话框、观看判断、手机剪贴板读取与 `?tab=watch&share=` 深链带入、视频下载的平台实时识别与结果预览；所有动态文字走 `textContent` |
 | `static/usage.js` | 使用足迹上报 |
@@ -623,6 +624,51 @@ GET /music/api/status
 ```
 
 `music_auth` 表见 `docs/data.md`；`voice_nav.py` 登记「网易云音乐」（别名：网易云、听歌、放歌、点歌、歌单等）；不写 `history`，`overview.py` 无需登记。`requirements.txt` 显式声明 `cryptography`（weapi 签名）。使用的是网易云网页端接口而非官方开放 API，存在风控、登录过期与接口变动风险。
+
+播客页签（`app/podcast_lib.py`，与听歌同页共用播放器，两个源：网易云音乐 DJ 电台 + 公开 RSS，不新增容器 / 端口 / 依赖；Podcast Index 需免费注册换 API Key + Secret，暂未接入）：
+
+```text
+GET /music/api/podcast/search?q=&limit=12&source=all|itunes|netease
+  -> 网易云音乐 DJ 电台（_netease_api 复用 music._weapi：/weapi/search/get s, type=1009, limit, offset，匿名可搜）
+     -> djRadios 归一化：source:'netease', radioId, feedUrl:'', feedId=sha1('netease://radio/<id>')[:16], cover http→https
+  -> Apple iTunes Search（https://itunes.apple.com/search?media=podcast&entity=podcast&country=CN，免 Key）
+     -> 归一化 feedUrl（只接受公开地址）/ 封面 100x100bb→600x600bb / source:'itunes'
+  -> 网易云在前、Apple 在后；各自内存缓存 10 分钟（键带 source）；单源失败给 notice 仍返回另一源，两源都失败 502
+  -> 无需登录工具箱
+
+POST /music/api/podcast/subscribe {collectionId} / {feedUrl} / {source:'netease', radioId}
+  -> collectionId 先 iTunes Lookup 取 feedUrl；feedUrl 先做 SSRF 校验（挡 localhost / 内网 / 单段主机名 / 账号密码），
+     喜马拉雅专辑页链接先转 album/<id>.xml（_ximalaya_rss_url）
+  -> _load_feed：netease://radio/<id> 走 _load_netease_feed（/weapi/djradio/get + /weapi/dj/program/byradio 分页，每页 100 条），
+     其它走 RSS：_fetch_feed_bytes 逐跳校验重定向（最多 4 跳）、12 MB 上限、ETag / If-Modified-Since 条件刷新
+     -> _parse_feed 解析 RSS 2.0 / Atom / RDF：拒绝 <!ENTITY，enclosure / media:content / Atom link rel=enclosure
+        取音频（http→https），按发布日期倒序，最多 120 条，html 简介去标签
+     -> 解析失败且内容是 HTML 页面（_looks_like_html）时按主机换文案：feed.xyzfm.space（小宇宙 403 IP 白名单）专用提示，
+        其它站点提示「返回的是网页而不是 RSS，可能被对方拦截了」
+  -> storage.podcast_sub_set（podcast_sub 表，按账号隔离，最多 200 个订阅）
+
+GET  /music/api/podcast/subscriptions → 我的订阅（每项带 source: netease | rss）
+POST /music/api/podcast/unsubscribe {feedId} → 删除订阅
+GET  /music/api/podcast/feed?feedId=&refresh=1
+  -> 必须已订阅（未订阅 404）；30 分钟内命中进程内缓存；refresh=1 强制重取（RSS 条件请求，304 复用旧数据）
+  -> 网易云单集形状：id=sha1('netease:program:<programId>')[:24]，songId、source:'netease'、audioUrl:''（不缓存直链）
+GET  /music/api/podcast/url?feedId=&episodeId=
+  -> 网易云源单集按需解析直链：确认已订阅且是 netease 源（RSS 源 400「不需要单独解析」）→ 从缓存的 feed 找 songId
+     -> music._song_url_item(songId, 'standard', music._cookie_of(user))（匿名也能播免费节目；cookie 只服务端用，不回传）
+     -> url http→https；返回 {ok, url, type, size, expire}（网易云 expi≈1200 秒，过期后前端下次播放重新解析）
+GET  /music/api/podcast/progress?feedId=&limit=    → 收听进度（不带 feedId 为最近收听）
+POST /music/api/podcast/progress {feedId, episodeId, position, duration, finished?, episodeTitle?, feedTitle?}
+  -> storage.podcast_progress_set（podcast_progress 表；位置夹到时长与 7 天上限；没传 finished 时到末尾 5 秒内视为听完）
+
+浏览器 <audio> 直连播客 CDN / 网易云 CDN；播客单集是伪曲目（kind:'podcast'）；
+  网易云单集 track.needsUrl=true，每次 playSong（含自动下一集 / 重试）先调 /podcast/url 拿直链再设 audio.src，
+  刷新恢复（preparePodTrack）同样按需解析并保持暂停
+  timeupdate 约每 8 秒 / 暂停 / 拖动 / 切集 / pagehide(keepalive) / visibilitychange 时回写进度
+prefs（localStorage['tb_music_prefs_v1'] 增加 tab / podFeedId / podEpisodeId / podTime / podQuery）
+  -> 刷新后恢复上次页签、订阅的播客单集与秒数（不自动出声）
+```
+
+`podcast_sub` / `podcast_progress` 表见 `docs/data.md`；播客库不写 `history`，`overview.py` 无需登记；`voice_nav.py` 只有「网易云音乐」一个入口。小宇宙（`feed.xyzfm.space` 自 2026-11-19 起 IP 白名单，第三方拿不到 RSS）、喜马拉雅搜索（风控 `risk invalid`）、荔枝、蜻蜓没有可用公开接口；喜马拉雅专辑 RSS（`https://www.ximalaya.com/album/<id>.xml`）可用。
 
 ## 4. 认证与隔离
 

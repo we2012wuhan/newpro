@@ -1225,6 +1225,37 @@ SCHEMA = (
         updated_at TEXT NOT NULL DEFAULT ''
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS podcast_sub(
+        user        TEXT NOT NULL,
+        feed_id     TEXT NOT NULL,
+        feed_url    TEXT NOT NULL,
+        title       TEXT NOT NULL DEFAULT '',
+        author      TEXT NOT NULL DEFAULT '',
+        image       TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        site_url    TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL DEFAULT '',
+        updated_at  TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(user, feed_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS podcast_progress(
+        user          TEXT NOT NULL,
+        feed_id       TEXT NOT NULL,
+        episode_id    TEXT NOT NULL,
+        feed_title    TEXT NOT NULL DEFAULT '',
+        episode_title TEXT NOT NULL DEFAULT '',
+        position      REAL NOT NULL DEFAULT 0,
+        duration      REAL NOT NULL DEFAULT 0,
+        finished      INTEGER NOT NULL DEFAULT 0,
+        updated_at    TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY(user, feed_id, episode_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_podcast_progress_recent "
+    "ON podcast_progress(user, updated_at DESC)",
 )
 
 
@@ -5597,3 +5628,170 @@ def music_auth_clear(user: str) -> bool:
         raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------
+# 公开 RSS 播客库 · 订阅与收听进度（按账号隔离）
+# ---------------------------------------------------------------
+def _podcast_sub_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    return {
+        'user': data.get('user') or '',
+        'feed_id': data.get('feed_id') or '',
+        'feed_url': data.get('feed_url') or '',
+        'title': data.get('title') or '',
+        'author': data.get('author') or '',
+        'image': data.get('image') or '',
+        'description': data.get('description') or '',
+        'site_url': data.get('site_url') or '',
+        'created_at': data.get('created_at') or '',
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def podcast_sub_list(user: str, limit: int = 500) -> list:
+    limit = max(1, min(int(limit or 500), 500))
+    conn = connect()
+    try:
+        rows = conn.execute(
+            'SELECT * FROM podcast_sub WHERE user=? ORDER BY created_at DESC, feed_id ASC LIMIT ?',
+            ((user or '').strip(), limit)).fetchall()
+    finally:
+        conn.close()
+    return [_podcast_sub_row(r) for r in rows]
+
+
+def podcast_sub_get(user: str, feed_id: str) -> dict:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT * FROM podcast_sub WHERE user=? AND feed_id=?',
+                           ((user or '').strip(), (feed_id or '').strip())).fetchone()
+    finally:
+        conn.close()
+    return _podcast_sub_row(row)
+
+
+def podcast_sub_count(user: str) -> int:
+    conn = connect()
+    try:
+        row = conn.execute('SELECT COUNT(*) FROM podcast_sub WHERE user=?',
+                           ((user or '').strip(),)).fetchone()
+    finally:
+        conn.close()
+    return int(row[0] or 0) if row else 0
+
+
+def podcast_sub_set(user: str, feed_id: str, feed_url: str, title: str = '',
+                    author: str = '', image: str = '', description: str = '',
+                    site_url: str = '') -> dict:
+    user = (user or '').strip()
+    feed_id = (feed_id or '').strip()[:32]
+    feed_url = (feed_url or '').strip()[:1024]
+    if not user or not feed_id or not feed_url:
+        raise ValueError('用户、播客 ID 和 RSS 地址不能为空')
+    now = now_str()
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO podcast_sub(user, feed_id, feed_url, title, author, image, '
+            ' description, site_url, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) '
+            'ON CONFLICT(user, feed_id) DO UPDATE SET feed_url=excluded.feed_url, '
+            ' title=excluded.title, author=excluded.author, image=excluded.image, '
+            ' description=excluded.description, site_url=excluded.site_url, '
+            ' updated_at=excluded.updated_at',
+            (user, feed_id, feed_url, str(title or '')[:200], str(author or '')[:200],
+             str(image or '')[:1024], str(description or '')[:1200],
+             str(site_url or '')[:1024], now, now))
+        conn.commit()
+        row = conn.execute('SELECT * FROM podcast_sub WHERE user=? AND feed_id=?',
+                           (user, feed_id)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _podcast_sub_row(row)
+
+
+def podcast_sub_remove(user: str, feed_id: str) -> bool:
+    conn = connect()
+    try:
+        cur = conn.execute('DELETE FROM podcast_sub WHERE user=? AND feed_id=?',
+                           ((user or '').strip(), (feed_id or '').strip()))
+        conn.commit()
+        return bool(cur.rowcount)
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('删除失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+
+
+def _podcast_progress_row(row) -> dict:
+    data = dict(row) if row is not None else {}
+    return {
+        'user': data.get('user') or '',
+        'feed_id': data.get('feed_id') or '',
+        'episode_id': data.get('episode_id') or '',
+        'feed_title': data.get('feed_title') or '',
+        'episode_title': data.get('episode_title') or '',
+        'position': float(data.get('position') or 0),
+        'duration': float(data.get('duration') or 0),
+        'finished': bool(int(data.get('finished') or 0)),
+        'updated_at': data.get('updated_at') or '',
+    }
+
+
+def podcast_progress_set(user: str, feed_id: str, episode_id: str,
+                         position: float = 0, duration: float = 0,
+                         finished: bool = False, episode_title: str = '',
+                         feed_title: str = '') -> dict:
+    user = (user or '').strip()
+    feed_id = (feed_id or '').strip()[:32]
+    episode_id = (episode_id or '').strip()[:64]
+    if not user or not feed_id or not episode_id:
+        raise ValueError('用户、播客 ID 和单集 ID 不能为空')
+    position = max(0.0, min(float(position or 0), 24 * 3600 * 7))
+    duration = max(0.0, min(float(duration or 0), 24 * 3600 * 7))
+    if duration > 0:
+        position = min(position, duration)
+    now = now_str()
+    conn = connect()
+    try:
+        conn.execute(
+            'INSERT INTO podcast_progress(user, feed_id, episode_id, feed_title, '
+            ' episode_title, position, duration, finished, updated_at) '
+            'VALUES (?,?,?,?,?,?,?,?,?) '
+            'ON CONFLICT(user, feed_id, episode_id) DO UPDATE SET '
+            ' feed_title=excluded.feed_title, episode_title=excluded.episode_title, '
+            ' position=excluded.position, duration=excluded.duration, '
+            ' finished=excluded.finished, updated_at=excluded.updated_at',
+            (user, feed_id, episode_id, str(feed_title or '')[:200],
+             str(episode_title or '')[:200], position, duration,
+             1 if finished else 0, now))
+        conn.commit()
+        row = conn.execute(
+            'SELECT * FROM podcast_progress WHERE user=? AND feed_id=? AND episode_id=?',
+            (user, feed_id, episode_id)).fetchone()
+    except sqlite3.OperationalError as exc:
+        raise StorageUnavailable('写入失败（文件系统只读？）：%s' % exc) from exc
+    finally:
+        conn.close()
+    return _podcast_progress_row(row)
+
+
+def podcast_progress_list(user: str, feed_id: str = '', limit: int = 60) -> list:
+    limit = max(1, min(int(limit or 60), 200))
+    conn = connect()
+    try:
+        if feed_id:
+            rows = conn.execute(
+                'SELECT * FROM podcast_progress WHERE user=? AND feed_id=? '
+                'ORDER BY updated_at DESC, episode_id ASC LIMIT ?',
+                ((user or '').strip(), (feed_id or '').strip(), limit)).fetchall()
+        else:
+            rows = conn.execute(
+                'SELECT * FROM podcast_progress WHERE user=? '
+                'ORDER BY updated_at DESC, feed_id ASC, episode_id ASC LIMIT ?',
+                ((user or '').strip(), limit)).fetchall()
+    finally:
+        conn.close()
+    return [_podcast_progress_row(r) for r in rows]

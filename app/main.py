@@ -481,6 +481,17 @@ from .prompt_library import router as prompt_library_router  # noqa: E402
 app.include_router(prompt_library_router)
 
 
+# Substack 订阅：页面在 /substack
+# 订阅几个 Substack 专栏（xxx.substack.com 或绑了自定义域名的专栏），手动刷新时间线；
+# 免费文章站内读全文（body_html 粗转 Markdown 存 content_md），付费文章只留预览 + 原文链接，
+# 不存也不展示付费正文；AI 总结走全站当前文本模型（付费文章只总结预览）；
+# 免费文章可一键存进知识库（kb.import_text_doc，存过记 kb_doc_id 不重复存）。
+# 记录存 SQLite（tool='substack-pub' / 'substack-post'），按登录名隔离；页面认 ?r=<记录 id> 深链。
+# 浏览器访问 http://127.0.0.1:8000/substack 即可使用。
+from .substack import router as substack_router  # noqa: E402
+app.include_router(substack_router)
+
+
 # 我的地点：页面在 /trip
 # 选起点、目的地、日期、时长和交通方式，高德查真实路线 / 天气 / 周边地点，
 # 模型只从候选里挑点、排序、写理由。所有到达时间和停留时长由服务端重算，
@@ -521,6 +532,13 @@ app.include_router(volc_asr_router)
 # 扫码登录后的 cookie（含 MUSIC_U）只存 SQLite music_auth，接口不回显、不打印。
 from .music import router as music_router  # noqa: E402
 app.include_router(music_router)
+
+# 公开 RSS 播客库：并入 /music 页面的「播客」页签（/music/api/podcast/*）。
+# 搜播客走 Apple iTunes 公开搜索接口（免 Key），订阅后服务端抓取 RSS 解析单集、
+# 逐跳校验公开地址；音频由浏览器直连播客 CDN，订阅与进度只写 SQLite。
+# Podcast Index 需要注册换 Key，暂未接入。
+from .podcast_lib import router as podcast_lib_router  # noqa: E402
+app.include_router(podcast_lib_router)
 
 
 

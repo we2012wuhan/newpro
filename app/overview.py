@@ -46,6 +46,7 @@ TOOL_META = {
     'focus': {'name': '专注台', 'ico': '🍅', 'href': '/focus', 'deep': False},
     'site-collect': {'name': '网站收集', 'ico': '🔖', 'href': '/site-collect', 'deep': True},
     'prompt-library': {'name': '提示词库', 'ico': '📝', 'href': '/prompt-library', 'deep': True},
+    'substack-post': {'name': 'Substack 订阅', 'ico': '📰', 'href': '/substack', 'deep': True},
     'first_principles': {'name': '第一性原理', 'ico': '🧩', 'href': '/ask-hub?tab=fp', 'deep': True},
     'web-search': {'name': '联网搜索 · 聊天模式', 'ico': '🌐', 'href': '/web-search', 'deep': True},
     'web-search-work': {'name': '联网搜索 · 工作模式', 'ico': '🧭', 'href': '/web-search', 'deep': False},
@@ -143,6 +144,8 @@ def _excerpt(tool: str, payload: dict) -> str:
         return _text(payload.get('why')) or _text(payload.get('url'))
     if tool == 'prompt-library':
         return _text(payload.get('summary')) or _text(payload.get('body'))
+    if tool == 'substack-post':
+        return _text(payload.get('subtitle')) or _text(payload.get('preview')) or _text(payload.get('pub_name'))
     if tool == 'trip':
         req = payload.get('request') if isinstance(payload.get('request'), dict) else {}
         if req.get('origin') or req.get('destination'):
@@ -255,6 +258,16 @@ def _status(tool: str, payload: dict) -> dict:
         if payload.get('rating'):
             bits.append('★ %s' % payload.get('rating'))
         return {'tracked': False, 'open': False, 'label': ' · '.join(bits) or '还没用过'}
+    if tool == 'substack-post':
+        # 订阅文章也没有「收尾」这一说，不参与「没收尾」筛选
+        bits = ['已读' if payload.get('read') else '未读']
+        if payload.get('starred'):
+            bits.append('★')
+        if payload.get('paid'):
+            bits.append('付费')
+        elif payload.get('kb_doc_id'):
+            bits.append('已存知识库')
+        return {'tracked': False, 'open': False, 'label': ' · '.join(bits)}
     if tool == 'web-search':
         return {'tracked': False, 'open': False,
                 'label': '%s 个来源' % _count(payload.get('sources'))}
@@ -441,6 +454,16 @@ def _detail(tool: str, payload: dict) -> list:
         add('好在哪', payload.get('why'))
         add('正文', payload.get('body'))
         add('我的批注', payload.get('note'))
+    elif tool == 'substack-post':
+        add('专栏', payload.get('pub_name'), 60)
+        add('作者', payload.get('author'), 60)
+        add('日期', payload.get('date'), 20)
+        add('标题', payload.get('title'), 120)
+        add('摘要', payload.get('subtitle') or payload.get('preview'))
+        ai = payload.get('ai') if isinstance(payload.get('ai'), dict) else {}
+        if ai.get('one_line'):
+            add('AI 一句话', ai.get('one_line'))
+        add('原文', payload.get('url'), 160)
     elif tool == 'study-assistant':
         add('主题', payload.get('topic'))
         add('现在会的', payload.get('level'))
