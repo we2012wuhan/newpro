@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#C62F2F">
+<title>网易云音乐</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/music.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <div class="head-main">
+      <h1>网易云音乐</h1>
+      <p class="sub">在工具箱里直接听歌：搜索、歌单、歌词、音质切换。浏览器直连网易云 CDN 播放，音频不经过服务器。</p>
+    </div>
+    <div class="top-actions">
+      <span class="tb-mount"></span>
+      <a class="back" href="/">← 首页</a>
+    </div>
+  </header>
+
+  <div class="mu-layout" id="layout">
+    <aside class="mu-side">
+      <section class="card acct-card" aria-label="网易云账号">
+        <div class="acct-main" id="acctMain"></div>
+        <div class="acct-act" id="acctAct"></div>
+      </section>
+      <section class="card pl-card" aria-label="我的歌单">
+        <div class="card-h"><span>我的歌单</span><span class="mini" id="plCount"></span></div>
+        <div class="pl-list" id="plList"></div>
+      </section>
+    </aside>
+
+    <main class="mu-main">
+      <section class="card search-card">
+        <form class="search-form" id="searchForm" role="search">
+          <input type="search" class="inp" id="searchInput" maxlength="60" autocomplete="off"
+                 placeholder="搜歌名、歌手、专辑…" aria-label="搜索歌曲">
+          <button type="submit" class="btn primary" id="searchBtn">搜索</button>
+        </form>
+      </section>
+      <section class="card list-card" aria-label="歌曲列表">
+        <div class="list-head" id="listHead"></div>
+        <div class="track-list" id="trackList"></div>
+        <div class="list-foot" id="listFoot"></div>
+      </section>
+    </main>
+
+    <aside class="card lyric-card" id="lyricCard" aria-label="歌词">
+      <div class="card-h lyric-h">
+        <span id="lyricTitle">歌词</span>
+        <button type="button" class="btn sm ghost" id="lyricClose" aria-label="收起歌词">收起</button>
+      </div>
+      <div class="lyric-box" id="lyricBox"></div>
+    </aside>
+  </div>
+</div>
+
+<div class="player" id="player" role="region" aria-label="播放器">
+  <div class="pl-now">
+    <div class="pl-cover" id="plCover"><span aria-hidden="true">♪</span></div>
+    <div class="pl-meta">
+      <div class="pl-name" id="plName">还没有在播放</div>
+      <div class="pl-artist" id="plArtist">点歌单或搜索结果里的歌开始播放</div>
+    </div>
+  </div>
+  <div class="pl-ctrl">
+    <div class="pl-btns">
+      <button type="button" class="pbtn" id="modeBtn" title="列表循环" aria-label="播放模式：列表循环">🔁</button>
+      <button type="button" class="pbtn" id="prevBtn" title="上一首" aria-label="上一首">⏮</button>
+      <button type="button" class="pbtn play" id="playBtn" title="播放" aria-label="播放">▶</button>
+      <button type="button" class="pbtn" id="nextBtn" title="下一首" aria-label="下一首">⏭</button>
+      <button type="button" class="pbtn" id="lyricBtn" title="歌词" aria-label="显示歌词" aria-pressed="false">词</button>
+    </div>
+    <div class="pl-prog">
+      <span class="ptime" id="curTime">00:00</span>
+      <input type="range" class="range" id="seekBar" min="0" max="100" step="1" value="0" aria-label="播放进度">
+      <span class="ptime" id="durTime">00:00</span>
+    </div>
+  </div>
+  <div class="pl-extra">
+    <select class="sel qual" id="qualitySel" aria-label="音质">
+      <option value="standard">标准</option>
+      <option value="higher">较高</option>
+      <option value="exhigh" selected>极高</option>
+      <option value="lossless">无损</option>
+      <option value="hires">Hi-Res</option>
+    </select>
+    <button type="button" class="pbtn" id="muteBtn" title="静音" aria-label="静音">🔊</button>
+    <input type="range" class="range vol" id="volBar" min="0" max="100" step="1" value="80" aria-label="音量">
+  </div>
+</div>
+
+<audio id="audio" preload="metadata"></audio>
+
+<div class="modal" id="loginModal" hidden>
+  <div class="modal-mask" id="loginMask"></div>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="modal-h">
+      <h2 id="loginTitle">扫码登录网易云音乐</h2>
+      <button type="button" class="btn sm ghost" id="loginClose" aria-label="关闭登录弹窗">关闭</button>
+    </div>
+    <div class="qr-wrap">
+      <div class="qr-box" id="qrBox" aria-label="登录二维码"></div>
+      <p class="qr-state" id="qrState" role="status" aria-live="polite">正在生成二维码…</p>
+      <div class="qr-tip">打开手机「网易云音乐」App → 右上角扫一扫 → 确认登录</div>
+      <div class="qr-act">
+        <button type="button" class="btn sm" id="qrRefresh">刷新二维码</button>
+      </div>
+      <p class="mini qr-warn">登录凭证只保存在工具箱服务器的本地数据库里，接口不会把它返回给页面，也不会写日志。这里调用的是网易云网页端接口（不是官方开放 API），可能遇到风控或登录过期，过期后重新扫码即可。</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastText"></span></div>
+<script src="/static/music.js?v=1" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>
