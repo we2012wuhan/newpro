@@ -459,6 +459,10 @@ POST   /question-gym/api/sessions/{sid}/summary   -> 生成一页复盘并写回
 
 AI 输出统一按严格 JSON 解析并清洗：方向最多 4 条（类型只认 `view / example / counter / extension / assumption`），点评的亮点 / 逻辑漏洞 / 建议各最多 3 条、下一步追问 1 句、可入树节点 1–3 个（类型走节点白名单），复盘拆成 overview / branches / bestIdeas / openQuestions / nextSteps；解析或内容不足会重试 1 次，仍失败返回 `502`；没配 `DEEPSEEK_API_KEY` 返回 `503` 中文提示（新建训练、查看思维树和手动节点照常）；AI 接口每账号每分钟最多 20 次，超出 `429`。
 
+### 3.14 QQ 邮箱（`/mail`）
+
+`app/mail.py` 只做页面 / API 路由与登录隔离，业务在 `app/qqmail.py`：用标准库 `imaplib` + `email` 通过 SSL 连 `imap.qq.com:993`，以 `EXAMINE` 和 `BODY.PEEK` 只读同步到本地 `mail_messages` / `mail_sync_state`（增量按 `UIDVALIDITY` + UID 差异，flags 批量刷新）。正文按需再拉；HTML 由 `HTMLParser` 白名单清洗后在沙箱 iframe 中渲染，远程图片默认拦截。打开邮件标已读、星标、删除、下载附件都是用户显式操作，由服务端在 IMAP 上执行后同步更新本地缓存；同步用模块级线程锁串行化。AI 侧只在 `voice_data.py` 暴露只读的 `search_mail` / `get_mail_detail`（工作模式与实时语音「数据助手」复用），不提供任何改状态或发信工具。
+
 ## 4. 认证与隔离
 
 - 密码通过 PBKDF2-HMAC-SHA256 加盐哈希保存。

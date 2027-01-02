@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F766E">
+<title>QQ 邮箱</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/mail.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <a class="back" href="/">← 返回工具箱</a>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">✉</div>
+      <div class="brand-text">
+        <h1>QQ 邮箱</h1>
+        <div class="sub" id="accountLine">正在检查邮箱配置…</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="sync-info" id="syncInfo"></span>
+      <button class="btn primary" id="syncBtn" type="button">刷新</button>
+      <span class="tb-mount"></span>
+    </div>
+  </header>
+
+  <div class="banner err" id="banner" hidden></div>
+  <div class="banner warn" id="hintBar" hidden></div>
+
+  <div class="main" id="mainGrid">
+    <aside class="folders card" aria-label="邮箱文件夹">
+      <div class="side-title">文件夹</div>
+      <div class="folder-list" id="folderList"></div>
+    </aside>
+
+    <section class="list-pane card" aria-label="邮件列表">
+      <div class="list-head">
+        <div class="search-row">
+          <input type="search" id="searchInput" maxlength="100" placeholder="搜索主题 / 发件人 / 正文…" aria-label="搜索邮件">
+          <button class="btn sm" id="searchBtn" type="button">搜索</button>
+        </div>
+        <div class="chips" id="filterChips">
+          <button class="chip on" data-filter="all" type="button">全部</button>
+          <button class="chip" data-filter="unread" type="button">未读</button>
+          <button class="chip" data-filter="flagged" type="button">★ 星标</button>
+        </div>
+        <div class="list-meta" id="listMeta">正在加载…</div>
+      </div>
+      <div class="msg-list" id="msgList"></div>
+      <div class="pager" id="pager">
+        <button class="btn sm" id="prevBtn" type="button">上一页</button>
+        <span class="page-info" id="pageInfo"></span>
+        <button class="btn sm" id="nextBtn" type="button">下一页</button>
+      </div>
+    </section>
+
+    <section class="detail-pane card" id="detailPane" aria-label="邮件内容">
+      <div class="detail-empty" id="detailEmpty">
+        <div class="empty-ico" aria-hidden="true">📬</div>
+        <div class="empty-title">选择一封邮件查看内容</div>
+        <div class="mini">打开邮件会自动标为已读；也可以加星标、下载附件或删除。</div>
+      </div>
+      <div class="detail" id="detailView" hidden>
+        <div class="detail-head">
+          <button class="btn sm mobile-back" id="detailBack" type="button">← 返回列表</button>
+          <div class="detail-subject" id="dSubject"></div>
+          <div class="detail-meta" id="dMeta"></div>
+          <div class="detail-actions">
+            <button class="btn sm" id="toggleReadBtn" type="button">标为未读</button>
+            <button class="btn sm" id="toggleFlagBtn" type="button">加星标</button>
+            <button class="btn sm danger" id="deleteBtn" type="button">删除</button>
+            <button class="btn sm" id="imagesBtn" type="button" hidden>显示远程图片</button>
+          </div>
+          <div class="detail-note" id="dNote" hidden></div>
+          <div class="attachments" id="dAttach" hidden></div>
+        </div>
+        <div class="body-wrap" id="dBodyWrap">
+          <div class="body-loading" id="dLoading" hidden>正在加载正文…</div>
+          <iframe id="dFrame" class="html-frame" hidden
+                  sandbox="allow-popups allow-popups-to-escape-sandbox"
+                  referrerpolicy="no-referrer"
+                  title="邮件正文"></iframe>
+          <pre id="dText" class="plain-body" hidden></pre>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="/static/mail.js?v=1" defer></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+<script src="/static/usage.js" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

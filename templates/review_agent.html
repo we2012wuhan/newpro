@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f9d76">
+<title>每日回顾助手</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/review-agent.css?v=1">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+</head>
+<body>
+<header class="ra-top">
+  <div class="ra-top-in">
+    <div class="ra-brand">
+      <div class="ra-mark" aria-hidden="true">回</div>
+      <div class="ra-brand-text">
+        <div class="ra-title">每日回顾助手</div>
+        <div class="ra-sub">只读练习 Agent · 每日笔记 / 任务看板 / 活动摘要</div>
+      </div>
+    </div>
+    <div class="ra-top-actions">
+      <span class="tb-mount"></span>
+      <button class="ra-ghost" id="newChatBtn" type="button">新对话</button>
+      <a class="ra-back" href="/">← 返回工具箱</a>
+    </div>
+  </div>
+</header>
+
+<main class="ra-main">
+  <div class="ra-status" id="aiStatus" role="status" aria-live="polite">正在检查模型配置…</div>
+
+  <section class="ra-card" aria-label="每日回顾对话">
+    <div class="ra-messages" id="messages">
+      <div class="ra-empty" id="emptyState">
+        <div class="ra-empty-icon" aria-hidden="true">✦</div>
+        <h1>今天过得怎么样？</h1>
+        <p class="ra-empty-desc">我可以只读查询你的每日笔记、任务看板和最近活动摘要，帮你回顾、梳理和规划。工具调用的过程会展示在回答上方。</p>
+        <div class="ra-quick" id="quickPrompts">
+          <button type="button" data-prompt="帮我回顾今天记了哪些内容，有什么值得注意的？">回顾今天</button>
+          <button type="button" data-prompt="帮我回顾这一周的每日笔记，总结主要做了什么、有什么反复出现的主题？">回顾这周</button>
+          <button type="button" data-prompt="看看我目前有哪些未完成的任务，帮我按优先级梳理一下。">看看未完成任务</button>
+          <button type="button" data-prompt="结合今天的笔记、未完成任务和最近的活动，帮我安排一下明天的重点。">安排明天</button>
+        </div>
+        <p class="ra-note">练习版 Agent：只能查询，不能修改任何笔记、任务或其他数据。</p>
+      </div>
+    </div>
+
+    <div class="ra-composer">
+      <div class="ra-composer-box">
+        <textarea id="input" rows="1" maxlength="2000" placeholder="问问今天的笔记、这周的任务，或让助手帮你回顾…" aria-label="输入问题"></textarea>
+        <button class="ra-send" id="sendBtn" type="button">发送</button>
+      </div>
+      <div class="ra-hint">Enter 发送 · Shift+Enter 换行 · 最多 2000 字 · 只读查询</div>
+    </div>
+  </section>
+</main>
+
+<script src="/static/markdown.js?v=2"></script>
+<script src="/static/review-agent.js?v=1"></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

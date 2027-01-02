@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d1020">
+<title>语音速记</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="manifest" href="/static/pwa/manifest.webmanifest">
+<script>try{if(localStorage.getItem('tb_theme')==='dark'){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}</script>
+<link rel="stylesheet" href="/static/theme.css">
+<script src="/static/theme.js"></script>
+<script src="/static/particles.js"></script>
+<script src="/static/auth-guard.js"></script>
+<style>
+:root{
+  --acc:#b45309; --acc-2:#d97706; --acc-on:#ffffff;
+  --acc-l:rgba(180,83,9,.09); --acc-line:rgba(180,83,9,.28);
+  --bg:var(--tb-bg); --card:var(--tb-card); --field:var(--tb-field);
+  --line:var(--tb-line); --line2:var(--tb-line-2);
+  --ink:var(--tb-ink); --text:var(--tb-text); --muted:var(--tb-muted);
+  --err:var(--tb-err); --err-bg:var(--tb-err-bg); --err-line:var(--tb-err-line);
+  --ok:var(--tb-ok); --ok-bg:var(--tb-ok-bg); --ok-line:var(--tb-ok-line);
+}
+[data-theme="dark"]{
+  --acc:#fbbf24; --acc-2:#f59e0b; --acc-on:#1a1205;
+  --acc-l:rgba(251,191,36,.12); --acc-line:rgba(251,191,36,.32);
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;color:var(--text);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px;line-height:1.65;-webkit-font-smoothing:antialiased}
+button,textarea{font-family:inherit}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px calc(40px + env(safe-area-inset-bottom,0px));position:relative;z-index:1}
+.top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin:4px 0 18px}
+.back{flex:0 0 auto;font-size:13px;color:var(--muted);text-decoration:none;
+  border:1px solid var(--line);background:var(--field);border-radius:999px;
+  padding:10px 14px;line-height:1.2;white-space:nowrap;align-self:flex-start}
+.back:hover{color:var(--ink);border-color:var(--acc-line)}
+.brand{flex:1 1 180px;min-width:0}
+h1{font-size:20px;margin:0;color:var(--ink)}
+.sub{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;
+  padding:0 14px;border-radius:11px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-size:14px;cursor:pointer;text-decoration:none;
+  transition:background .15s,border-color .15s,color .15s}
+.btn:hover{background:var(--tb-hover);color:var(--ink)}
+.btn:active{opacity:.82}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-on);font-weight:600}
+.btn.primary:hover{filter:brightness(1.06);color:var(--acc-on)}
+.btn.sm{min-height:34px;padding:0 10px;font-size:13px;border-radius:9px}
+.btn.danger{color:var(--err);border-color:var(--err-line);background:var(--err-bg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;
+  box-shadow:var(--tb-glow-soft);padding:24px 18px 20px;text-align:center}
+.mic{width:132px;height:132px;border-radius:50%;border:0;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,var(--acc),var(--acc-2));color:var(--acc-on);
+  box-shadow:0 14px 34px -14px var(--acc-line),0 0 0 8px var(--acc-l);
+  transition:transform .15s,box-shadow .15s,background .15s;touch-action:manipulation}
+.mic:hover{transform:translateY(-1px)}
+.mic:active{transform:scale(.97)}
+.mic:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.mic svg{width:56px;height:56px}
+.mic.rec{background:linear-gradient(145deg,#dc2626,#f43f5e);color:#fff;
+  animation:micPulse 1.25s ease-in-out infinite}
+.mic.busy{background:linear-gradient(145deg,var(--acc),var(--acc-2));opacity:.85}
+@keyframes micPulse{
+  0%,100%{box-shadow:0 14px 34px -14px rgba(220,38,38,.55),0 0 0 8px rgba(220,38,38,.16)}
+  50%{box-shadow:0 14px 34px -14px rgba(220,38,38,.55),0 0 0 20px rgba(220,38,38,.05)}
+}
+@media (prefers-reduced-motion:reduce){.mic.rec{animation:none}}
+.status{margin:18px 0 0;font-size:15px;font-weight:600;color:var(--ink);min-height:1.6em}
+.hint{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.err{margin:12px 0 0;padding:9px 11px;border-radius:11px;font-size:13px;text-align:left;
+  color:var(--err);background:var(--err-bg);border:1px solid var(--err-line);word-break:break-word}
+.saved{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);text-align:left}
+.saved-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.ok-tag{font-size:11.5px;font-weight:600;color:var(--ok);background:var(--ok-bg);
+  border:1px solid var(--ok-line);border-radius:999px;padding:1px 9px;line-height:1.7}
+.saved-text{margin:10px 0 0;font-size:15.5px;color:var(--ink);line-height:1.75;
+  white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.draft{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);text-align:left}
+.draft textarea{width:100%;min-height:128px;resize:vertical;border:1px solid var(--line2);
+  border-radius:12px;background:var(--field);color:var(--ink);padding:11px 12px;
+  font-size:15.5px;line-height:1.75;outline:none}
+.draft textarea:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-l)}
+.draft textarea[readonly]{cursor:default}
+.edit{margin-top:20px;padding-top:18px;border-top:1px solid var(--line);text-align:left}
+.edit-label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 7px;font-weight:600}
+.edit textarea{width:100%;min-height:110px;resize:vertical;border:1px solid var(--line2);
+  border-radius:12px;background:var(--field);color:var(--ink);padding:11px 12px;
+  font-size:15px;line-height:1.7;outline:none}
+.edit textarea:focus{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-l)}
+.foot{margin:16px 2px 0;font-size:12px;color:var(--muted);line-height:1.7;text-align:center}
+@media (max-width:520px){
+  .wrap{padding-top:12px}
+  .mic{width:124px;height:124px}
+  .card{padding:22px 14px 18px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/">← 工具箱</a>
+    <div class="brand">
+      <h1>语音速记</h1>
+      <p class="sub" id="qnDay"></p>
+    </div>
+    <div class="top-actions">
+      <a class="btn sm" href="/notes">查看笔记</a>
+      <span class="tb-mount"></span>
+    </div>
+  </header>
+
+  <main class="card" id="qnCard">
+    <button type="button" class="mic" id="qnMic" aria-label="开始语音速记" aria-pressed="false"
+            title="点一下开始说，再点一下结束并保存">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="2.5" width="6" height="11" rx="3"/>
+        <path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>
+      </svg>
+    </button>
+    <p class="status" id="qnStatus" role="status" aria-live="polite">点麦克风开始说</p>
+    <p class="hint" id="qnHint">说话内容会实时出现在下面，说完再点一下麦克风保存到今天的每日笔记。</p>
+    <p class="err" id="qnError" role="alert" hidden></p>
+
+    <section class="draft" id="qnDraftWrap" aria-live="polite">
+      <label class="edit-label" for="qnDraft">实时内容</label>
+      <textarea id="qnDraft" maxlength="10000" spellcheck="false" readonly
+                placeholder="点上面麦克风开始，说话内容会实时出现在这里…"></textarea>
+    </section>
+
+    <section class="saved" id="qnResult" hidden aria-live="polite">
+      <div class="saved-head">
+        <span class="ok-tag">已保存</span>
+        <span id="qnResultMeta"></span>
+      </div>
+      <p class="saved-text" id="qnResultText"></p>
+      <div class="actions">
+        <button type="button" class="btn sm" id="qnAgain">再说一句</button>
+        <button type="button" class="btn sm" id="qnEditBtn">编辑</button>
+        <button type="button" class="btn sm danger" id="qnUndoBtn">撤销</button>
+      </div>
+    </section>
+
+    <form class="edit" id="qnEdit" hidden novalidate>
+      <label class="edit-label" id="qnEditLabel" for="qnEditText">修改后保存</label>
+      <textarea id="qnEditText" maxlength="10000" spellcheck="false"></textarea>
+      <div class="actions">
+        <button type="button" class="btn sm" id="qnCancelBtn">取消</button>
+        <button type="submit" class="btn sm primary" id="qnSaveBtn">保存</button>
+      </div>
+    </form>
+  </main>
+
+  <p class="foot">可把本页添加到手机桌面，或在工具箱 App 里长按图标选择「语音速记」。</p>
+</div>
+
+<script src="/static/asr.js?v=3" defer></script>
+<script src="/static/quick-note.js?v=3" defer></script>
+<script src="/static/quick-ai.js?v=3" defer></script>
+<script src="/static/fish-mascot.js?v=4" defer></script>
+<script src="/static/focus-widget.js?v=11" defer></script>
+<script src="/static/voice-nav.js?v=1" defer></script>
+</body>
+</html>

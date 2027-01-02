@@ -244,10 +244,20 @@
 | GET | `/web-search/api/records` / `/api/records/{id}` / `DELETE /api/records/{id}` | 旧「搜索记录」列表 / 详情 / 删除（`?r=<id>` 在页面只读回看）；只搜索的轮次会写入这里 |
 | POST | `/web-search/api/search` / `/web-search/api/followup` | 旧的单轮研究接口（保留兼容，新页面不再调用） |
 | POST | `/web-search/api/upload` | 上传附件（文档解析 / 图片 OCR，最多 3 个，临时存内存 30 分钟）；聊天和搜索共用 |
-| POST | `/web-search/api/work/chat` | 联网搜索「工作模式」第一版 SSE 入口：`{message}`（1–2000 字）。流程：规划（非流式函数调用，只暴露只读工具 `web_search` 以及个人数据只读查询 `search_notes` / `search_tasks` / `get_activity_summary`，写入类工具不暴露且会被白名单拒绝）→ 最多 `MAX_STEPS=6` 轮决策、`MAX_TOOL_CALLS=6` 次工具调用（联网搜索复用 `iqs_search`，来源按 URL 去重、最多 10 条并重排 `rank`；个人数据走 `voice_data.execute_tool`，结果脱敏并限制长度）→ 切换成果撰写提示词流式输出 Markdown；事件含 `task` `{id,title}`、`phase`、`tool`、`tool_done` `{index,name,label,ok,summary,error}`、`sources`、`t`、`artifact` `{title,chars,source_count}`、`err`、`done` `{task_id,status}`（出错时也会发 `done`，客户端停止记为 `stopped`）；未登录 `401`，缺模型 Key `503`，已有 50 个任务 `409`，每分钟超过 12 次 `429`；任务与步骤写入 `work_tasks` 表；每次跑完（有步骤或有成果，含出错 / 停止）还往 `history` 写一条 `tool='web-search-work'` 记录（`payload` 含 `kind='work' / query / answer / sources / steps[] / status / model / step_count / source_count`），记录总览显示「联网搜索 · 工作模式」，规划阶段即失败且无步骤无成果时不写 |
+| POST | `/web-search/api/work/chat` | 联网搜索「工作模式」第一版 SSE 入口：`{message}`（1–2000 字）。流程：规划（非流式函数调用，只暴露只读工具 `web_search` 以及个人数据只读查询 `search_notes` / `search_tasks` / `get_activity_summary` / `search_mail` / `get_mail_detail`，写入类工具不暴露且会被白名单拒绝）→ 最多 `MAX_STEPS=6` 轮决策、`MAX_TOOL_CALLS=6` 次工具调用（联网搜索复用 `iqs_search`，来源按 URL 去重、最多 10 条并重排 `rank`；个人数据走 `voice_data.execute_tool`，结果脱敏并限制长度）→ 切换成果撰写提示词流式输出 Markdown；事件含 `task` `{id,title}`、`phase`、`tool`、`tool_done` `{index,name,label,ok,summary,error}`、`sources`、`t`、`artifact` `{title,chars,source_count}`、`err`、`done` `{task_id,status}`（出错时也会发 `done`，客户端停止记为 `stopped`）；未登录 `401`，缺模型 Key `503`，已有 50 个任务 `409`，每分钟超过 12 次 `429`；任务与步骤写入 `work_tasks` 表；每次跑完（有步骤或有成果，含出错 / 停止）还往 `history` 写一条 `tool='web-search-work'` 记录（`payload` 含 `kind='work' / query / answer / sources / steps[] / status / model / step_count / source_count`），记录总览显示「联网搜索 · 工作模式」，规划阶段即失败且无步骤无成果时不写 |
 | GET | `/web-search/api/work/tasks` | 当前账号的工作任务列表（`limit` 1–100，默认 30，新→旧），返回 `{items:[{id, title, status, promptPreview, resultPreview, stepCount, sourceCount, createdAt, updatedAt}]}`；状态 `running / done / error / stopped` |
 | GET | `/web-search/api/work/tasks/{id}` | 单个工作任务详情（`prompt / result / steps / sources / status / model` 等）；跨账号或不存在 `404` |
 | DELETE | `/web-search/api/work/tasks/{id}` | 删除当前账号的工作任务；跨账号或不存在 `404` |
+| GET | `/mail` | QQ 邮箱页面（HTML 模板 `templates/mail.html`）；未配置时页面显示配置提示，不暴露授权码 |
+| GET | `/mail/api/status` | 邮箱状态：是否已配置、打码后的邮箱地址（如 `84***@qq.com`）、缓存总数 / 未读数、各文件夹概览（总数 / 未读 / 最近同步 / 错误）、最近同步时间、配置提示；未登录 `401`，存储不可用 `503` |
+| POST | `/mail/api/sync` | 增量同步 QQ 邮箱（只读 IMAP 命令 `EXAMINE` / `BODY.PEEK[HEADER]`）：按 `UIDVALIDITY` 重置、UID 差异新增、按批刷新 flags、删除本地已不存在的邮件；返回 `{ok, folders, total, unread, changed, errors, syncedAt, message, status}`（`status` 同 `/mail/api/status`）；未配置 `400`，IMAP 登录 / 连接失败返回中文错误；同一时间只允许一个同步 |
+| GET | `/mail/api/folders` | 当前账号的文件夹列表与未读数：`{ok, folders, configured}` |
+| GET | `/mail/api/messages` | 邮件列表：`folder`（默认 `INBOX`）、`q`（主题 / 发件人 / 摘要 / 正文关键词）、`filter`（`all` / `unread` / `flagged`）、`page`、`size`（1–50，默认 30）；返回 `{ok, folder, folderName, query, filter, page, pages, total, size, items}`，列表项带 `id / folder / folderName / subject / from / fromName / fromAddr / sentAt / seen / flagged / hasAttachments / snippet` |
+| GET | `/mail/api/messages/{id}` | 邮件详情：正文未缓存且邮箱已配置时只读按需从 IMAP 拉取；`?images=1` 才重新清洗并允许远程图片（默认拦截并返回 `imagesBlocked` 计数）；返回 `{ok, message}`，含 `subject / from / to / cc / sentAt / folder / folderName / seen / flagged / hasAttachments / attachments[{index,name,size,mime}] / html`（已清洗）/ `text / bodyStatus / bodyError / imagesBlocked / imagesAllowed / size`；跨账号或不存在 `404` |
+| POST | `/mail/api/messages/{id}/read` | 标已读 / 未读：`{read}`（默认 `true`，字符串 `0 / false / no / 未读` 视为未读）；改 IMAP `\Seen` 并更新本地缓存；返回 `{ok, id, seen}` |
+| POST | `/mail/api/messages/{id}/flag` | 星标 / 取消星标：`{flagged}`（默认 `true`）；改 IMAP `\Flagged` 并更新本地缓存；返回 `{ok, id, flagged}` |
+| DELETE | `/mail/api/messages/{id}` | 删除邮件：在「已删除」里用 `\Deleted` + `UID EXPUNGE` 永久删除，其他文件夹 `UID MOVE` 到「已删除」；同步更新本地缓存；返回 `{ok, id, movedToDeleted, message}`；跨账号 `404` |
+| GET | `/mail/api/messages/{id}/attachments/{index}` | 下载附件：按需重新拉取整封邮件，按 MIME 遍历序号取对应附件，返回二进制并带 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store`；找不到 `404` |
 
 ## 4. 历史记录接口
 
@@ -324,9 +334,9 @@ WebSocket 不经过 HTTP 登录中间件，因此服务端单独验证 Cookie。
 - AI 回复文字事件；
 - 状态和错误事件。
 
-场景列表接口 `GET /voice-chat/api/scenes` 返回 `free` / `data` / `chill` / `en` / `yue` 及名称（默认 `free`，`data` 显示为「数据助手」）。选择 `data`（数据助手）且已登录时，`session.create` 的 `session.tools` 会带上 `app/voice_data.py` 的 10 个函数声明。
+场景列表接口 `GET /voice-chat/api/scenes` 返回 `free` / `data` / `chill` / `en` / `yue` 及名称（默认 `free`，`data` 显示为「数据助手」）。选择 `data`（数据助手）且已登录时，`session.create` 的 `session.tools` 会带上 `app/voice_data.py` 的 12 个函数声明。
 
-查询工具（6 个）：
+查询工具（8 个）：
 
 - `search_notes`：每日笔记（关键词、单日、日期范围、条数）
 - `search_tasks`：任务看板（状态、日期、关键词、条数）
@@ -334,6 +344,8 @@ WebSocket 不经过 HTTP 登录中间件，因此服务端单独验证 Cookie。
 - `get_memories`：AI 长期记忆（关键词、类别、条数）
 - `search_kb`：知识库文档列表 / BM25 段落检索（关键词、条数）
 - `get_activity_summary`：最近 7 / 14 / 30 天活动摘要
+- `search_mail`：本地缓存的 QQ 邮箱邮件头（关键词、发件人、只看未读、文件夹、条数；只读，不改变已读 / 星标 / 删除）
+- `get_mail_detail`：单封已缓存邮件详情与正文（`id`；只读，正文未缓存且已配置邮箱时只读按需拉取）
 
 写入工具（两阶段确认，4 个）：
 
