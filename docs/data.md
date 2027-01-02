@@ -97,6 +97,8 @@ CREATE TABLE history(
 
 联网搜索的聊天页不写 `history`，用两张独立表：`ws_sessions` 存对话（`user / title / created_at / updated_at`，自动标题取首条用户消息前 30 字）；`ws_messages` 存消息（`role` 为 `user` / `assistant`，`content` 是原文或回答，`meta` 是 JSON：`useChat / useSearch / sources / attachments / search{knowledge, knowledge_label, mode, videoPlatforms} / recordId`）。删对话时连带删除消息；每账号最多 100 个对话、单个对话最多 400 条消息、单条消息 ≤2000 字。只搜索（`useSearch=true, useChat=false`）的那一轮还会往 `history` 写一条 `tool='web-search'` 的旧搜索记录（`payload` 结构同前：`query / answer / sources / followups / mode / knowledge …`），`meta.recordId` 记下这条记录的 id；边聊边搜和纯聊天不写 `history`。旧搜索记录在侧栏「搜索记录」里只读回看，`?r=<记录 id>` 直达；对话用 `?s=<对话 id>` 直达。
 
+联网搜索的工作模式不写旧搜索记录，但每次任务跑完（有步骤或有成果，含出错 / 停止）会往 `history` 写一条摘要：`tool='web-search-work'`，`title` 是任务描述，`payload` 存 `version / kind='work' / query / mode='work' / answer / sources / steps[{name,label,status,summary}]`（最多保留前 12 步）/ `status`（`done / error / stopped`）/ `model / step_count / source_count`；规划阶段即失败、既没步骤也没成果的不写。记录总览里 `web-search` 显示「联网搜索 · 聊天模式」、`web-search-work` 显示「联网搜索 · 工作模式」，两边互相区分；工作模式记录不提供「直接打开这一条」深链。
+
 学习导图（`tool='study-map'`）同样一份一行：`history.title` 是导图标题，`payload` 存 `version / rev / nodes / updatedAt`。`nodes` 是嵌套森林，每个节点为 `{id,text,collapsed,children}`；`rev` 用于多标签页冲突检测，每次成功保存加一，`updatedAt` 是服务端时间。节点 `id` 只接受 `^[A-Za-z0-9_-]{1,64}$`，非法或重复由服务端重新生成。一个账号最多 100 张，单张最多 500 个节点、10 层、单节点 200 字、标题 80 字；这些行与思维导图助手的 `study-assistant` 行共用 `history` 表，但两边的接口都校验 `tool`，不会互相误改误删。
 
 专注记录（`tool='focus'`）的 `source_tool` 可以是 `goal-split`、`reading-practice` 或 `kanban`。只有 `goal-split` 使用 `source_action_id`；`kanban` 用 `source_id` 指向看板任务的行 id。保存后看板任务的专注累计在 `kanban.apply_focus` 里累加，任务被删或跨账号时只返回 `ok:false`，不影响专注记录本身。

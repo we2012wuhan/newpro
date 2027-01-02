@@ -49,5 +49,50 @@ class AiChartItemTest(unittest.TestCase):
         self.assertIn('数据行数：2', '\n'.join(item['detail']))
 
 
+class WebSearchModeItemTest(unittest.TestCase):
+    def _row(self, tool, payload):
+        return {'id': 7, 'tool': tool, 'title': '查一下最近的 AI 新闻',
+                'created_at': '2027-01-02 10:00:00', 'payload': payload}
+
+    def test_chat_and_work_are_distinguished(self):
+        chat = overview._item(self._row('web-search', {
+            'query': '查一下最近的 AI 新闻', 'mode': 'deep',
+            'knowledge_label': '综合网络', 'sources': [{}, {}],
+        }))
+        work = overview._item(self._row('web-search-work', {
+            'kind': 'work', 'mode': 'work', 'query': '查一下最近的 AI 新闻',
+            'status': 'done', 'answer': '一份成果。',
+            'sources': [{'url': 'https://example.com/1'}],
+            'steps': [
+                {'name': 'web_search', 'label': '联网搜索', 'status': 'ok', 'summary': '找到 1 条网页来源'},
+                {'name': 'search_notes', 'label': '搜索笔记', 'status': 'ok', 'summary': '找到 2 条笔记'},
+            ],
+        }))
+        self.assertIsNotNone(chat)
+        self.assertIsNotNone(work)
+        self.assertEqual(chat['name'], '联网搜索 · 聊天模式')
+        self.assertEqual(work['name'], '联网搜索 · 工作模式')
+        self.assertTrue(chat['deep'])
+        self.assertFalse(work['deep'])
+        self.assertEqual(chat['status'], '2 个来源')
+        self.assertEqual(work['status'], '已完成 · 2 步 · 1 个来源')
+        self.assertEqual(work['excerpt'], '查一下最近的 AI 新闻')
+        work_detail = '\n'.join(work['detail'])
+        self.assertIn('模式：工作模式', work_detail)
+        self.assertIn('状态：已完成', work_detail)
+        self.assertIn('执行步骤：联网搜索：找到 1 条网页来源 / 搜索笔记：找到 2 条笔记', work_detail)
+        self.assertIn('回答：一份成果。', work_detail)
+        chat_detail = '\n'.join(chat['detail'])
+        self.assertIn('模式：聊天模式 · 深度', chat_detail)
+
+    def test_work_status_variants(self):
+        for status, label in (('error', '出错'), ('stopped', '已停止')):
+            item = overview._item(self._row('web-search-work', {
+                'query': '任务', 'status': status, 'sources': [], 'steps': [],
+            }))
+            self.assertIsNotNone(item)
+            self.assertEqual(item['status'], label + ' · 0 个来源')
+
+
 if __name__ == '__main__':
     unittest.main()

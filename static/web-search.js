@@ -163,6 +163,7 @@
   var sideReopen = $('sideReopen');
   var sideClose = $('sideClose');
   var newChatBtn = $('newChatBtn');
+  var workExitBtn = $('workExitBtn');
   var sessionList = $('sessionList');
   var sessionEmpty = $('sessionEmpty');
   var chatScroll = $('chatScroll');
@@ -568,6 +569,9 @@
     queryEl.focus();
   }
   newChatBtn.onclick = newChat;
+  if (workExitBtn) {
+    workExitBtn.onclick = function () { setTopMode('chat'); };
+  }
 
   function syncUrl() {
     try {
@@ -610,6 +614,7 @@
       workPanelBtn.title = S.workPanelOpen ? '收起工作面板' : '展开工作面板';
     }
     newChatBtn.textContent = work ? '＋ 新建任务' : '＋ 新建对话';
+    if (workExitBtn) { workExitBtn.hidden = !work; }
     if (heroTitle) { heroTitle.textContent = work ? '今天要完成什么任务？' : '今天想查点什么？'; }
     if (heroSuggest) { heroSuggest.hidden = work; }
     if (workHeroSuggest) { workHeroSuggest.hidden = !work; }
